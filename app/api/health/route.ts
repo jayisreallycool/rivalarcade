@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { adminAuth, firestoreDb, serviceAccountInfo } from '@/lib/server/firestore-store';
 import { cashMode } from '@/lib/server/backend';
 import { ensureFirebaseSetup } from '@/lib/server/firebase-setup';
+import { signInSelfTest } from '@/lib/server/selftest';
+import { siteOrigin } from '@/lib/server/backend';
+
+let lastSelfTest = 0;
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,7 +18,7 @@ const withTimeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Prom
  * Setup status, safe to open in a browser: says whether sign-in, the database and payments are
  * configured and reachable — never any key or secret.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const key = serviceAccountInfo();
   const out: Record<string, unknown> = {
     signIn: key.valid && key.projectId === CLIENT_PROJECT ? 'ready' : 'not ready',
@@ -52,6 +56,14 @@ export async function GET() {
           : err.code === 7 || /PERMISSION_DENIED/.test(msg)
             ? 'permission denied — the server key needs access to Firestore'
             : `error — ${msg.slice(0, 160)}`;
+    }
+  }
+  // ?selftest=1: sign a throwaway player in for real and create their account (at most once a minute).
+  if (new URL(req.url).searchParams.get('selftest') === '1' && key.valid) {
+    if (Date.now() - lastSelfTest < 60_000) out.selfTest = 'ran less than a minute ago — try again shortly';
+    else {
+      lastSelfTest = Date.now();
+      out.selfTest = await withTimeout(signInSelfTest(siteOrigin(req)), 45000).catch((e) => `error — ${String((e as Error).message)}`);
     }
   }
   out.payments = { cashMode: cashMode(), stripeKey: process.env.STRIPE_SECRET_KEY ? (process.env.STRIPE_SECRET_KEY.startsWith('sk_test') ? 'test key set' : 'live key set') : 'missing', webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ? 'set' : 'missing' };

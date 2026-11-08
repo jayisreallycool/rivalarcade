@@ -136,7 +136,8 @@ async function fb() {
   const app = getApps()[0] ?? initializeApp(firebaseClientConfig);
   // App Check (reCAPTCHA v3): proves requests come from this site. Only with a site key set.
   const siteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
-  if (fresh && siteKey) {
+  // Also needs NEXT_PUBLIC_APP_CHECK=1, so a wrong key can't get in the way of sign-in.
+  if (fresh && siteKey && process.env.NEXT_PUBLIC_APP_CHECK === '1') {
     try {
       const { initializeAppCheck, ReCaptchaV3Provider } = await import('firebase/app-check');
       initializeAppCheck(app, { provider: new ReCaptchaV3Provider(siteKey), isTokenAutoRefreshEnabled: true });

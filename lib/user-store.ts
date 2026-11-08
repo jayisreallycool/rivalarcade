@@ -11,7 +11,7 @@ import { GAME_NAMES, type GameId, type MatchMode } from './game-types';
 import { itemsOn, withItem } from './avatar-slots';
 import type { DailyQuest } from './quests';
 import { SEASON_TIERS, type SeasonTierReward } from './season';
-import { GUEST, LIVE_SYNC, TEST_AUTH, authConfigured, deviceHash, onSession, signOut, type Session } from './client/auth';
+import { GUEST, LIVE_SYNC, TEST_AUTH, authConfigured, deviceHash, onSession, reportAuthError, signOut, type Session } from './client/auth';
 
 export { SEASON_TIERS };
 export type { SeasonTierReward, DailyQuest };
@@ -359,6 +359,7 @@ class UserStore {
       }
     } catch (e) {
       const code = e instanceof ApiError ? e.code : 'network';
+      if (this.session) reportAuthError('load-account', { code, message: e instanceof Error ? e.message : String(e) });
       if (code === 'signed_out') return this.set({ phase: 'signed_out' });
       this.set({ phase: 'error', error: code });
     }

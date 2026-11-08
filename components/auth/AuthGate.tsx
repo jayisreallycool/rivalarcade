@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
-import { authMessage, confirmCode, sendCode, signInWithGoogle, warmAuth } from '@/lib/client/auth';
+import { authMessage, confirmCode, reportAuthError, sendCode, signInWithGoogle, warmAuth } from '@/lib/client/auth';
 import { getStarterAvatar } from '@/lib/cosmetics-catalog';
 import AvatarView from '@/components/avatar/AvatarView';
 import { ShieldCheck, Smartphone, ChevronLeft, Loader2 } from 'lucide-react';
@@ -78,7 +78,10 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
     let live = true;
     void warmAuth()
       .then((msg) => live && msg && setErr(msg))
-      .catch((e) => live && setErr(authMessage(e)));
+      .catch((e) => {
+        reportAuthError('load', e);
+        if (live) setErr(authMessage(e));
+      });
     return () => {
       live = false;
     };
@@ -102,6 +105,7 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
       setWait(30);
       setTimeout(() => codeRef.current?.focus(), 50);
     } catch (e) {
+      reportAuthError(link ? 'link-phone-send' : 'phone-send', e);
       setErr(authMessage(e));
     } finally {
       setBusy(false);
@@ -115,6 +119,7 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
       await confirmCode(c);
       if (link) await userStore.refresh();
     } catch (e) {
+      reportAuthError(link ? 'link-phone-code' : 'phone-code', e);
       setErr(authMessage(e));
       setCode('');
       setBusy(false);
@@ -214,6 +219,7 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
               try {
                 await signInWithGoogle();
               } catch (e) {
+                reportAuthError('google', e);
                 setErr(authMessage(e));
               }
             }}
@@ -265,6 +271,7 @@ function ProfileSetup() {
     try {
       await userStore.completeProfile(name, `${dob.y}-${dob.m.padStart(2, '0')}-${dob.d.padStart(2, '0')}`);
     } catch (e) {
+      reportAuthError('profile', e);
       setErr(errorText(e));
     } finally {
       setBusy(false);

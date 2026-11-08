@@ -41,6 +41,8 @@ export interface SetupReport {
   googleSignIn: string;
   allowedSites: string;
   database: string;
+  smsRegions?: string;
+  details?: Record<string, unknown>;
 }
 
 let inFlight: Promise<SetupReport> | null = null;
@@ -86,6 +88,21 @@ async function run(project: string, hosts: string[]): Promise<SetupReport> {
         const r = await call('PATCH', `${idt}/config?updateMask=authorizedDomains`, { authorizedDomains: [...domains, ...missing] });
         rep.allowedSites = r.status === 200 ? `added ${missing.join(', ')} just now` : `missing ${missing.join(', ')} — couldn't add (${errText(r)})`;
       }
+      // SMS region policy (Identity Platform): report only — change it in the console.
+      const sms = cfg.json.smsRegionConfig as { allowByDefault?: { disallowedRegions?: string[] }; allowlistOnly?: { allowedRegions?: string[] } } | undefined;
+      const usBlocked = (sms?.allowlistOnly && !(sms.allowlistOnly.allowedRegions ?? []).includes('US')) || !!sms?.allowByDefault?.disallowedRegions?.includes('US');
+      rep.smsRegions = usBlocked ? `US blocked — Authentication → Settings → SMS region policy (${JSON.stringify(sms)})` : `ok (${sms ? JSON.stringify(sms) : 'no policy'})`;
+      // Non-secret settings that decide whether sign-in works.
+      const google = await call('GET', `${idt}/defaultSupportedIdpConfigs/google.com`).catch(() => null);
+      rep.details = {
+        domains,
+        phone: { enabled: signIn.phoneNumber?.enabled ?? false, testNumbers: Object.keys((signIn.phoneNumber as { testPhoneNumbers?: object } | undefined)?.testPhoneNumbers ?? {}).length },
+        recaptcha: cfg.json.recaptchaConfig ?? null,
+        mfa: (cfg.json.mfa as { state?: string } | undefined)?.state ?? null,
+        googleClientId: (google?.json.clientId as string | undefined) ?? null,
+        blockingFunctions: cfg.json.blockingFunctions ? Object.keys((cfg.json.blockingFunctions as { triggers?: object }).triggers ?? {}) : [],
+        signInMethods: Object.keys(cfg.json.signIn ?? {}),
+      };
     }
   } catch (e) {
     rep.authentication = `error — ${String((e as Error).message).slice(0, 140)}`;

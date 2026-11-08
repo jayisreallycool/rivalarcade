@@ -132,7 +132,18 @@ async function fb() {
   if (fbAuth) return fbAuth;
   const { initializeApp, getApps } = await import('firebase/app');
   const { getAuth, browserLocalPersistence, setPersistence } = await import('firebase/auth');
+  const fresh = !getApps()[0];
   const app = getApps()[0] ?? initializeApp(firebaseClientConfig);
+  // App Check (reCAPTCHA v3): proves requests come from this site. Only with a site key set.
+  const siteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
+  if (fresh && siteKey) {
+    try {
+      const { initializeAppCheck, ReCaptchaV3Provider } = await import('firebase/app-check');
+      initializeAppCheck(app, { provider: new ReCaptchaV3Provider(siteKey), isTokenAutoRefreshEnabled: true });
+    } catch {
+      /* sign-in still works without it while App Check isn't enforced */
+    }
+  }
   fbAuth = getAuth(app);
   fbAuth.useDeviceLanguage();
   await setPersistence(fbAuth, browserLocalPersistence);

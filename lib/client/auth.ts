@@ -123,22 +123,6 @@ function friendlyAuthMessage(e: unknown): string {
   return map[code] ?? (code && code !== '[object Object]' ? `Sign-in failed (${code.replace(/^auth\//, '')}). Try again.` : 'Something went wrong. Try again.');
 }
 
-/** Sends a sign-in error to the server log (/api/health shows the latest). Never blocks the app. */
-export function reportAuthError(step: string, e: unknown) {
-  if (GUEST || TEST_AUTH || typeof window === 'undefined') return;
-  try {
-    const err = e as { code?: string; message?: string; customData?: unknown };
-    const body = JSON.stringify({
-      step,
-      code: err?.code ?? '',
-      message: `${err?.message ?? String(e)} ${err?.customData ? JSON.stringify(err.customData).slice(0, 200) : ''}`.trim(),
-    });
-    void fetch('/api/auth-log', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
-  } catch {
-    /* ignore */
-  }
-}
-
 // ------------------------------------------------------------------------------- firebase
 
 let fbAuth: Auth | null = null;

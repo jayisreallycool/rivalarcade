@@ -66,18 +66,6 @@ export async function GET(req: Request) {
       out.selfTest = await withTimeout(signInSelfTest(siteOrigin(req)), 45000).catch((e) => `error — ${String((e as Error).message)}`);
     }
   }
-  // Latest sign-in problems the app reported (codes + Firebase's messages; numbers removed).
-  if (key.valid) {
-    try {
-      const snap = await withTimeout(firestoreDb().collection('_authlog').orderBy('at', 'desc').limit(8).get(), 8000);
-      out.recentSignInErrors = snap.docs.map((d) => {
-        const x = d.data() as { at: number; step: string; code: string; message: string; ua: string };
-        return `${new Date(x.at).toISOString().slice(5, 16)} ${x.step} ${x.code} — ${x.message.slice(0, 220)} [${/iPhone|iPad/.test(x.ua) ? 'iOS' : /Android/.test(x.ua) ? 'Android' : 'desktop'}]`;
-      });
-    } catch (e) {
-      out.recentSignInErrors = `can't read — ${String((e as Error).message).slice(0, 120)}`;
-    }
-  }
   out.payments = { cashMode: cashMode(), stripeKey: process.env.STRIPE_SECRET_KEY ? (process.env.STRIPE_SECRET_KEY.startsWith('sk_test') ? 'test key set' : 'live key set') : 'missing', webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ? 'set' : 'missing' };
   return NextResponse.json(out, { headers: { 'cache-control': 'no-store' } });
 }

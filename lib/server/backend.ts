@@ -71,6 +71,8 @@ export function stripe(): Stripe | null {
 
 /** Cash play is on when CASH_MODE is "test" or "live" (and Stripe is set up, outside tests). */
 export function cashMode(): 'off' | 'test' | 'live' {
+  // Coins only: real-money play stays off in production whatever the env vars say.
+  if (!testBackend()) return 'off';
   const m = process.env.CASH_MODE;
   if (m !== 'test' && m !== 'live') return 'off';
   if (!testBackend() && !stripe()) return 'off';

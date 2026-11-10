@@ -15,6 +15,9 @@ import StoreView from '@/components/store/StoreView';
 import SeasonView from '@/components/store/SeasonView';
 import ChallengesView from '@/components/rewards/ChallengesView';
 import { RivalCoin } from '@/components/brand/RivalCoin';
+import NotificationBell from '@/components/social/NotificationBell';
+import FriendsView from '@/components/social/FriendsView';
+import AdminView from '@/components/admin/AdminView';
 import ProfileView from '@/components/profile/ProfileView';
 import ResultsView from '@/components/results/ResultsView';
 import AvatarView from '@/components/avatar/AvatarView';
@@ -80,7 +83,7 @@ export default function Home() {
 function App() {
   const [tab, setTab] = useState<Tab>('play');
   const [leagueSeg, setLeagueSeg] = useState<'cups' | 'rankings'>('cups');
-  const [profileSeg, setProfileSeg] = useState<'profile' | 'wallet' | 'wardrobe'>('profile');
+  const [profileSeg, setProfileSeg] = useState<'profile' | 'friends' | 'wallet' | 'wardrobe' | 'admin'>('profile');
   const [rewardSeg, setRewardSeg] = useState<'shop' | 'challenges' | 'season'>('shop');
   const userState = useUserStore();
   const crowns = userState.stats.crowns ?? 0;
@@ -128,7 +131,7 @@ function App() {
       <header className="sticky top-0 z-40 h-16 px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between bg-[var(--ra-ink)]/75 backdrop-blur-xl border-b border-white/[0.06]">
         <button onClick={() => go('leagues')} className="flex items-center gap-2 min-w-0" aria-label={`${league.name} league, ${crowns} crowns`} data-testid="hdr-crowns">
           <CrownBadge />
-          <span className="relative w-28 sm:w-40 h-3.5 rounded-full bg-black/50 ring-1 ring-white/10 overflow-hidden">
+          <span className="relative w-16 sm:w-40 h-3.5 rounded-full bg-black/50 ring-1 ring-white/10 overflow-hidden">
             <span className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-sky-500 to-cyan-300 shadow-[0_0_10px_rgba(56,189,248,0.6)]" style={{ width: `${Math.max(6, Math.round(league.progress * 100))}%` }} />
           </span>
           <span className="text-xl font-black text-white tabular-nums" suppressHydrationWarning>
@@ -165,6 +168,7 @@ function App() {
             </span>
             <span className="text-[10px] font-black ra-gold-text">RC</span>
           </button>
+          <NotificationBell />
         </div>
       </header>
 
@@ -239,8 +243,10 @@ function App() {
               onChange={setProfileSeg}
               items={[
                 { id: 'profile', label: 'Profile' },
+                ...(userState.guest ? [] : [{ id: 'friends' as const, label: 'Friends' }]),
                 { id: 'wallet', label: 'Wallet' },
-                { id: 'wardrobe', label: 'Wardrobe' },
+                { id: 'wardrobe', label: 'Style' },
+                ...(userState.isAdmin ? [{ id: 'admin' as const, label: 'Admin' }] : []),
               ]}
             />
           </div>
@@ -248,6 +254,8 @@ function App() {
         {tab === 'profile' && profileSeg === 'profile' && <ProfileView />}
         {tab === 'profile' && profileSeg === 'wallet' && <WalletView />}
         {tab === 'profile' && profileSeg === 'wardrobe' && <DressingRoom />}
+        {tab === 'profile' && profileSeg === 'friends' && <FriendsView />}
+        {tab === 'profile' && profileSeg === 'admin' && userState.isAdmin && <AdminView />}
       </main>
 
       {/* Bottom tab bar */}

@@ -11,6 +11,7 @@ import { GAME_NAMES, type GameId, type MatchMode } from './game-types';
 import { itemsOn, withItem } from './avatar-slots';
 import type { DailyQuest } from './quests';
 import { ECONOMY } from './economy';
+import { levelFor as levelOf, rankFor, PLACEMENT_MATCHES, START_RATING } from './rivalrank';
 import type { AchievementDef, WeeklyDef } from './progression';
 import { SEASON_TIERS, type SeasonTierReward } from './season';
 import { GUEST, LIVE_SYNC, TEST_AUTH, authConfigured, deviceHash, onSession, signOut, type Session } from './client/auth';
@@ -127,6 +128,27 @@ export interface UserState {
   login: { claimedToday: boolean; streak: number; nextReward: number };
   weekly: { week: string; challenges: WeeklyChallenge[] };
   achievements: Achievement[];
+  rank: RankState;
+  friendsCount: number;
+  settings: { publicProfile: boolean; showActivity: boolean };
+  isAdmin: boolean;
+  memberSince: number | null;
+}
+
+export interface RankState {
+  rating: number;
+  tier: string;
+  tierName: string;
+  placed: boolean;
+  placementLeft: number;
+  next: string | null;
+  nextAt: number | null;
+  progress: number;
+  peak: number;
+  season: string;
+  history: { at: number; rating: number }[];
+  seasons: { season: string; rating: number; peak: number }[];
+  gameRatings: Record<string, number>;
 }
 
 export interface WalletInfo {
@@ -137,7 +159,7 @@ export interface WalletInfo {
   lifetimeSpent: number;
 }
 export type WeeklyChallenge = WeeklyDef & { progress: number; completed: boolean; claimed: boolean };
-export type Achievement = AchievementDef & { progress: number; completed: boolean; claimed: boolean };
+export type Achievement = AchievementDef & { progress: number; completed: boolean; claimed: boolean; claimedAt?: number | null };
 /** One row of the Rival Coins / cash ledger. */
 export interface LedgerRow {
   currency: 'coins' | 'usd';
@@ -148,10 +170,9 @@ export interface LedgerRow {
   at: number;
 }
 
-export const tierForRating = (rating: number): PlayerStats['tier'] =>
-  rating >= 2000 ? 'Apex' : rating >= 1800 ? 'Master' : rating >= 1600 ? 'Diamond' : rating >= 1400 ? 'Platinum' : rating >= 1200 ? 'Gold' : rating >= 1000 ? 'Silver' : 'Bronze';
+export const tierForRating = (rating: number): PlayerStats['tier'] => rankFor(rating, PLACEMENT_MATCHES).tier.name;
 const seasonTierFor = (xp: number) => SEASON_TIERS.reduce((t, st) => (xp >= st.xpRequired ? Math.max(t, st.tier) : t), 0);
-const levelFor = (xp: number) => 1 + Math.floor(xp / 250);
+const levelFor = (xp: number) => levelOf(xp).level;
 const DEFAULTS = COSMETICS_CATALOG.filter((c) => c.isUnlockedDefault).map((c) => c.id);
 
 function emptyState(phase: Phase): UserState {
@@ -185,6 +206,11 @@ function emptyState(phase: Phase): UserState {
     login: { claimedToday: true, streak: 0, nextReward: 0 },
     weekly: { week: '', challenges: [] },
     achievements: [],
+    rank: { rating: START_RATING, tier: 'silver', tierName: 'Silver', placed: false, placementLeft: PLACEMENT_MATCHES, next: 'Gold', nextAt: 1250, progress: 0.5, peak: START_RATING, season: '', history: [], seasons: [], gameRatings: {} },
+    friendsCount: 0,
+    settings: { publicProfile: true, showActivity: true },
+    isAdmin: false,
+    memberSince: null,
   };
 }
 
@@ -221,6 +247,18 @@ export function errorText(e: unknown): string {
     already_joined: 'You’re already in.',
     quest_not_complete: 'Finish the quest first.',
     already_claimed: 'Already claimed.',
+    sign_in_required: 'Sign in to use this.',
+    forbidden: 'You don’t have access to that.',
+    not_found: 'Player not found.',
+    already_friends: 'You’re already friends.',
+    already_requested: 'Request already sent.',
+    unblock_first: 'Unblock this player first.',
+    cannot_friend_self: 'That’s you!',
+    no_request: 'That request is no longer pending.',
+    bad_reason: 'Pick a reason.',
+    cannot_report_self: 'You can’t report yourself.',
+    reason_required: 'Add a reason.',
+    bad_board: 'That leaderboard doesn’t exist.',
     daily_limit: 'You’ve hit today’s Rival Coins limit. Claim it tomorrow — it’ll wait for you.',
     challenge_not_complete: 'Finish the challenge first.',
     achievement_locked: 'Not unlocked yet.',
@@ -286,6 +324,7 @@ type MeResponse = {
     kycStatus: Account['kycStatus']; payoutsEnabled: boolean; depositLimitCents: number | null; selfExcludedUntil: number | null; underReview: boolean;
     quests: DailyQuest[]; questDay: string;
     wallet?: WalletInfo; login?: UserState['login']; weekly?: UserState['weekly']; achievements?: Achievement[];
+    rank?: RankState; friendsCount?: number; settings?: UserState['settings']; isAdmin?: boolean; memberSince?: number;
   };
   cash: CashInfo;
   coinEntries: number[];
@@ -369,10 +408,10 @@ class UserStore {
         phase: r.status === 'ready' ? 'ready' : 'needs_profile',
         error: null,
         username: me.username ?? '',
-        tagline: `${tierForRating(me.rating)} League`,
+        tagline: `${me.rank?.tierName ?? tierForRating(me.rating)} · RivalRank`,
         avatar: me.avatar ?? this.state.avatar,
         stats: {
-          rating: me.rating, tier: tierForRating(me.rating), wins: me.wins, losses: me.losses, streak: me.streak, bestStreak: me.bestStreak, tournamentsWon: me.cupsWon,
+          rating: me.rank?.rating ?? me.rating, tier: me.rank?.tierName ?? tierForRating(me.rating), wins: me.wins, losses: me.losses, streak: me.streak, bestStreak: me.bestStreak, tournamentsWon: me.cupsWon,
           totalMatches: me.matches, coins: me.coins, trophies: me.crowns, xp, level: levelFor(xp), highScores: me.highScores, crowns: me.crowns,
         },
         cashCents: me.cashCents,
@@ -392,6 +431,11 @@ class UserStore {
         ...(me.login ? { login: me.login } : {}),
         ...(me.weekly ? { weekly: me.weekly } : {}),
         ...(me.achievements ? { achievements: me.achievements } : {}),
+        ...(me.rank ? { rank: me.rank } : {}),
+        friendsCount: me.friendsCount ?? 0,
+        ...(me.settings ? { settings: me.settings } : {}),
+        isAdmin: me.isAdmin === true,
+        memberSince: me.memberSince ?? null,
       });
       if (r.status === 'ready') {
         void this.sendDevice();
@@ -551,6 +595,17 @@ class UserStore {
   async ledger(): Promise<LedgerRow[]> {
     return (await this.call<{ rows: LedgerRow[] }>('ledger')).rows;
   }
+  /** Signed-in social / admin call (not available to guests). */
+  async social<T = unknown>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
+    if (this.state.guest) throw new ApiError('sign_in_required', 401);
+    return this.call<T>(fn, args);
+  }
+  async setSettings(settings: { publicProfile: boolean; showActivity: boolean }) {
+    this.set({ settings });
+    await this.call('setSettings', settings);
+    await this.refresh();
+  }
+
   async bestSellers(): Promise<{ itemId: string; sold: number }[]> {
     try {
       return (await this.call<{ rows: { itemId: string; sold: number }[] }>('bestSellers')).rows;

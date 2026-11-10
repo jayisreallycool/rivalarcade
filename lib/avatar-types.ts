@@ -88,7 +88,8 @@ export interface AvatarConfig {
 
 export interface PlayerStats {
   rating: number; // Skill Rating (Elo, e.g. 1200)
-  tier: 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond' | 'Master' | 'Apex';
+  /** RivalRank tier name (see lib/rivalrank.ts). */
+  tier: string;
   wins: number;
   losses: number;
   streak: number;

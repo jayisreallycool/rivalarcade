@@ -192,10 +192,35 @@ async function finishWith(page, score, waitMs = 2500) {
     await a.waitForSelector('[data-result=win]');
     await a.click('nav button:has-text("Leagues")');
     await a.click('[data-testid=seg-rankings]');
-    await a.waitForSelector(`[data-testid=rank-row]:has-text("${B.name}")`);
-    expect((await a.locator('[data-testid=rank-row]').count()) >= 2, 'leaderboard rows');
-    await a.screenshot({ path: `${OUT}/09-rankings.png` });
+    await a.waitForSelector(`[data-testid=podium] >> text=${B.name}`);
+    expect((await a.locator('[data-testid=podium] >> text=Ace').count()) >= 1, 'A on the podium');
+    await a.screenshot({ path: `${OUT}/09-rankings.png`, fullPage: true });
   }, a);
+
+  await step('friends + notifications: A finds B, B gets a notification and accepts, friends board shows both', async () => {
+    await a.click('nav button:has-text("Profile")');
+    await a.click('[data-testid=seg-friends]');
+    await a.fill('[data-testid=player-search]', B.name.slice(0, 4));
+    await a.click(`[data-testid="add-${B.name}"]`);
+    await a.waitForSelector('text=Requested');
+    await b.click('nav button:has-text("Profile")');
+    await b.reload();
+    await b.waitForSelector('[data-testid=bell-count]', { timeout: 30000 });
+    await b.click('[data-testid=bell]');
+    await b.waitForSelector('[data-testid=notifications] >> text=Friend request');
+    await b.screenshot({ path: `${OUT}/09b-notifications.png` });
+    await b.click('[data-testid=notes-read]');
+    await b.click('[data-testid=notes-close]');
+    await b.click('nav button:has-text("Profile")');
+    await b.click('[data-testid=seg-friends]');
+    await b.click(`[data-testid="accept-${A.name}"]`);
+    await b.waitForSelector(`text=You and ${A.name} are friends`);
+    await b.click('nav button:has-text("Leagues")');
+    await b.click('[data-testid=seg-rankings]');
+    await b.click('[data-testid=board-friends]');
+    await b.waitForSelector('[data-testid=podium] >> text=Ace');
+    await b.screenshot({ path: `${OUT}/09c-friends-board.png`, fullPage: true });
+  }, b);
 
   await step('joined-but-unplayed 1v1 can be resumed from Results', async () => {
     const j = await rpc(b, 'joinContest', { kind: 'h2h', gameId: 'brick-blitz', currency: 'coins', entry: 0 });
@@ -215,6 +240,7 @@ async function finishWith(page, score, waitMs = 2500) {
   // ---------------------------------------------------------------- cups
   await step('cups: real field, same seed, run counted on standings', async () => {
     await b.click('nav button:has-text("Leagues")');
+    await b.click('[data-testid=seg-cups]');
     await b.waitForSelector('[data-testid=cups]', { timeout: 20000 });
     await b.click('[data-testid=cup-neon-gp]');
     await b.click('[data-testid=cup-action]');

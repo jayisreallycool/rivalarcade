@@ -10,11 +10,14 @@ import { PAGE_LINKS } from '@/lib/info-pages';
 import { detectDeviceTier, getQualityOverride, setQualityOverride, QualityTier } from '@/lib/engine/quality';
 import { Trophy, Flame, Edit2, Check, Settings, Volume2, VolumeX, MonitorSmartphone, RotateCcw, X } from 'lucide-react';
 import { RivalCoin } from '@/components/brand/RivalCoin';
+import { RankBadge } from '@/components/brand/RankBadge';
+import { levelFor } from '@/lib/rivalrank';
 
 type QualityChoice = 'auto' | QualityTier;
 
 export default function ProfileView() {
   const userState = useUserStore();
+  const lvl = levelFor(userState.stats.xp);
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -152,7 +155,7 @@ export default function ProfileView() {
             {/* Quick Badges */}
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 text-xs">
               <span className="flex items-center gap-1.5 text-cyan-400 font-mono font-bold">
-                <Trophy className="w-4 h-4 text-cyan-400" /> {userState.stats.rating} Elo
+                <Trophy className="w-4 h-4 text-cyan-400" /> {userState.stats.rating} rating
               </span>
               <span className="text-slate-600">·</span>
               <span className="flex items-center gap-1.5 text-amber-400 font-mono font-bold">
@@ -197,6 +200,38 @@ export default function ProfileView() {
         </div>
       </div>
 
+      {/* RivalRank + level */}
+      <div className="grid sm:grid-cols-2 gap-3" data-testid="rank-level">
+        <div className="ra-panel rounded-2xl p-4 flex items-center gap-3">
+          <RankBadge tier={userState.rank.tier} size={52} />
+          <div className="flex-1 min-w-0">
+            <div className="text-[10px] font-black tracking-[0.2em] text-white/45">RIVALRANK</div>
+            <div className="text-lg font-black text-white">{userState.rank.placed ? userState.rank.tierName : `Placement ${5 - userState.rank.placementLeft}/5`}</div>
+            <div className="text-xs text-white/50 tabular-nums">
+              {userState.rank.rating} rating · peak {userState.rank.peak}
+            </div>
+            {userState.rank.seasons.length > 0 && (
+              <div className="mt-1 text-[10px] text-white/40">
+                Past seasons: {userState.rank.seasons.slice(-3).map((x) => `${x.season} ${x.peak}`).join(' · ')}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="ra-panel rounded-2xl p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-black tracking-[0.2em] text-white/45">LEVEL</span>
+            <span className="text-xs text-white/50 tabular-nums">{userState.stats.xp.toLocaleString()} XP lifetime</span>
+          </div>
+          <div className="text-lg font-black text-white">Level {lvl.level}</div>
+          <div className="mt-1.5 h-2 rounded-full bg-white/10 overflow-hidden">
+            <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-300" style={{ width: `${Math.round((lvl.into / lvl.need) * 100)}%` }} />
+          </div>
+          <div className="mt-1 text-[10px] text-white/45 tabular-nums">
+            {lvl.into.toLocaleString()} / {lvl.need.toLocaleString()} XP to level {lvl.level + 1}
+          </div>
+        </div>
+      </div>
+
       {/* Career Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-4 bg-[#16161c] rounded-xl border border-white/[0.08] text-center">
@@ -208,6 +243,7 @@ export default function ProfileView() {
           <span className="text-2xl font-black text-emerald-400 font-mono">
             {userState.stats.wins} <span className="text-slate-500 text-sm">/</span> {userState.stats.losses}
           </span>
+          <span className="block text-[10px] text-white/45">{userState.stats.wins + userState.stats.losses ? `${Math.round((userState.stats.wins / (userState.stats.wins + userState.stats.losses)) * 100)}% win rate` : 'no results yet'}</span>
         </div>
         <div className="p-4 bg-[#16161c] rounded-xl border border-white/[0.08] text-center">
           <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Tournaments Won</span>
@@ -376,6 +412,27 @@ export default function ProfileView() {
               </button>
             )}
           </div>
+
+          {!userState.guest && (
+            <div className="pt-4 border-t border-white/[0.06] space-y-2" data-testid="privacy-settings">
+              <span className="text-sm font-bold text-white block">Privacy</span>
+              {(
+                [
+                  ['publicProfile', 'Public profile', 'Off: only friends see your stats and history.'],
+                  ['showActivity', 'Share activity with friends', 'Wins, rank-ups and new cosmetics.'],
+                ] as const
+              ).map(([k, label, hint]) => (
+                <label key={k} className="flex items-center justify-between gap-3 py-1">
+                  <span>
+                    <span className="block text-sm text-white/85">{label}</span>
+                    <span className="block text-[11px] text-white/40">{hint}</span>
+                  </span>
+                  <input type="checkbox" className="w-5 h-5 accent-[var(--ra-gold)]" checked={userState.settings[k]} onChange={(e) => void userStore.setSettings({ ...userState.settings, [k]: e.target.checked })} data-testid={`set-${k}`} />
+                </label>
+              ))}
+              {userState.memberSince && <p className="text-[11px] text-white/35">Member since {new Date(userState.memberSince).toLocaleDateString()} · Player ID {userState.session?.uid.slice(0, 10)}</p>}
+            </div>
+          )}
 
           <div className="pt-4 border-t border-white/[0.06]" data-testid="legal-links">
             <span className="text-sm font-bold text-white block mb-2">Help & legal</span>

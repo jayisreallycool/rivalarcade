@@ -83,6 +83,9 @@ export interface AchievementStats {
   cupsWon: number;
   rating: number;
   crowns: number;
+  level: number;
+  peakRating: number;
+  friends: number;
 }
 
 export interface AchievementDef {
@@ -92,20 +95,33 @@ export interface AchievementDef {
   metric: keyof AchievementStats;
   target: number;
   reward: number;
-  group: 'Victories' | 'Streaks' | 'Dedication' | 'Cups' | 'Ranked';
+  group: 'Victories' | 'Streaks' | 'Participation' | 'Cups' | 'Ranked' | 'Progression' | 'Elite' | 'Social';
 }
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'wins-1', title: 'First Victory', description: 'Win your first competitive match', metric: 'wins', target: 1, reward: 100, group: 'Victories' },
   { id: 'wins-10', title: 'Contender', description: 'Win 10 competitive matches', metric: 'wins', target: 10, reward: 250, group: 'Victories' },
   { id: 'wins-50', title: 'Veteran', description: 'Win 50 competitive matches', metric: 'wins', target: 50, reward: 600, group: 'Victories' },
+  { id: 'wins-100', title: 'Centurion', description: 'Win 100 competitive matches', metric: 'wins', target: 100, reward: 1000, group: 'Victories' },
   { id: 'wins-200', title: 'Champion', description: 'Win 200 competitive matches', metric: 'wins', target: 200, reward: 1500, group: 'Victories' },
   { id: 'streak-3', title: 'Heating Up', description: 'Win 3 matches in a row', metric: 'bestStreak', target: 3, reward: 150, group: 'Streaks' },
   { id: 'streak-7', title: 'Unstoppable', description: 'Win 7 matches in a row', metric: 'bestStreak', target: 7, reward: 500, group: 'Streaks' },
   { id: 'streak-12', title: 'Untouchable', description: 'Win 12 matches in a row', metric: 'bestStreak', target: 12, reward: 1200, group: 'Streaks' },
-  { id: 'matches-25', title: 'Regular', description: 'Finish 25 competitive matches', metric: 'matches', target: 25, reward: 200, group: 'Dedication' },
-  { id: 'matches-100', title: 'Dedicated', description: 'Finish 100 competitive matches', metric: 'matches', target: 100, reward: 500, group: 'Dedication' },
-  { id: 'matches-500', title: 'Lifer', description: 'Finish 500 competitive matches', metric: 'matches', target: 500, reward: 1500, group: 'Dedication' },
+  { id: 'matches-1', title: 'First Competition', description: 'Finish your first competitive match', metric: 'matches', target: 1, reward: 50, group: 'Participation' },
+  { id: 'matches-10', title: 'Getting Started', description: 'Finish 10 competitive matches', metric: 'matches', target: 10, reward: 150, group: 'Participation' },
+  { id: 'matches-25', title: 'Regular', description: 'Finish 25 competitive matches', metric: 'matches', target: 25, reward: 200, group: 'Participation' },
+  { id: 'matches-50', title: 'Committed', description: 'Finish 50 competitive matches', metric: 'matches', target: 50, reward: 300, group: 'Participation' },
+  { id: 'matches-100', title: 'Dedicated', description: 'Finish 100 competitive matches', metric: 'matches', target: 100, reward: 500, group: 'Participation' },
+  { id: 'matches-500', title: 'Lifer', description: 'Finish 500 competitive matches', metric: 'matches', target: 500, reward: 1500, group: 'Participation' },
+  { id: 'level-10', title: 'Level 10', description: 'Reach player level 10', metric: 'level', target: 10, reward: 300, group: 'Progression' },
+  { id: 'level-25', title: 'Level 25', description: 'Reach player level 25', metric: 'level', target: 25, reward: 750, group: 'Progression' },
+  { id: 'level-50', title: 'Level 50', description: 'Reach player level 50', metric: 'level', target: 50, reward: 1500, group: 'Progression' },
+  { id: 'level-100', title: 'Level 100', description: 'Reach player level 100', metric: 'level', target: 100, reward: 2000, group: 'Progression' },
+  { id: 'elite-master', title: 'Master', description: 'Reach the Master RivalRank', metric: 'peakRating', target: 1550, reward: 1000, group: 'Elite' },
+  { id: 'elite-grandmaster', title: 'Grandmaster', description: 'Reach the Grandmaster RivalRank', metric: 'peakRating', target: 1700, reward: 1500, group: 'Elite' },
+  { id: 'elite-rival', title: 'Rival Elite', description: 'Reach the Rival Elite RivalRank', metric: 'peakRating', target: 1850, reward: 2000, group: 'Elite' },
+  { id: 'friends-1', title: 'First Friend', description: 'Make your first friend on RivalArcade', metric: 'friends', target: 1, reward: 100, group: 'Social' },
+  { id: 'friends-10', title: 'Squad', description: 'Have 10 friends', metric: 'friends', target: 10, reward: 300, group: 'Social' },
   { id: 'cups-1', title: 'Cup Winner', description: 'Win a cup', metric: 'cupsWon', target: 1, reward: 400, group: 'Cups' },
   { id: 'cups-5', title: 'Cup Dynasty', description: 'Win 5 cups', metric: 'cupsWon', target: 5, reward: 1200, group: 'Cups' },
   { id: 'rating-1400', title: 'Rising Star', description: 'Reach a 1,400 rating', metric: 'rating', target: 1400, reward: 400, group: 'Ranked' },

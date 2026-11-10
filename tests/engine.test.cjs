@@ -6,11 +6,14 @@ const { getStarterAvatar } = require('../.test-build/cosmetics-catalog');
 const { questsForDay } = require('../.test-build/quests');
 const { ECONOMY, loginReward } = require('../.test-build/economy');
 const { isoWeek, weeklyFor } = require('../.test-build/progression');
+const { Social } = require('../.test-build/server/social');
+const RR = require('../.test-build/rivalrank');
 
 let t = Date.UTC(2026, 10, 5, 12, 0, 0);
 const clock = { now: () => t };
 const store = new MemoryStore();
 const eng = new Engine(store, clock);
+const so = new Social(eng);
 const av = getStarterAvatar('neutral');
 const adultOpts = { cashEnabled: true, country: 'US', region: 'US-CA' };
 let checks = 0;
@@ -368,6 +371,83 @@ async function play(uid, cid, score, secs = 61) {
   const cw = (await eng.me('c')).wallet;
   assert.strictEqual(cw.lifetimeEarned - cw.lifetimeSpent, (await eng.me('c')).coins);
   ok('lifetime earned/spent migrate from the ledger; balances untouched');
+
+  // RivalRank: 1v1 Elo moves rank, game rating, placement, season soft reset
+  const pa = await eng.me('p1');
+  assert.ok(pa.rank.rating > 1200 && pa.rank.gameRatings['sky-stack'] > 1200, 'winner gains rating');
+  assert.strictEqual((await eng.me('p2')).rank.rating, 2400 - pa.rank.rating, 'zero-sum Elo');
+  assert.strictEqual(pa.rank.placed, false);
+  assert.strictEqual(pa.rank.placementLeft, RR.PLACEMENT_MATCHES - 4);
+  assert.strictEqual(RR.rankFor(1200, 5).tier.name, 'Silver');
+  assert.strictEqual(RR.rankFor(1900, 5).tier.name, 'Rival Elite');
+  assert.strictEqual(RR.seasonReset(1600), 1400);
+  assert.strictEqual(RR.levelFor(0).level, 1);
+  assert.strictEqual(RR.levelFor(RR.xpForLevel(10)).level, 10);
+  ok('RivalRank: Elo rating, per-game rating, placement, tiers, season reset, levels');
+
+  // notifications: match results land in the inbox; read & clear
+  let inbox = await so.notifications('p1');
+  assert.ok(inbox.rows.some((n) => n.type === 'match') && inbox.unread > 0);
+  await so.markRead('p1', 'all');
+  assert.strictEqual((await so.notifications('p1')).unread, 0);
+  await so.clearNotifications('p1');
+  assert.strictEqual((await so.notifications('p1')).rows.length, 0);
+  ok('notifications: match results, read state, clear');
+
+  // friends: search, request, accept, achievement, block, remove
+  const found = await so.search('p1', 'pairt');
+  assert.ok(found.length === 1 && found[0].uid === 'p2');
+  await so.requestFriend('p1', 'p2');
+  await rejects(so.requestFriend('p1', 'p2'), 'already_requested');
+  await rejects(so.respondFriend('p1', 'p2', true), 'no_request');
+  assert.ok((await so.notifications('p2')).rows.some((n) => n.type === 'friend'));
+  await so.respondFriend('p2', 'p1', true);
+  assert.strictEqual((await so.friends('p1'))[0].status, 'friends');
+  assert.strictEqual((await eng.me('p1')).friendsCount, 1);
+  await eng.claimAchievement('p1', 'friends-1');
+  const fb = await so.leaderboard('p1', 'friends');
+  assert.deepStrictEqual(fb.map((r) => r.uid).sort(), ['p1', 'p2']);
+  await so.block('p2', 'p1');
+  assert.strictEqual((await eng.me('p1')).friendsCount, 0);
+  await rejects(so.requestFriend('p1', 'p2'), 'not_found');
+  await so.removeFriend('p2', 'p1');
+  await so.requestFriend('p1', 'p2');
+  ok('friends: search, request, accept, friends board, block, unblock');
+
+  // private profile: friends-only details
+  await eng.setSettings('p2', { publicProfile: false, showActivity: true });
+  assert.strictEqual((await so.profile('lg', 'p2')).private, true);
+  assert.strictEqual((await so.profile('lg', 'p1')).private, false);
+  ok('private profiles hide details from non-friends');
+
+  // reports (rate limited) → admin review with role checks and audit log
+  const rep = await so.report('lg', 'p1', 'cheating', 'too good', '');
+  await rejects(so.report('lg', 'p1', 'nonsense', '', ''), 'bad_reason');
+  await rejects(so.adminOverview('lg'), 'forbidden');
+  await rejects(so.adminSetBan('lg', 'p1', true, 'x'), 'forbidden');
+  process.env.ADMIN_UIDS = 'lg';
+  const ov = await so.adminOverview('lg');
+  assert.ok(ov.players >= 8 && ov.openReports === 1 && ov.rcEarned > 0);
+  await so.adminResolveReport('lg', rep.id, 'reviewed, no action');
+  assert.strictEqual((await so.adminReports('lg', 'open')).length, 0);
+  await so.adminAdjustCoins('lg', 'p1', 250, 'support refund');
+  await rejects(so.adminAdjustCoins('lg', 'p1', 250, ' '), 'reason_required');
+  await so.adminSetBan('lg', 'p1', true, 'test');
+  await rejects(eng.startPractice('p1', 'dunk-rush'), 'account_suspended');
+  await so.adminSetBan('lg', 'p1', false, 'appeal');
+  const log = await so.adminAudit('lg');
+  assert.deepStrictEqual(log.map((x) => x.action).sort(), ['adjust_coins', 'resolve_report', 'restore', 'suspend']);
+  delete process.env.ADMIN_UIDS;
+  ok('reports, admin role checks, suspend/restore, coin adjustment, audit log');
+
+  // boards
+  for (const b of ['rating', 'peak', 'wins', 'streak', 'xp', 'weekly', 'monthly', 'game:sky-stack']) {
+    const rows = await so.leaderboard('p1', b);
+    assert.ok(rows.every((r, i) => i === 0 || rows[i - 1].value >= r.value), `${b} sorted`);
+  }
+  assert.ok((await so.leaderboard('p1', 'wins')).some((r) => r.uid === 'p1'));
+  await rejects(so.leaderboard('p1', 'game:nope'), 'bad_board');
+  ok('leaderboards: season, all-time, wins, streak, XP, weekly, monthly, per-game');
 
   // leaderboard & bans
   const lb = await eng.leaderboard();

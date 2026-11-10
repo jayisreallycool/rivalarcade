@@ -1,0 +1,472 @@
+import { fail, notify, P, publicView, putUser, type Engine, type UserDoc } from './engine';
+import type { Data } from './store';
+import { isoWeek } from '../progression';
+import { rankFor } from '../rivalrank';
+import { GAME_IDS } from '../game-types';
+
+/**
+ * Friends, notifications, reports, leaderboards and the admin back office.
+ * Everything is checked here on the server; the app only renders what these return.
+ *
+ * Data:
+ *   users/{uid}/friends/{otherUid}      { uid, status: pending_out | pending_in | friends | blocked, at }
+ *   users/{uid}/notifications/{id}      { type, title, body, ref, at, read }
+ *   reports/{id}                        { reporter, target, reason, detail, ref, status, at, resolution }
+ *   audit/{id}                          { admin, action, target, detail, at }   (admin actions)
+ */
+
+type Pub = ReturnType<typeof publicView>;
+type FriendStatus = 'pending_out' | 'pending_in' | 'friends' | 'blocked';
+interface FriendDoc {
+  uid: string;
+  status: FriendStatus;
+  at: number;
+}
+const F = (uid: string, other: string) => `users/${uid}/friends/${other}`;
+const ONLINE_MS = 5 * 60_000;
+export const REPORT_REASONS = ['cheating', 'harassment', 'exploit', 'spam', 'suspicious_result', 'other'] as const;
+
+/** Admins are listed by Firebase uid in the ADMIN_UIDS env var (server only). */
+export const isAdmin = (uid: string) =>
+  (process.env.ADMIN_UIDS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .includes(uid);
+
+const card = (p: Pub, now: number) => ({
+  uid: p.uid,
+  username: p.username,
+  avatar: p.avatar,
+  rating: p.rating,
+  tier: p.tier,
+  level: p.level,
+  wins: p.wins,
+  losses: p.losses,
+  matches: p.matches,
+  online: now - (p.lastSeen ?? 0) < ONLINE_MS,
+});
+
+export class Social {
+  constructor(private eng: Engine) {}
+  private get store() {
+    return this.eng.store;
+  }
+  private get now() {
+    return this.eng.time();
+  }
+
+  // ------------------------------------------------------------ presence
+
+  /** Marks the player as seen (at most every 2 minutes, so it's cheap). */
+  async touch(uid: string) {
+    const now = this.now;
+    const u = await this.store.get<UserDoc>(P.user(uid));
+    if (!u || !u.username || now - (u.lastSeen ?? 0) < 120_000) return;
+    await this.store.run(async (tx) => {
+      const cur = await tx.get<UserDoc>(P.user(uid));
+      if (!cur) return;
+      cur.lastSeen = now;
+      putUser(tx, cur, cur.updatedAt);
+    });
+  }
+
+  // ------------------------------------------------------------ players
+
+  async search(uid: string, q: string) {
+    const term = q.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16);
+    if (term.length < 2) return [];
+    const rows = await this.store.query<Pub>('public', { where: [['uname', '>=', term], ['uname', '<=', `${term}`]], orderBy: ['uname', 'asc'], limit: 12 });
+    const now = this.now;
+    return rows.map((r) => r.data).filter((p) => p.uid !== uid && !p.banned).map((p) => card(p, now));
+  }
+
+  /** Another player's public profile (private profiles show only the basics to non-friends). */
+  async profile(uid: string, other: string) {
+    const p = await this.store.get<Pub>(P.pub(other));
+    if (!p || p.banned) fail('not_found', 404);
+    const rel = await this.store.get<FriendDoc>(F(uid, other));
+    const theyBlocked = await this.store.get<FriendDoc>(F(other, uid));
+    const now = this.now;
+    const base = { ...card(p!, now), relation: rel?.status ?? null, blockedYou: theyBlocked?.status === 'blocked' };
+    if (p!.private && rel?.status !== 'friends' && uid !== other) return { ...base, private: true };
+    return {
+      ...base,
+      private: false,
+      crowns: p!.crowns,
+      bestStreak: p!.bestStreak,
+      peakRating: p!.peakRating,
+      xp: p!.xp,
+      highScores: p!.highScores,
+      ratedMatches: p!.ratedMatches,
+      memberSince: p!.createdAt ?? null,
+    };
+  }
+
+  // ------------------------------------------------------------ friends
+
+  async friends(uid: string) {
+    const rows = (await this.store.query<FriendDoc>(`users/${uid}/friends`, { orderBy: ['at', 'desc'], limit: 300 })).map((r) => r.data);
+    const pubs = await Promise.all(rows.map((r) => this.store.get<Pub>(P.pub(r.uid))));
+    const now = this.now;
+    return rows
+      .map((r, i) => (pubs[i] ? { status: r.status, since: r.at, ...card(pubs[i]!, now) } : null))
+      .filter((x): x is NonNullable<typeof x> => !!x);
+  }
+
+  async requestFriend(uid: string, other: string) {
+    if (uid === other) fail('cannot_friend_self');
+    const now = this.now;
+    const recent = await this.store.query<FriendDoc>(`users/${uid}/friends`, { where: [['at', '>=', now - 3_600_000]], limit: 31 });
+    if (recent.filter((r) => r.data.status === 'pending_out').length >= 30) fail('rate_limited', 429);
+    return this.store.run(async (tx) => {
+      const [me, them, mine, theirs] = await tx.getAll([P.user(uid), P.user(other), F(uid, other), F(other, uid)]);
+      if (!me?.username) fail('no_profile');
+      if (!them?.username || them.banned) fail('not_found', 404);
+      if (theirs?.status === 'blocked') fail('not_found', 404); // don't reveal blocks
+      if (mine?.status === 'blocked') fail('unblock_first');
+      if (mine?.status === 'friends') fail('already_friends', 409);
+      if (mine?.status === 'pending_out') fail('already_requested', 409);
+      if (mine?.status === 'pending_in') return this.accept(tx, me as UserDoc, them as UserDoc, now);
+      tx.set(F(uid, other), { uid: other, status: 'pending_out', at: now });
+      tx.set(F(other, uid), { uid, status: 'pending_in', at: now });
+      notify(tx, other, { type: 'friend', title: 'Friend request', body: `${me!.username} wants to be friends.`, ref: uid }, now, `fr_${uid}`);
+      return { status: 'pending_out' as FriendStatus };
+    });
+  }
+
+  private accept(tx: Parameters<Parameters<Engine['store']['run']>[0]>[0], me: UserDoc, them: UserDoc, now: number) {
+    tx.set(F(me.uid, them.uid), { uid: them.uid, status: 'friends', at: now });
+    tx.set(F(them.uid, me.uid), { uid: me.uid, status: 'friends', at: now });
+    me.friendsCount = (me.friendsCount ?? 0) + 1;
+    them.friendsCount = (them.friendsCount ?? 0) + 1;
+    putUser(tx, me, now);
+    putUser(tx, them, now);
+    notify(tx, them.uid, { type: 'friend', title: 'Friend request accepted', body: `${me.username} is now your friend.`, ref: me.uid }, now, `fa_${me.uid}`);
+    return { status: 'friends' as FriendStatus };
+  }
+
+  async respondFriend(uid: string, other: string, accept: boolean) {
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const [me, them, mine] = await tx.getAll([P.user(uid), P.user(other), F(uid, other)]);
+      if (mine?.status !== 'pending_in') fail('no_request', 404);
+      if (!accept || !them) {
+        tx.del(F(uid, other));
+        tx.del(F(other, uid));
+        return { status: null };
+      }
+      return this.accept(tx, me as UserDoc, them as UserDoc, now);
+    });
+  }
+
+  /** Unfriend, cancel a request, or unblock. */
+  async removeFriend(uid: string, other: string) {
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const [me, them, mine, theirs] = await tx.getAll([P.user(uid), P.user(other), F(uid, other), F(other, uid)]);
+      if (!mine) return;
+      tx.del(F(uid, other));
+      if (theirs && theirs.status !== 'blocked') tx.del(F(other, uid));
+      if (mine.status === 'friends') {
+        if (me) {
+          me.friendsCount = Math.max(0, (me.friendsCount ?? 1) - 1);
+          putUser(tx, me as UserDoc, now);
+        }
+        if (them) {
+          them.friendsCount = Math.max(0, (them.friendsCount ?? 1) - 1);
+          putUser(tx, them as UserDoc, now);
+        }
+      }
+    });
+  }
+
+  async block(uid: string, other: string) {
+    if (uid === other) fail('cannot_block_self');
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const [me, them, mine, theirs] = await tx.getAll([P.user(uid), P.user(other), F(uid, other), F(other, uid)]);
+      if (!them) fail('not_found', 404);
+      if (mine?.status === 'friends') {
+        me!.friendsCount = Math.max(0, (me!.friendsCount ?? 1) - 1);
+        them!.friendsCount = Math.max(0, (them!.friendsCount ?? 1) - 1);
+        putUser(tx, me as UserDoc, now);
+        putUser(tx, them as UserDoc, now);
+      }
+      tx.set(F(uid, other), { uid: other, status: 'blocked', at: now });
+      if (theirs && theirs.status !== 'blocked') tx.del(F(other, uid));
+    });
+  }
+
+  // ------------------------------------------------------------ notifications
+
+  async notifications(uid: string) {
+    const rows = (await this.store.query<Data>(`users/${uid}/notifications`, { orderBy: ['at', 'desc'], limit: 50 })).map((r) => r.data);
+    return { rows, unread: rows.filter((r) => !r.read).length };
+  }
+
+  async markRead(uid: string, ids: string[] | 'all') {
+    const rows = (await this.store.query<{ id: string; read: boolean }>(`users/${uid}/notifications`, { orderBy: ['at', 'desc'], limit: 50 })).map((r) => r.data);
+    const target = rows.filter((r) => !r.read && (ids === 'all' || ids.includes(r.id)));
+    if (!target.length) return;
+    await this.store.run(async (tx) => {
+      for (const r of target) tx.merge(`users/${uid}/notifications/${r.id}`, { read: true });
+    });
+  }
+
+  async clearNotifications(uid: string) {
+    const rows = await this.store.query<{ id: string }>(`users/${uid}/notifications`, { orderBy: ['at', 'desc'], limit: 50 });
+    await this.store.run(async (tx) => {
+      for (const r of rows) tx.del(`users/${uid}/notifications/${r.data.id}`);
+    });
+  }
+
+  // ------------------------------------------------------------ reports
+
+  async report(uid: string, target: string, reason: string, detail: string, ref: string) {
+    if (!(REPORT_REASONS as readonly string[]).includes(reason)) fail('bad_reason');
+    if (uid === target) fail('cannot_report_self');
+    const now = this.now;
+    const day = new Date(now).toISOString().slice(0, 10);
+    return this.store.run(async (tx) => {
+      const [me, them, meta] = await tx.getAll([P.user(uid), P.pub(target), `users/${uid}/meta/reports`]);
+      if (!me?.username) fail('no_profile');
+      if (!them) fail('not_found', 404);
+      const count = meta?.day === day ? (meta.count as number) : 0;
+      if (count >= 10) fail('rate_limited', 429);
+      tx.set(`users/${uid}/meta/reports`, { day, count: count + 1 });
+      const id = `${now.toString(36)}${uid.slice(0, 6)}`;
+      tx.set(`reports/${id}`, { id, reporter: uid, reporterName: me.username, target, targetName: them.username, reason, detail: detail.slice(0, 500), ref: ref.slice(0, 80), status: 'open', at: now, resolution: null });
+      return { id };
+    });
+  }
+
+  // ------------------------------------------------------------ leaderboards
+
+  /**
+   * Real, verified data only. Boards: rating (this season's RivalRank), peak (all-time), wins,
+   * streak, xp, weekly / monthly wins, friends, and game:<id> (per-game 1v1 rating).
+   */
+  async leaderboard(uid: string, board: string) {
+    const now = this.now;
+    const take = (rows: Pub[]) =>
+      rows
+        .filter((p) => !p.banned && p.username)
+        .slice(0, 50)
+        .map((p, i) => ({ ...card(p, now), place: i + 1, crowns: p.crowns, bestStreak: p.bestStreak, xp: p.xp, value: 0 }));
+    const q = async (field: string) => (await this.store.query<Pub>('public', { orderBy: [field, 'desc'], limit: 200 })).map((r) => r.data);
+    let rows: Pub[] = [];
+    let field = 'rating';
+    if (board === 'friends') {
+      const fr = (await this.store.query<FriendDoc>(`users/${uid}/friends`, { where: [['status', '==', 'friends']], limit: 300 })).map((r) => r.data.uid);
+      rows = (await Promise.all([uid, ...fr].map((id) => this.store.get<Pub>(P.pub(id))))).filter((p): p is Pub => !!p).sort((a, b) => b.rating - a.rating);
+    } else if (board === 'weekly') {
+      field = 'wkWins';
+      const wk = isoWeek(now);
+      rows = (await q('wkWins')).filter((p) => p.wk === wk && p.wkWins > 0);
+    } else if (board === 'monthly') {
+      field = 'moWins';
+      const mo = new Date(now).toISOString().slice(0, 7);
+      rows = (await q('moWins')).filter((p) => p.mo === mo && p.moWins > 0);
+    } else if (board.startsWith('game:')) {
+      const g = board.slice(5);
+      if (!(GAME_IDS as readonly string[]).includes(g)) fail('bad_board');
+      field = `gr_${g.replace(/-/g, '_')}`;
+      rows = (await q(field)).filter((p) => typeof (p as Record<string, unknown>)[field] === 'number');
+    } else {
+      field = { rating: 'rating', peak: 'peakRating', wins: 'wins', streak: 'bestStreak', xp: 'xp' }[board] ?? fail('bad_board');
+      rows = (await q(field)).filter((p) => (board === 'rating' || board === 'peak' ? p.ratedMatches > 0 : ((p as Record<string, unknown>)[field] as number) > 0));
+    }
+    return take(rows).map((r, i) => ({ ...r, value: Number((rows[i] as Record<string, unknown>)[field] ?? 0) }));
+  }
+
+  // ------------------------------------------------------------ admin (role-checked on every call)
+
+  private admin(uid: string) {
+    if (!isAdmin(uid)) fail('forbidden', 403);
+  }
+
+  private audit(tx: Parameters<Parameters<Engine['store']['run']>[0]>[0], admin: string, action: string, target: string, detail: Data) {
+    const now = this.now;
+    const id = `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    tx.set(`audit/${id}`, { id, admin, action, target, detail, at: now });
+  }
+
+  /** Platform metrics computed from stored records (no estimates). */
+  async adminOverview(uid: string) {
+    this.admin(uid);
+    const now = this.now;
+    const DAY = 86_400_000;
+    const pubs = (await this.store.query<Pub>('public', { orderBy: ['rating', 'desc'], limit: 10_000 })).map((r) => r.data);
+    const users = (await this.store.query<UserDoc>('users', { orderBy: ['createdAt', 'desc'], limit: 10_000 })).map((r) => r.data).filter((u) => u.username);
+    const shop = (await this.store.query<{ sold: number }>('shopStats', { orderBy: ['sold', 'desc'], limit: 500 })).map((r) => r.data);
+    const reports = await this.store.query<Data>('reports', { where: [['status', '==', 'open']], limit: 500 });
+    const active = (ms: number) => pubs.filter((p) => now - (p.lastSeen ?? 0) < ms).length;
+    // Retention: of players who signed up at least N days ago, the share seen again N+ days after signing up.
+    const retention = (n: number) => {
+      const cohort = pubs.filter((p) => p.createdAt && now - p.createdAt >= n * DAY);
+      if (!cohort.length) return null;
+      return Math.round((cohort.filter((p) => (p.lastSeen ?? 0) - p.createdAt! >= n * DAY).length / cohort.length) * 1000) / 10;
+    };
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+    const players = users.length;
+    return {
+      players,
+      newLast7d: users.filter((u) => now - u.createdAt < 7 * DAY).length,
+      dau: active(DAY),
+      wau: active(7 * DAY),
+      mau: active(30 * DAY),
+      competitiveMatches: sum(pubs.map((p) => p.matches)),
+      rcEarned: sum(users.map((u) => u.rcEarned ?? 0)),
+      rcSpent: sum(users.map((u) => u.rcSpent ?? 0)),
+      rcCirculating: sum(users.map((u) => u.coins)),
+      cosmeticsSold: sum(shop.map((s) => s.sold)),
+      openReports: reports.length,
+      bannedPlayers: users.filter((u) => u.banned).length,
+      retentionPct: { d1: retention(1), d7: retention(7), d30: retention(30) },
+      avgRcPerPlayer: players ? Math.round(sum(users.map((u) => u.rcEarned ?? 0)) / players) : 0,
+      generatedAt: now,
+    };
+  }
+
+  async adminSearch(uid: string, q: string) {
+    this.admin(uid);
+    const exact = await this.store.get<Pub>(P.pub(q.trim()));
+    if (exact) return [card(exact, this.now)].map((c) => ({ ...c, banned: exact.banned }));
+    const term = q.trim().toLowerCase();
+    const rows = await this.store.query<Pub>('public', { where: [['uname', '>=', term], ['uname', '<=', `${term}`]], orderBy: ['uname', 'asc'], limit: 25 });
+    return rows.map((r) => ({ ...card(r.data, this.now), banned: r.data.banned }));
+  }
+
+  async adminUser(uid: string, target: string) {
+    this.admin(uid);
+    const u = await this.store.get<UserDoc>(P.user(target));
+    if (!u) fail('not_found', 404);
+    const ledger = (await this.store.query<Data>(`users/${target}/ledger`, { orderBy: ['at', 'desc'], limit: 40 })).map((r) => r.data);
+    const against = (await this.store.query<Data>('reports', { where: [['target', '==', target]], limit: 50 })).map((r) => r.data);
+    const x = u!;
+    return {
+      uid: x.uid, username: x.username, createdAt: x.createdAt, lastSeen: x.lastSeen ?? null, banned: x.banned, banReason: x.banReason,
+      riskFlags: x.riskFlags, devices: x.devices.length, coins: x.coins, rcEarned: x.rcEarned ?? null, rcSpent: x.rcSpent ?? null,
+      rating: x.rating, rank: rankFor(x.rating, x.ratedMatches ?? x.matches).tier.name, matches: x.matches, wins: x.wins, losses: x.losses,
+      inventory: x.inventory.length, ledger, reports: against,
+    };
+  }
+
+  async adminSetBan(uid: string, target: string, banned: boolean, reason: string) {
+    this.admin(uid);
+    if (!reason.trim()) fail('reason_required');
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const u = await tx.get<UserDoc>(P.user(target));
+      if (!u) fail('not_found', 404);
+      u!.banned = banned;
+      u!.banReason = banned ? reason : null;
+      putUser(tx, u!, now);
+      this.audit(tx, uid, banned ? 'suspend' : 'restore', target, { reason });
+    });
+  }
+
+  /** Admin currency correction: requires a reason, writes a ledger entry and an audit record. */
+  async adminAdjustCoins(uid: string, target: string, amount: number, reason: string) {
+    this.admin(uid);
+    if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100_000) fail('bad_amount');
+    if (!reason.trim()) fail('reason_required');
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const u = await tx.get<UserDoc>(P.user(target));
+      if (!u) fail('not_found', 404);
+      const bal = u!.coins + amount;
+      if (bal < 0) fail('insufficient_funds', 402);
+      u!.coins = bal;
+      if (amount > 0 && u!.rcEarned !== undefined) u!.rcEarned += amount;
+      const ref = `${now.toString(36)}`;
+      tx.create(`users/${target}/ledger/admin:${ref}`, { uid: target, currency: 'coins', amount, balanceAfter: bal, kind: 'admin', ref: `admin:${ref}`, at: now, by: uid, reason });
+      putUser(tx, u!, now);
+      this.audit(tx, uid, 'adjust_coins', target, { amount, reason });
+    });
+  }
+
+  async adminReports(uid: string, status: 'open' | 'resolved') {
+    this.admin(uid);
+    return (await this.store.query<Data>('reports', { where: [['status', '==', status]], limit: 100 })).map((r) => r.data).sort((a, b) => (b.at as number) - (a.at as number));
+  }
+
+  async adminResolveReport(uid: string, id: string, resolution: string) {
+    this.admin(uid);
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const r = await tx.get<Data>(`reports/${id}`);
+      if (!r) fail('not_found', 404);
+      tx.merge(`reports/${id}`, { status: 'resolved', resolution: resolution.slice(0, 300), resolvedBy: uid, resolvedAt: now });
+      this.audit(tx, uid, 'resolve_report', String(r!.target), { id, resolution });
+    });
+  }
+
+  async adminAudit(uid: string) {
+    this.admin(uid);
+    return (await this.store.query<Data>('audit', { orderBy: ['at', 'desc'], limit: 100 })).map((r) => r.data);
+  }
+}
+
+const s = (v: unknown, name: string, max = 200) => {
+  if (typeof v !== 'string' || !v.trim() || v.length > max) fail(`bad_${name}`);
+  return (v as string).trim();
+};
+
+/** Signed-in-only calls (not available in on-device guest mode). Undefined = not a social call. */
+export async function socialDispatch(eng: Engine, uid: string, fn: string, args: Record<string, unknown>): Promise<unknown> {
+  const so = new Social(eng);
+  switch (fn) {
+    case 'searchPlayers':
+      return { rows: await so.search(uid, s(args.q, 'query', 32)) };
+    case 'playerProfile':
+      return await so.profile(uid, s(args.uid, 'uid', 128));
+    case 'friends':
+      return { rows: await so.friends(uid) };
+    case 'friendRequest':
+      return await so.requestFriend(uid, s(args.uid, 'uid', 128));
+    case 'friendRespond':
+      return await so.respondFriend(uid, s(args.uid, 'uid', 128), args.accept === true);
+    case 'friendRemove':
+      await so.removeFriend(uid, s(args.uid, 'uid', 128));
+      return { ok: true };
+    case 'block':
+      await so.block(uid, s(args.uid, 'uid', 128));
+      return { ok: true };
+    case 'notifications':
+      return await so.notifications(uid);
+    case 'notificationsRead':
+      await so.markRead(uid, Array.isArray(args.ids) ? (args.ids as unknown[]).map(String).slice(0, 50) : 'all');
+      return { ok: true };
+    case 'notificationsClear':
+      await so.clearNotifications(uid);
+      return { ok: true };
+    case 'report':
+      return await so.report(uid, s(args.uid, 'uid', 128), s(args.reason, 'reason', 32), typeof args.detail === 'string' ? args.detail : '', typeof args.ref === 'string' ? args.ref : '');
+    case 'board':
+      return { rows: await so.leaderboard(uid, s(args.board, 'board', 40)) };
+    // admin
+    case 'adminOverview':
+      return await so.adminOverview(uid);
+    case 'adminSearch':
+      return { rows: await so.adminSearch(uid, s(args.q, 'query', 128)) };
+    case 'adminUser':
+      return await so.adminUser(uid, s(args.uid, 'uid', 128));
+    case 'adminSetBan':
+      await so.adminSetBan(uid, s(args.uid, 'uid', 128), args.banned === true, s(args.reason, 'reason', 300));
+      return { ok: true };
+    case 'adminAdjustCoins':
+      await so.adminAdjustCoins(uid, s(args.uid, 'uid', 128), Number(args.amount), s(args.reason, 'reason', 300));
+      return { ok: true };
+    case 'adminReports':
+      return { rows: await so.adminReports(uid, args.status === 'resolved' ? 'resolved' : 'open') };
+    case 'adminResolveReport':
+      await so.adminResolveReport(uid, s(args.id, 'id', 80), s(args.resolution, 'resolution', 300));
+      return { ok: true };
+    case 'adminAudit':
+      return { rows: await so.adminAudit(uid) };
+    default:
+      return undefined;
+  }
+}

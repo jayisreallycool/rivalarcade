@@ -1,3 +1,4 @@
+import { Social, isAdmin, socialDispatch } from '@/lib/server/social';
 import { AppError, CONFIG } from '@/lib/server/engine';
 import { gameDispatch, int, str } from '@/lib/server/dispatch';
 import { caller, cashMode, clock, engine, errorResponse, geo, json, siteOrigin, stripe, testBackend, vetPhone } from '@/lib/server/backend';
@@ -40,16 +41,17 @@ export async function POST(req: Request) {
           }
         }
         const cashAllowed = cash !== 'off' && !!where.country && CONFIG.allowedCountries.includes(where.country) && !!where.region && !CONFIG.blockedRegions.includes(where.region);
+        await new Social(eng).touch(uid).catch(() => {});
         return json({
           status: me?.username ? 'ready' : 'needs_profile',
-          me,
+          me: me ? { ...me, isAdmin: isAdmin(uid) } : me,
           cash: { mode: cash, allowed: cashAllowed, region: where.region, entries: CONFIG.cashEntries, minWithdrawalCents: CONFIG.minWithdrawalCents },
           coinEntries: CONFIG.coinEntries,
           vipCost: CONFIG.vipCost,
         });
       }
       default: {
-        const out = await gameDispatch(eng, uid, fn, args, cashOpts);
+        const out = (await gameDispatch(eng, uid, fn, args, cashOpts)) ?? (await socialDispatch(eng, uid, fn, args));
         if (out !== undefined) return json(out);
         break;
       }

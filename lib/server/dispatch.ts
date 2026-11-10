@@ -68,6 +68,9 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
       case 'activateVip':
         await eng.activateVip(uid);
         return ({ ok: true });
+      case 'setSettings':
+        await eng.setSettings(uid, { publicProfile: args.publicProfile !== false, showActivity: args.showActivity !== false });
+        return { ok: true };
       case 'claimLogin':
         return (await eng.claimLogin(uid));
       case 'claimWeekly':

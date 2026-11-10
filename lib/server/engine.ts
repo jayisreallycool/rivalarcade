@@ -10,6 +10,8 @@ import { itemsOn } from '../avatar-slots';
 import { SEASON_TIERS } from '../season';
 import { questsForDay } from '../quests';
 import { ECONOMY, loginReward, practiceReward } from '../economy';
+import { GAME_NAMES } from '../game-types';
+import { START_RATING, elo, levelFor, rankFor, rankSeasonOf, seasonReset } from '../rivalrank';
 import { ACHIEVEMENTS, freshWeekly, isoWeek, weeklyFor, weeklyProgress, type WeeklyStats } from '../progression';
 import type { Data, Row, Store, Tx } from './store';
 
@@ -104,7 +106,7 @@ export class AppError extends Error {
     super(code);
   }
 }
-const fail = (code: string, status = 400): never => {
+export const fail = (code: string, status = 400): never => {
   throw new AppError(code, status);
 };
 
@@ -168,6 +170,22 @@ export interface UserDoc {
   weekly?: WeeklyStats;
   login?: { last: string; streak: number };
   achievements?: string[];
+  /** When each achievement was claimed. */
+  achievementsAt?: Record<string, number>;
+  // RivalRank
+  ratedMatches?: number;
+  peakRating?: number;
+  rankSeason?: string;
+  rankSeasons?: { season: string; rating: number; peak: number }[];
+  rankHistory?: { at: number; rating: number }[];
+  /** Per-game Elo (1v1s in that game only). */
+  gameRatings?: Record<string, number>;
+  /** Wins this ISO week / month (for weekly & monthly boards). */
+  period?: { wk: string; wkWins: number; mo: string; moWins: number };
+  settings?: { publicProfile: boolean; showActivity: boolean };
+  friendsCount?: number;
+  role?: 'admin';
+  lastSeen?: number;
   rate: Record<string, number[]>;
   deposits: { at: number; cents: number }[];
   createdAt: number;
@@ -262,7 +280,7 @@ const ITEMS = new Map(COSMETICS_CATALOG.map((c) => [c.id, c]));
 const uuid = () => globalThis.crypto.randomUUID();
 const newSeed = () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
 export const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
-const P = {
+export const P = {
   user: (uid: string) => `users/${uid}`,
   pub: (uid: string) => `public/${uid}`,
   match: (uid: string, id: string) => `users/${uid}/matches/${id}`,
@@ -321,13 +339,45 @@ const flag = (u: UserDoc, f: string) => {
 };
 
 export function publicView(u: UserDoc) {
+  const gr: Record<string, number> = {};
+  for (const [g, r] of Object.entries(u.gameRatings ?? {})) gr[`gr_${g.replace(/-/g, '_')}`] = r;
   return {
-    uid: u.uid, username: u.username, avatar: u.avatar, rating: u.rating, crowns: u.crowns, wins: u.wins, losses: u.losses,
+    uid: u.uid, username: u.username, uname: (u.username ?? '').toLowerCase(), avatar: u.avatar, rating: u.rating, crowns: u.crowns, wins: u.wins, losses: u.losses,
     matches: u.matches, bestStreak: u.bestStreak, highScores: u.highScores, banned: u.banned,
+    xp: u.xp, level: levelFor(u.xp).level, ratedMatches: u.ratedMatches ?? u.matches, peakRating: u.peakRating ?? u.rating,
+    tier: rankFor(u.rating, u.ratedMatches ?? u.matches).tier.id,
+    wk: u.period?.wk ?? '', wkWins: u.period?.wkWins ?? 0, mo: u.period?.mo ?? '', moWins: u.period?.moWins ?? 0,
+    private: u.settings?.publicProfile === false, lastSeen: u.lastSeen ?? u.updatedAt, createdAt: u.createdAt,
+    ...gr,
   };
 }
 
-function putUser(tx: Tx, u: UserDoc, now: number) {
+/** Season rollover for RivalRank: archive the season, soft-reset the rating halfway to 1200. */
+function rankSeasonCheck(u: UserDoc, now: number) {
+  const season = rankSeasonOf(now);
+  if (!u.rankSeason) u.rankSeason = season;
+  if (u.rankSeason === season) return;
+  u.rankSeasons = [...(u.rankSeasons ?? []), { season: u.rankSeason, rating: u.rating, peak: u.peakRating ?? u.rating }].slice(-12);
+  u.rankSeason = season;
+  u.rating = seasonReset(u.rating);
+  u.peakRating = u.rating;
+  u.rankHistory = [{ at: now, rating: u.rating }];
+}
+
+function setRating(u: UserDoc, rating: number, now: number) {
+  u.rating = Math.max(500, rating);
+  u.ratedMatches = (u.ratedMatches ?? u.matches) + 1;
+  u.peakRating = Math.max(u.peakRating ?? START_RATING, u.rating);
+  u.rankHistory = [...(u.rankHistory ?? []), { at: now, rating: u.rating }].slice(-40);
+}
+
+/** In-app notification (users/{uid}/notifications). */
+export function notify(tx: Tx, uid: string, n: { type: string; title: string; body: string; ref?: string }, now: number, id?: string) {
+  const nid = id ?? `${now.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  tx.set(`users/${uid}/notifications/${nid}`, { id: nid, ...n, ref: n.ref ?? '', at: now, read: false });
+}
+
+export function putUser(tx: Tx, u: UserDoc, now: number) {
   u.updatedAt = now;
   tx.set(P.user(u.uid), u as unknown as Data);
   if (u.username) tx.set(P.pub(u.uid), publicView(u) as Data);
@@ -372,6 +422,9 @@ function earn(tx: Tx, u: UserDoc, amount: number, kind: string, ref: string, now
 }
 
 function achievementValue(u: UserDoc, metric: (typeof ACHIEVEMENTS)[number]['metric']) {
+  if (metric === 'level') return levelFor(u.xp).level;
+  if (metric === 'peakRating') return Math.max(u.peakRating ?? u.rating, u.rating);
+  if (metric === 'friends') return u.friendsCount ?? 0;
   return metric === 'rating' ? u.rating : u[metric] ?? 0;
 }
 
@@ -458,8 +511,12 @@ export interface Clock {
 }
 
 export class Engine {
-  constructor(private store: Store, private clock: Clock = { now: () => Date.now() }) {}
+  constructor(readonly store: Store, private clock: Clock = { now: () => Date.now() }) {}
   private get now() {
+    return this.clock.now();
+  }
+  /** Current time from the engine clock (shared with the social / admin modules). */
+  time() {
     return this.clock.now();
   }
 
@@ -856,13 +913,21 @@ export class Engine {
         const ua = byId.get(a.uid);
         const ub = byId.get(b.uid);
         if (ua && ub) {
-          const expA = 1 / (1 + Math.pow(10, (ub.rating - ua.rating) / 400));
+          rankSeasonCheck(ua, now);
+          rankSeasonCheck(ub, now);
           const sa = a.score! > b.score! ? 1 : a.score === b.score ? 0.5 : 0;
-          const delta = Math.round(24 * (sa - expA));
+          const delta = elo(ua.rating, ub.rating, sa, 24) - ua.rating;
           a.ratingDelta = delta;
           b.ratingDelta = -delta;
-          ua.rating = Math.max(500, ua.rating + delta);
-          ub.rating = Math.max(500, ub.rating - delta);
+          setRating(ua, ua.rating + delta, now);
+          setRating(ub, ub.rating - delta, now);
+          // Game-specific rating
+          const g = c.gameId;
+          const ga = ua.gameRatings?.[g] ?? START_RATING;
+          const gb = ub.gameRatings?.[g] ?? START_RATING;
+          const gd = elo(ga, gb, sa, 24) - ga;
+          ua.gameRatings = { ...(ua.gameRatings ?? {}), [g]: Math.max(500, ga + gd) };
+          ub.gameRatings = { ...(ub.gameRatings ?? {}), [g]: Math.max(500, gb - gd) };
         }
       }
 
@@ -888,7 +953,15 @@ export class Engine {
             prizeItem = c.prizeItem;
           }
         }
+        const levelBefore = levelFor(u.xp).level;
+        const tierBefore = rankFor(u.rating - e.ratingDelta, (u.ratedMatches ?? u.matches) - (c.kind === 'h2h' ? 1 : 0)).tier;
         u.matches += 1;
+        if (won) {
+          const wk = isoWeek(now);
+          const mo = new Date(now).toISOString().slice(0, 7);
+          const p = u.period ?? { wk, wkWins: 0, mo, moWins: 0 };
+          u.period = { wk, wkWins: (p.wk === wk ? p.wkWins : 0) + 1, mo, moWins: (p.mo === mo ? p.moWins : 0) + 1 };
+        }
         if (won) u.wins += 1;
         else if (lost) u.losses += 1;
         u.crowns += crowns;
@@ -902,6 +975,12 @@ export class Engine {
             weekly(u, now).h2hWins += 1;
           }
         }
+        const levelAfter = levelFor(u.xp).level;
+        const result = tie ? 'Tie' : won ? 'Victory' : c.kind === 'h2h' ? 'Defeat' : `#${e.rank} of ${n}`;
+        notify(tx, u.uid, { type: 'match', title: `${result} · ${(GAME_NAMES as Record<string, string>)[c.gameId] ?? 'Match'}`, body: e.payout > 0 ? `+${e.payout.toLocaleString()} ${c.currency === 'usd' ? 'cents' : 'RC'}${e.ratingDelta ? ` · rating ${e.ratingDelta > 0 ? '+' : ''}${e.ratingDelta}` : ''}` : e.ratingDelta ? `Rating ${e.ratingDelta > 0 ? '+' : ''}${e.ratingDelta}` : 'Match settled', ref: c.id }, now, `m_${c.id}`);
+        if (levelAfter > levelBefore) notify(tx, u.uid, { type: 'level', title: `Level ${levelAfter}!`, body: 'You levelled up. Keep climbing.' }, now, `lvl_${levelAfter}`);
+        const tierAfter = rankFor(u.rating, u.ratedMatches ?? u.matches).tier;
+        if (c.kind === 'h2h' && tierAfter.id !== tierBefore.id) notify(tx, u.uid, { type: 'rank', title: `RivalRank: ${tierAfter.name}`, body: tierAfter.min > tierBefore.min ? 'Promoted. Nice work.' : 'Demoted — win it back.' }, now, `rank_${now}`);
         const opponents = entries
           .filter((o) => o.uid !== e.uid)
           .slice(0, 9)
@@ -1039,6 +1118,7 @@ export class Engine {
       if (achievementValue(u, def.metric) < def.target) fail('achievement_locked');
       earn(tx, u, def.reward, 'reward', `achievement:${def.id}`, now, true);
       u.achievements = [...got, def.id];
+      u.achievementsAt = { ...(u.achievementsAt ?? {}), [def.id]: now };
       putUser(tx, u, now);
       return { coins: def.reward };
     });
@@ -1062,6 +1142,15 @@ export class Engine {
       const u = await tx.get<UserDoc>(P.user(uid));
       if (!u || u.rcEarned !== undefined) return;
       tx.merge(P.user(uid), { rcEarned: earned, rcSpent: Math.max(0, spent) });
+    });
+  }
+
+  async setSettings(uid: string, settings: { publicProfile: boolean; showActivity: boolean }) {
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      u.settings = { publicProfile: settings.publicProfile !== false, showActivity: settings.showActivity !== false };
+      putUser(tx, u, now);
     });
   }
 
@@ -1230,8 +1319,22 @@ export class Engine {
       })(),
       achievements: ACHIEVEMENTS.map((a) => {
         const progress = Math.min(a.target, achievementValue(u!, a.metric));
-        return { ...a, progress, completed: progress >= a.target, claimed: (u!.achievements ?? []).includes(a.id) };
+        return { ...a, progress, completed: progress >= a.target, claimed: (u!.achievements ?? []).includes(a.id), claimedAt: u!.achievementsAt?.[a.id] ?? null };
       }),
+      rank: (() => {
+        const season = rankSeasonOf(now);
+        // Before their first match of a new season, show what the reset will make their rating.
+        const rating = u!.rankSeason && u!.rankSeason !== season ? seasonReset(u!.rating) : u!.rating;
+        const r = rankFor(rating, u!.ratedMatches ?? u!.matches);
+        return {
+          rating, tier: r.tier.id, tierName: r.tier.name, placed: r.placed, placementLeft: r.placementLeft, next: r.next?.name ?? null, nextAt: r.next?.min ?? null, progress: r.progress,
+          peak: u!.peakRating ?? u!.rating, season, history: (u!.rankHistory ?? []).slice(-20), seasons: u!.rankSeasons ?? [], gameRatings: u!.gameRatings ?? {},
+        };
+      })(),
+      level: levelFor(u.xp),
+      friendsCount: u.friendsCount ?? 0,
+      settings: u.settings ?? { publicProfile: true, showActivity: true },
+      memberSince: u.createdAt,
     };
   }
 

@@ -17,7 +17,7 @@ export type CosmeticCategory =
   | 'pose'
   | 'banner';
 
-export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
 export interface SkinTone {
   id: string;
@@ -56,6 +56,13 @@ export interface CosmeticItem {
   finish?: ItemFinish;
   /** Extra colours (trails, gradients, holo foils). */
   palette?: string[];
+  /** Date the item joined the store (YYYY-MM-DD) — drives New Arrivals. */
+  added?: string;
+  /** Sale window, enforced by the server (ISO dates). Only these make an item limited-time. */
+  availableFrom?: string;
+  availableUntil?: string;
+  /** Named collection the item belongs to (shop collections). */
+  collection?: string;
 }
 
 export type ItemPattern = 'solid' | 'stripes' | 'camo' | 'circuit' | 'flames' | 'checker' | 'stars' | 'gradient' | 'denim' | 'carbon' | 'hex' | 'colorblock' | 'knit' | 'cracks';

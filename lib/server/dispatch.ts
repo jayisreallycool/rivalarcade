@@ -68,6 +68,14 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
       case 'activateVip':
         await eng.activateVip(uid);
         return ({ ok: true });
+      case 'claimLogin':
+        return (await eng.claimLogin(uid));
+      case 'claimWeekly':
+        return (await eng.claimWeekly(uid, str(args.challengeId, 'challenge', 40)));
+      case 'claimAchievement':
+        return (await eng.claimAchievement(uid, str(args.achievementId, 'achievement', 40)));
+      case 'bestSellers':
+        return ({ rows: await eng.bestSellers() });
 
     default:
       return undefined;

@@ -1,17 +1,12 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { userStore, useUserStore, usd, errorText } from '@/lib/user-store';
-import { ShieldCheck, Banknote, ArrowDownToLine, ArrowUpFromLine, IdCard, PauseCircle, Coins, Loader2, CheckCircle2 } from 'lucide-react';
-
-interface LedgerRow {
-  currency: 'coins' | 'usd';
-  amount: number;
-  balanceAfter: number;
-  kind: string;
-  ref: string;
-  at: number;
-}
+import { userStore, useUserStore, usd, errorText, type LedgerRow } from '@/lib/user-store';
+import { ShieldCheck, Banknote, ArrowDownToLine, ArrowUpFromLine, IdCard, PauseCircle, Loader2, CheckCircle2, TrendingUp, ShoppingBag, CalendarClock, Gift } from 'lucide-react';
+import { RivalCoin, RivalCoinsLogo } from '@/components/brand/RivalCoin';
+import { findItem } from '@/lib/cosmetics-catalog';
+import { ACHIEVEMENTS, WEEKLY_TITLES } from '@/lib/progression';
+import { questTitle } from '@/lib/quests';
 
 const KIND: Record<string, string> = {
   deposit: 'Deposit',
@@ -25,6 +20,24 @@ const KIND: Record<string, string> = {
   signup_bonus: 'Welcome bonus',
 };
 
+/** Plain-language line for a ledger entry. */
+function describe(r: LedgerRow): string {
+  const [a, b, c] = r.ref.split(':');
+  if (r.kind === 'purchase') return a === 'item' ? `Bought ${findItem(b)?.name ?? 'an item'}` : a === 'vip_pass' ? 'VIP Season Pass' : 'Purchase';
+  if (r.kind === 'prize') return 'Match reward';
+  if (r.kind === 'reward') {
+    if (a === 'practice') return 'Practice run';
+    if (a === 'quest') return `Daily challenge · ${questTitle(b) ?? b}`;
+    if (a === 'weekly') return `Weekly challenge · ${WEEKLY_TITLES[b] ?? b}`;
+    if (a === 'achievement') return `Achievement · ${ACHIEVEMENTS.find((x) => x.id === b)?.title ?? b}`;
+    if (a === 'login') return 'Daily login';
+    if (a === 'season') return `Season pass tier ${c}`;
+    if (a === 'cup_item') return 'Cup win (item already owned)';
+    return 'Reward';
+  }
+  return KIND[r.kind] ?? r.kind;
+}
+
 /** Cash balance, deposits (Stripe Checkout), ID check, payouts, history and play limits. */
 export default function WalletView() {
   const s = useUserStore();
@@ -34,6 +47,7 @@ export default function WalletView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [limit, setLimit] = useState('');
+  const [now] = useState(() => Date.now());
 
   const load = () =>
     userStore
@@ -59,13 +73,56 @@ export default function WalletView() {
 
   const a = s.account;
   const cashOn = s.cash.mode !== 'off';
-  const card = 'rounded-2xl bg-[#12131d] border border-[#242738] p-4';
+  const card = 'rounded-2xl bg-[#16161c] border border-white/[0.08] p-4';
   const btn = 'h-11 px-4 rounded-xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-40';
-  const excluded = a.selfExcludedUntil && a.selfExcludedUntil > Date.now();
+  const excluded = a.selfExcludedUntil && a.selfExcludedUntil > now;
+  const w = s.wallet;
+  const pending = [
+    ...(!s.login.claimedToday ? [s.login.nextReward] : []),
+    ...s.quests.filter((q) => q.completed && !q.claimed).map((q) => q.rewardCoins),
+    ...s.weekly.challenges.filter((q) => q.completed && !q.claimed).map((q) => q.reward),
+    ...s.achievements.filter((q) => q.completed && !q.claimed).map((q) => q.reward),
+  ];
+  const coinRows = rows?.filter((r) => r.currency === 'coins' || cashOn) ?? null;
 
   return (
     <div className="w-full max-w-3xl mx-auto p-4 space-y-4" data-testid="wallet">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="relative overflow-hidden rounded-3xl p-5 border border-amber-300/20" style={{ background: 'radial-gradient(120% 120% at 0% 0%, rgba(233,185,73,0.22), #101014 55%)' }}>
+        <RivalCoinsLogo size={40} />
+        <div className="mt-4 text-[11px] font-black tracking-[0.2em] text-white/45">BALANCE</div>
+        <div className="text-4xl font-black text-white tabular-nums flex items-center gap-2" data-testid="rc-balance">
+          <RivalCoin size={30} /> {s.stats.coins.toLocaleString()}
+        </div>
+        <p className="mt-1 text-[11px] text-white/40">Cosmetic currency · earned by playing · no cash value, no transfers</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3" data-testid="wallet-stats">
+        <Stat icon={<TrendingUp className="w-4 h-4 text-emerald-300" />} label="Lifetime earned" value={w.lifetimeEarned} />
+        <Stat icon={<ShoppingBag className="w-4 h-4 text-pink-300" />} label="Lifetime spent" value={w.lifetimeSpent} />
+        <Stat icon={<CalendarClock className="w-4 h-4 text-cyan-300" />} label="Earned today" value={w.earnedToday} />
+        <div className="ra-panel rounded-2xl p-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-black text-white/55">
+            <CalendarClock className="w-4 h-4 text-amber-300" /> Left to earn today
+          </div>
+          <div className="mt-1 text-xl font-black text-white tabular-nums">{w.remainingToday.toLocaleString()}</div>
+          <div className="mt-1.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div className="h-full bg-[var(--ra-gold)]" style={{ width: `${Math.min(100, (w.earnedToday / Math.max(1, w.dailyCap)) * 100)}%` }} />
+          </div>
+          <div className="mt-1 text-[10px] text-white/40">Daily limit {w.dailyCap.toLocaleString()} RC · resets 00:00 UTC</div>
+        </div>
+      </div>
+
+      {pending.length > 0 && (
+        <div className="ra-panel rounded-2xl p-3 flex items-center gap-3" data-testid="pending-rewards">
+          <Gift className="w-5 h-5 text-amber-300" />
+          <div className="flex-1 text-sm">
+            <span className="font-black text-white">{pending.length} reward{pending.length > 1 ? 's' : ''} ready</span>
+            <span className="text-white/50"> · {pending.reduce((x, y) => x + y, 0).toLocaleString()} RC to claim in Rewards → Challenges</span>
+          </div>
+        </div>
+      )}
+
+      {cashOn && (
         <div className={`${card} bg-gradient-to-br from-emerald-500/15 to-transparent`}>
           <div className="text-[10px] font-black tracking-widest text-emerald-300">CASH</div>
           <div className="text-3xl font-black text-white tabular-nums mt-1" data-testid="cash-balance">
@@ -73,14 +130,7 @@ export default function WalletView() {
           </div>
           <div className="text-[10px] text-white/40 mt-1">{s.cash.mode === 'test' ? 'Test mode — no real money moves' : 'Withdrawable after ID check'}</div>
         </div>
-        <div className={`${card} bg-gradient-to-br from-amber-500/15 to-transparent`}>
-          <div className="text-[10px] font-black tracking-widest text-amber-300">RIVAL COINS</div>
-          <div className="text-3xl font-black text-white tabular-nums mt-1 flex items-center gap-2">
-            <Coins className="w-6 h-6 text-amber-400" /> {s.stats.coins.toLocaleString()}
-          </div>
-          <div className="text-[10px] text-white/40 mt-1">Virtual · no cash value</div>
-        </div>
-      </div>
+      )}
 
       {msg && (
         <p role="status" className={`text-sm font-bold text-center rounded-xl px-3 py-2 ${msg.ok ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`} data-testid="wallet-msg">
@@ -88,12 +138,7 @@ export default function WalletView() {
         </p>
       )}
 
-      {!cashOn ? (
-        <div className={card}>
-          <p className="text-sm text-white font-bold">Cash games are coming soon.</p>
-          <p className="text-xs text-slate-400 mt-1">Play for Rival Coins in 1v1s, arenas and cups in the meantime.</p>
-        </div>
-      ) : !s.cash.allowed || !a.adult ? (
+      {!cashOn ? null : !s.cash.allowed || !a.adult ? (
         <div className={card} data-testid="cash-unavailable">
           <p className="text-sm text-white font-bold">{!a.adult ? 'Cash games are 18+.' : 'Cash games aren’t available where you are.'}</p>
           <p className="text-xs text-slate-400 mt-1">{!a.adult ? 'You can keep playing for Rival Coins.' : `Paid contests are restricted in some states${s.cash.region ? ` (detected: ${s.cash.region.replace('US-', '')})` : ''}. Coins play is open everywhere.`}</p>
@@ -173,6 +218,7 @@ export default function WalletView() {
         </>
       )}
 
+      {cashOn && (
       <div className={card}>
         <div className="flex items-center gap-2 text-white font-black mb-2">
           <ShieldCheck className="w-4 h-4 text-amber-300" /> Play limits
@@ -201,29 +247,50 @@ export default function WalletView() {
           </>
         )}
       </div>
+      )}
 
       <div className={card}>
-        <div className="text-white font-black mb-2">History</div>
-        {rows === null ? (
+        <div className="text-white font-black mb-2">Transaction history</div>
+        {coinRows === null ? (
           <Loader2 className="w-5 h-5 text-slate-500 animate-spin" />
-        ) : rows.length === 0 ? (
+        ) : coinRows.length === 0 ? (
           <p className="text-xs text-slate-500">No transactions yet.</p>
         ) : (
           <div className="divide-y divide-white/5" data-testid="ledger">
-            {rows.map((r, i) => (
-              <div key={i} className="flex items-center justify-between py-2 text-sm">
-                <div>
-                  <div className="text-slate-200 font-bold">{KIND[r.kind] ?? r.kind}</div>
-                  <div className="text-[10px] text-slate-500">{new Date(r.at).toLocaleString()}</div>
+            {coinRows.map((r, i) => (
+              <div key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm" data-testid="ledger-row">
+                <div className="min-w-0">
+                  <div className="text-slate-100 font-bold truncate">{describe(r)}</div>
+                  <div className="text-[10px] text-slate-500">
+                    {new Date(r.at).toLocaleString()} · {KIND[r.kind] ?? r.kind}
+                  </div>
                 </div>
-                <div className={`font-mono font-black tabular-nums ${r.amount >= 0 ? 'text-emerald-300' : 'text-slate-300'}`}>
-                  {r.amount >= 0 ? '+' : '−'}
-                  {r.currency === 'usd' ? usd(Math.abs(r.amount)) : `${Math.abs(r.amount).toLocaleString()} coins`}
+                <div className="text-right shrink-0">
+                  <div className={`font-black tabular-nums ${r.amount >= 0 ? 'text-emerald-300' : 'text-slate-200'}`}>
+                    {r.amount >= 0 ? '+' : '−'}
+                    {r.currency === 'usd' ? usd(Math.abs(r.amount)) : `${Math.abs(r.amount).toLocaleString()} RC`}
+                  </div>
+                  <div className="text-[10px] text-slate-500 tabular-nums">
+                    Balance {r.currency === 'usd' ? usd(r.balanceAfter) : `${r.balanceAfter.toLocaleString()} RC`}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
+  return (
+    <div className="ra-panel rounded-2xl p-3">
+      <div className="flex items-center gap-1.5 text-[11px] font-black text-white/55">
+        {icon} {label}
+      </div>
+      <div className="mt-1 text-xl font-black text-white tabular-nums flex items-center gap-1.5">
+        <RivalCoin size={16} /> {value.toLocaleString()}
       </div>
     </div>
   );

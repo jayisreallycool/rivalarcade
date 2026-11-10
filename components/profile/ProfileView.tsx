@@ -8,7 +8,8 @@ import { sound, useMuted } from '@/lib/sound';
 import { formatCountdown } from '@/lib/quests';
 import { PAGE_LINKS } from '@/lib/info-pages';
 import { detectDeviceTier, getQualityOverride, setQualityOverride, QualityTier } from '@/lib/engine/quality';
-import { Trophy, Flame, Coins, Edit2, Check, Settings, Volume2, VolumeX, MonitorSmartphone, RotateCcw, X } from 'lucide-react';
+import { Trophy, Flame, Edit2, Check, Settings, Volume2, VolumeX, MonitorSmartphone, RotateCcw, X } from 'lucide-react';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 
 type QualityChoice = 'auto' | QualityTier;
 
@@ -88,10 +89,10 @@ export default function ProfileView() {
       )}
 
       {/* Main Profile Header Card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#181a29] to-[#12131d] border border-[#242738] p-6 shadow-xl">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#181a29] to-[#101014] border border-white/[0.08] p-6 shadow-xl">
         <div className="flex flex-col md:flex-row items-center gap-6">
           {/* Avatar Showcase */}
-          <div className="relative w-48 h-60 sm:w-52 sm:h-64 bg-[#0a0b12] rounded-2xl border border-[#242738] shadow-lg">
+          <div className="relative w-48 h-60 sm:w-52 sm:h-64 bg-[#0f0f13] rounded-2xl border border-white/[0.08] shadow-lg">
             <div className="absolute inset-0 rounded-2xl overflow-hidden">
               <BannerBackdrop bannerId={userState.avatar.bannerId} />
               <Avatar3DView avatar={userState.avatar} className="absolute inset-0" testId="profile-avatar-3d" compact />
@@ -155,7 +156,7 @@ export default function ProfileView() {
               </span>
               <span className="text-slate-600">·</span>
               <span className="flex items-center gap-1.5 text-amber-400 font-mono font-bold">
-                <Coins className="w-4 h-4 text-amber-400" /> {userState.stats.coins} Coins
+                <RivalCoin size={16} /> {userState.stats.coins.toLocaleString()} RC
               </span>
               <span className="text-slate-600">·</span>
               <span className="flex items-center gap-1.5 text-orange-400 font-mono font-bold">
@@ -169,7 +170,7 @@ export default function ProfileView() {
           </div>
 
           {/* Quick Baseline Switcher (for testing male / female / neutral character creation) */}
-          <div className="flex flex-col items-center gap-2 p-3 bg-[#0a0b12] rounded-xl border border-[#242738]">
+          <div className="flex flex-col items-center gap-2 p-3 bg-[#0f0f13] rounded-xl border border-white/[0.08]">
             <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
               Base Character
             </span>
@@ -198,28 +199,28 @@ export default function ProfileView() {
 
       {/* Career Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-4 bg-[#12131d] rounded-xl border border-[#242738] text-center">
+        <div className="p-4 bg-[#16161c] rounded-xl border border-white/[0.08] text-center">
           <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Total Duels</span>
           <span className="text-2xl font-black text-white font-mono">{userState.stats.totalMatches}</span>
         </div>
-        <div className="p-4 bg-[#12131d] rounded-xl border border-[#242738] text-center">
+        <div className="p-4 bg-[#16161c] rounded-xl border border-white/[0.08] text-center">
           <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Win / Loss</span>
           <span className="text-2xl font-black text-emerald-400 font-mono">
             {userState.stats.wins} <span className="text-slate-500 text-sm">/</span> {userState.stats.losses}
           </span>
         </div>
-        <div className="p-4 bg-[#12131d] rounded-xl border border-[#242738] text-center">
+        <div className="p-4 bg-[#16161c] rounded-xl border border-white/[0.08] text-center">
           <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Tournaments Won</span>
           <span className="text-2xl font-black text-amber-400 font-mono">{userState.stats.tournamentsWon}</span>
         </div>
-        <div className="p-4 bg-[#12131d] rounded-xl border border-[#242738] text-center">
+        <div className="p-4 bg-[#16161c] rounded-xl border border-white/[0.08] text-center">
           <span className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Unlocked Cosmetics</span>
           <span className="text-2xl font-black text-cyan-400 font-mono">{userState.inventory.length} Items</span>
         </div>
       </div>
 
       {/* High Scores Across All 4 Games */}
-      <div className="bg-[#12131d] border border-[#242738] rounded-2xl p-5 shadow-xl">
+      <div className="bg-[#16161c] border border-white/[0.08] rounded-2xl p-5 shadow-xl">
         <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400 mb-4">
           PERSONAL HIGH SCORES
         </h2>
@@ -238,7 +239,7 @@ export default function ProfileView() {
             { id: 'brick-blitz', name: 'Brick Blitz', score: userState.stats.highScores['brick-blitz'] ?? 0, unit: 'PTS' },
             { id: 'canopy-swing', name: 'Canopy Swing', score: userState.stats.highScores['canopy-swing'] ?? 0, unit: 'PTS' },
           ].map((game) => (
-            <div key={game.id} className="p-3.5 bg-[#0a0b12] rounded-xl border border-[#1e202f]">
+            <div key={game.id} className="p-3.5 bg-[#0f0f13] rounded-xl border border-white/[0.06]">
               <span className="text-xs text-slate-400 block mb-1">{game.name}</span>
               <div className="text-xl font-black text-white font-mono">
                 {game.score} <span className="text-[11px] font-normal text-slate-500">{game.unit}</span>
@@ -249,7 +250,7 @@ export default function ProfileView() {
       </div>
 
       {/* Daily Quests with Real Progress */}
-      <div className="bg-[#12131d] border border-[#242738] rounded-2xl p-5 shadow-xl">
+      <div className="bg-[#16161c] border border-white/[0.08] rounded-2xl p-5 shadow-xl">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
             DAILY CHALLENGES & BOUNTIES
@@ -263,13 +264,13 @@ export default function ProfileView() {
             return (
               <div
                 key={q.id}
-                className="p-3.5 bg-[#0a0b12] rounded-xl border border-[#1e202f] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-3.5 bg-[#0f0f13] rounded-xl border border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="font-bold text-sm text-white">{q.title}</span>
                     <span className="text-xs text-amber-400 font-bold flex items-center gap-1 font-mono">
-                      +{q.rewardCoins} <Coins className="w-3 h-3" />
+                      +{q.rewardCoins} <RivalCoin size={12} />
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mb-2">{q.description}</p>
@@ -309,7 +310,7 @@ export default function ProfileView() {
       </div>
 
       {/* Settings */}
-      <div className="bg-[#12131d] border border-[#242738] rounded-2xl p-5 shadow-xl" data-testid="settings">
+      <div className="bg-[#16161c] border border-white/[0.08] rounded-2xl p-5 shadow-xl" data-testid="settings">
         <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400 mb-4 flex items-center gap-2">
           <Settings className="w-4 h-4" /> SETTINGS
         </h2>
@@ -328,7 +329,7 @@ export default function ProfileView() {
                   onClick={() => chooseQuality(q)}
                   aria-pressed={quality === q}
                   className={`py-2 rounded-lg border text-xs font-bold capitalize transition-colors ${
-                    quality === q ? 'border-cyan-400 bg-cyan-950/40 text-cyan-300' : 'border-[#242738] bg-[#181a27] text-slate-400 hover:border-slate-600'
+                    quality === q ? 'border-cyan-400 bg-cyan-950/40 text-cyan-300' : 'border-white/[0.08] bg-[#181a27] text-slate-400 hover:border-slate-600'
                   }`}
                 >
                   {q}
@@ -353,7 +354,7 @@ export default function ProfileView() {
             </button>
           </div>
 
-          <div className="flex items-center justify-between pt-4 border-t border-[#1e202f]">
+          <div className="flex items-center justify-between pt-4 border-t border-white/[0.06]">
             <div>
               <span className="text-sm font-bold text-white block">Account</span>
               <span className="text-[11px] text-slate-500">{userState.guest ? 'Guest mode — progress is saved on this device only.' : `Signed in with ${userState.account.phone ?? 'your phone'}. Your progress is saved to your account.`}</span>
@@ -376,7 +377,7 @@ export default function ProfileView() {
             )}
           </div>
 
-          <div className="pt-4 border-t border-[#1e202f]" data-testid="legal-links">
+          <div className="pt-4 border-t border-white/[0.06]" data-testid="legal-links">
             <span className="text-sm font-bold text-white block mb-2">Help & legal</span>
             <div className="grid grid-cols-2 gap-2">
               {PAGE_LINKS.map((l) => (

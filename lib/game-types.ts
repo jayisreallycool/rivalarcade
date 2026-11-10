@@ -1,4 +1,5 @@
 import type { AvatarConfig } from './avatar-types';
+import { ECONOMY } from './economy';
 
 export type GameId = 'neon-dash' | 'dunk-rush' | 'cyber-reflex' | 'gem-surge' | 'brick-blitz' | 'canopy-swing' | 'fight-night' | 'sky-stack' | 'axe-spin' | 'beat-tiles' | 'slice-storm' | 'prism-hop';
 export const GAME_IDS: GameId[] = ['brick-blitz', 'dunk-rush', 'canopy-swing', 'fight-night', 'sky-stack', 'axe-spin', 'beat-tiles', 'slice-storm', 'prism-hop', 'neon-dash', 'cyber-reflex', 'gem-surge'];
@@ -39,18 +40,18 @@ export const MODE_LABEL: Record<MatchMode, string> = {
 
 /* ------------------------------------------------------------------ stakes & payouts (mirrors the server) */
 
-/** Coin entry tiers. 0 = free entry. */
-export const STAKES = [0, 25, 50, 100, 250] as const;
+/** Rival Coin contests are always free to enter (coins are never staked). */
+export const STAKES = [0] as const;
 /** Pots pay out after a 10% service fee. */
 export const RAKE = 0.1;
 
-/** 1v1: winner takes both entries minus the fee; free 1v1s pay 40 coins. Cash amounts are in cents. */
-export const duelPrize = (entry: number) => (entry === 0 ? 40 : Math.floor(entry * 2 * (1 - RAKE)));
+/** 1v1: free 1v1s pay the winner from the house (ECONOMY.h2h.win). Cash amounts are in cents. */
+export const duelPrize = (entry: number) => (entry === 0 ? ECONOMY.h2h.win : Math.floor(entry * 2 * (1 - RAKE)));
 
-/** Live Arena: 5 players, 1st/2nd/3rd share the pot 50/30/20. Free arenas share 120 coins. */
+/** Live Arena: 5 players, 1st/2nd/3rd share 50/30/20 of a house pool of Rival Coins. */
 export const ARENA_SIZE = 5;
 export const arenaPrizes = (entry: number) => {
-  const pool = entry === 0 ? 120 : Math.floor(entry * ARENA_SIZE * (1 - RAKE));
+  const pool = entry === 0 ? ECONOMY.arenaPool : Math.floor(entry * ARENA_SIZE * (1 - RAKE));
   return [0.5, 0.3, 0.2].map((f) => Math.floor(pool * f));
 };
 

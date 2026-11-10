@@ -6,7 +6,8 @@ import { COSMETICS_CATALOG, SKIN_TONES, HAIR_COLORS, findItem } from '@/lib/cosm
 import { userStore, useUserStore } from '@/lib/user-store';
 import Avatar3DView from '@/components/avatar/Avatar3DView';
 import { sound } from '@/lib/sound';
-import { Check, Lock, Sparkles, Coins, Ban, RotateCcw } from 'lucide-react';
+import { Check, Lock, Sparkles, Ban, RotateCcw } from 'lucide-react';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 import BannerBackdrop from '@/components/avatar/BannerBackdrop';
 import { equippedIn, withItem } from '@/lib/avatar-slots';
 import ItemImage from '@/components/items/ItemImage';
@@ -64,12 +65,15 @@ export default function DressingRoom() {
     triggerToast(`Previewing ${item.name} — unlock to keep it`);
   };
 
-  const handleUnlockItem = async (item: CosmeticItem) => {
+  // Every purchase is confirmed first (price and balance after).
+  const [confirmBuy, setConfirmBuy] = useState<{ items: CosmeticItem[]; all: boolean } | null>(null);
+  const handleUnlockItem = async (item: CosmeticItem, confirmed = false) => {
     if (userState.stats.coins < item.cost) {
       sound.playLose();
-      triggerToast('Not enough Rival Coins!');
+      triggerToast(`Need ${(item.cost - userState.stats.coins).toLocaleString()} more RC`);
       return;
     }
+    if (!confirmed) return setConfirmBuy({ items: [item], all: false });
     if (await userStore.unlockCosmetic(item.id)) {
       sound.playPowerup();
       userStore.equipCosmetic(item.category, item.id);
@@ -80,12 +84,13 @@ export default function DressingRoom() {
 
   const lockedItems = lockedPreviews.map(([, id]) => findItem(id)).filter((i): i is CosmeticItem => Boolean(i));
   const lockedCost = lockedItems.reduce((a, i) => a + i.cost, 0);
-  const handleUnlockAll = async () => {
+  const handleUnlockAll = async (confirmed = false) => {
     if (userState.stats.coins < lockedCost) {
       sound.playLose();
-      triggerToast(`Need ${lockedCost - userState.stats.coins} more coins`);
+      triggerToast(`Need ${(lockedCost - userState.stats.coins).toLocaleString()} more RC`);
       return;
     }
+    if (!confirmed) return setConfirmBuy({ items: lockedItems, all: true });
     for (const i of lockedItems) {
       if (await userStore.unlockCosmetic(i.id)) userStore.equipCosmetic(i.category, i.id);
     }
@@ -106,11 +111,40 @@ export default function DressingRoom() {
     if (rarity === 'legendary') return 'border-amber-400 text-amber-300 bg-amber-950/40';
     if (rarity === 'epic') return 'border-purple-400 text-purple-300 bg-purple-950/40';
     if (rarity === 'rare') return 'border-sky-400 text-sky-300 bg-sky-950/40';
+    if (rarity === 'uncommon') return 'border-green-400 text-green-300 bg-green-950/40';
     return 'border-slate-700 text-slate-400 bg-slate-900/40';
   };
 
+  const confirmCost = (confirmBuy?.items ?? []).reduce((a, i) => a + i.cost, 0);
   return (
     <div className="w-full max-w-6xl mx-auto flex flex-col md:flex-row gap-6 p-4">
+      {confirmBuy && (
+        <div className="fixed inset-0 z-[80] bg-black/75 flex items-end sm:items-center justify-center" onClick={() => setConfirmBuy(null)} data-testid="wardrobe-confirm">
+          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-[#121217] border border-white/10 p-5 pb-[max(env(safe-area-inset-bottom),20px)]" onClick={(e) => e.stopPropagation()}>
+            <div className="text-lg font-black text-white">Confirm purchase</div>
+            <p className="text-sm text-white/60 mt-1">{confirmBuy.items.map((i) => i.name).join(', ')}</p>
+            <div className="mt-3 rounded-xl bg-white/[0.04] border border-white/10 p-3 text-sm space-y-1">
+              <div className="flex justify-between text-white/60"><span>Price</span><span className="tabular-nums">{confirmCost.toLocaleString()} RC</span></div>
+              <div className="flex justify-between text-white font-black"><span>Balance after</span><span className="tabular-nums">{(userState.stats.coins - confirmCost).toLocaleString()} RC</span></div>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button onClick={() => setConfirmBuy(null)} className="h-12 px-5 rounded-full bg-white/10 text-white font-bold">Cancel</button>
+              <button
+                onClick={() => {
+                  const c = confirmBuy;
+                  setConfirmBuy(null);
+                  if (c.all) void handleUnlockAll(true);
+                  else void handleUnlockItem(c.items[0], true);
+                }}
+                className="flex-1 h-12 rounded-full ra-gold-btn font-black flex items-center justify-center gap-2"
+                data-testid="wardrobe-confirm-buy"
+              >
+                <RivalCoin size={18} /> Buy · {confirmCost.toLocaleString()} RC
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-6 right-6 z-50 bg-cyan-500 text-black font-extrabold px-4 py-2 rounded-lg shadow-xl shadow-cyan-500/30 flex items-center gap-2 animate-in slide-in-from-top-4 duration-200">
@@ -119,16 +153,16 @@ export default function DressingRoom() {
       )}
 
       {/* LEFT: Live Avatar Preview Stage */}
-      <div className="w-full md:w-[380px] md:shrink-0 md:self-start md:sticky md:top-4 flex flex-col items-center bg-[#12131d] border border-[#242738] rounded-2xl p-5 shadow-xl">
+      <div className="w-full md:w-[380px] md:shrink-0 md:self-start md:sticky md:top-4 flex flex-col items-center bg-[#16161c] border border-white/[0.08] rounded-2xl p-5 shadow-xl">
         <div className="w-full flex items-center justify-between mb-3 text-xs text-slate-400">
           <span className="font-bold uppercase tracking-wider text-cyan-400">LIVE PREVIEW</span>
           <div className="flex items-center gap-1.5 text-amber-400 font-bold">
-            <Coins className="w-4 h-4" /> {userState.stats.coins}
+            <RivalCoin size={16} /> {userState.stats.coins}
           </div>
         </div>
 
         {/* 360° 3D preview: drag to spin, pinch / scroll / buttons to zoom */}
-        <div className="relative w-full aspect-[4/5] bg-[#0a0b12] rounded-xl border border-[#1e202f] overflow-hidden mb-4" data-testid="wardrobe-preview" data-avatar={JSON.stringify(workingAvatar)}>
+        <div className="relative w-full aspect-[4/5] bg-[#0f0f13] rounded-xl border border-white/[0.06] overflow-hidden mb-4" data-testid="wardrobe-preview" data-avatar={JSON.stringify(workingAvatar)}>
           <BannerBackdrop bannerId={workingAvatar.bannerId} />
           <Avatar3DView avatar={workingAvatar} action={previewAction} className="absolute inset-0" />
         </div>
@@ -159,7 +193,7 @@ export default function DressingRoom() {
               Previewing {lockedItems.length} locked item{lockedItems.length > 1 ? 's' : ''}: {lockedItems.map((i) => i.name).join(', ')}. Unlock to equip — previews aren&apos;t saved.
             </p>
             <div className="flex gap-2">
-              <button onClick={handleUnlockAll} className="flex-1 h-10 rounded-lg bg-amber-400 text-black font-black text-xs flex items-center justify-center gap-1.5" data-testid="unlock-previewed">
+              <button onClick={() => handleUnlockAll()} className="flex-1 h-10 rounded-lg bg-amber-400 text-black font-black text-xs flex items-center justify-center gap-1.5" data-testid="unlock-previewed">
                 <Lock className="w-3.5 h-3.5" /> Unlock {lockedItems.length > 1 ? 'all' : ''} · {lockedCost.toLocaleString()}
               </button>
               <button onClick={handleResetPreview} className="h-10 px-4 rounded-lg bg-white/10 text-white font-bold text-xs flex items-center gap-1.5" data-testid="reset-preview">
@@ -175,9 +209,9 @@ export default function DressingRoom() {
       </div>
 
       {/* RIGHT: Wardrobe & Customization Shelves */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[#12131d] border border-[#242738] rounded-2xl p-5 shadow-xl">
+      <div className="flex-1 min-w-0 flex flex-col bg-[#16161c] border border-white/[0.08] rounded-2xl p-5 shadow-xl">
         {/* Category Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-2 border-b border-[#242738] mb-5 scrollbar-thin">
+        <div className="flex items-center gap-1 overflow-x-auto pb-2 border-b border-white/[0.08] mb-5 scrollbar-thin">
           {[
             { id: 'base', label: 'Body & Face' },
             { id: 'hair', label: 'Hair' },
@@ -224,7 +258,7 @@ export default function DressingRoom() {
                     className={`py-2 px-3 rounded-xl border text-xs font-bold capitalize transition-all ${
                       workingAvatar.gender === g
                         ? 'border-cyan-400 bg-cyan-950/40 text-cyan-300'
-                        : 'border-[#242738] bg-[#181a27] text-slate-400 hover:border-slate-600'
+                        : 'border-white/[0.08] bg-[#181a27] text-slate-400 hover:border-slate-600'
                     }`}
                   >
                     {g === 'female' ? 'Female-Presenting' : g === 'male' ? 'Male-Presenting' : 'Neutral / Athletic'}
@@ -246,7 +280,7 @@ export default function DressingRoom() {
                     className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all ${
                       workingAvatar.skinToneId === st.id
                         ? 'border-cyan-400 bg-[#181a27]'
-                        : 'border-[#242738] bg-[#141522] hover:border-slate-600'
+                        : 'border-white/[0.08] bg-[#141522] hover:border-slate-600'
                     }`}
                   >
                     <div
@@ -274,7 +308,7 @@ export default function DressingRoom() {
                     className={`flex flex-col items-center gap-1 p-2 rounded-xl border transition-all ${
                       workingAvatar.hairColorId === hc.id
                         ? 'border-cyan-400 bg-[#181a27]'
-                        : 'border-[#242738] bg-[#141522] hover:border-slate-600'
+                        : 'border-white/[0.08] bg-[#141522] hover:border-slate-600'
                     }`}
                   >
                     <div
@@ -321,7 +355,7 @@ export default function DressingRoom() {
                     className={`py-2 px-2 rounded-xl border text-xs font-bold capitalize transition-all ${
                       workingAvatar.expression === exp
                         ? 'border-cyan-400 bg-cyan-950/40 text-cyan-300'
-                        : 'border-[#242738] bg-[#181a27] text-slate-400 hover:border-slate-600'
+                        : 'border-white/[0.08] bg-[#181a27] text-slate-400 hover:border-slate-600'
                     }`}
                   >
                     {exp}
@@ -352,12 +386,12 @@ export default function DressingRoom() {
                       : isPreviewing
                       ? 'border-amber-400 bg-[#1a1610] shadow-md shadow-amber-500/10'
                       : isOwned
-                      ? 'border-[#242738] bg-[#141522] hover:border-slate-600'
-                      : 'border-[#1e202f] bg-[#0e1018] opacity-80 hover:opacity-100 hover:border-slate-700'
+                      ? 'border-white/[0.08] bg-[#141522] hover:border-slate-600'
+                      : 'border-white/[0.06] bg-[#0e1018] opacity-80 hover:opacity-100 hover:border-slate-700'
                   }`}
                 >
                   {item.id === 'none' ? (
-                    <div className="aspect-square mb-2 rounded-xl border border-dashed border-slate-700 bg-[#0a0b12] flex items-center justify-center text-slate-600">
+                    <div className="aspect-square mb-2 rounded-xl border border-dashed border-slate-700 bg-[#0f0f13] flex items-center justify-center text-slate-600">
                       <Ban className="w-8 h-8" />
                     </div>
                   ) : (
@@ -377,7 +411,7 @@ export default function DressingRoom() {
                   </p>
 
                   {/* Bottom Action Area */}
-                  <div className="mt-auto flex items-center justify-between pt-2 border-t border-[#1e202f]">
+                  <div className="mt-auto flex items-center justify-between pt-2 border-t border-white/[0.06]">
                     {isEquipped ? (
                       <span className="flex items-center gap-1 text-[11px] font-extrabold text-cyan-400">
                         <Check className="w-3.5 h-3.5" /> EQUIPPED
@@ -389,7 +423,7 @@ export default function DressingRoom() {
                     ) : (
                       <div className="w-full flex items-center justify-between">
                         <span className="flex items-center gap-1 text-xs font-bold text-amber-400">
-                          {isPreviewing ? <span className="text-[10px] font-black">PREVIEWING</span> : <><Coins className="w-3.5 h-3.5" /> {item.cost}</>}
+                          {isPreviewing ? <span className="text-[10px] font-black">PREVIEWING</span> : <><RivalCoin size={14} /> {item.cost}</>}
                         </span>
                         <button
                           onClick={(e) => {

@@ -322,7 +322,7 @@ function ProfileSetup() {
       <button onClick={submit} disabled={busy} className="mt-5 w-full h-14 rounded-2xl bg-amber-400 text-black font-black text-lg disabled:opacity-50 flex items-center justify-center gap-2" data-testid="create-player">
         {busy && <Loader2 className="w-5 h-5 animate-spin" />} Start playing
       </button>
-      <p className="text-center text-xs text-emerald-300 font-bold mt-3">+850 welcome coins</p>
+      <p className="text-center text-xs text-emerald-300 font-bold mt-3">+1,000 Rival Coins welcome bonus</p>
       <button onClick={() => userStore.signOut()} className="mt-4 w-full text-xs font-bold text-slate-400">
         Sign out ({s.session?.phone ?? ''})
       </button>

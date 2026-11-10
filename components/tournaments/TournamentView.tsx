@@ -7,7 +7,8 @@ import { findItem } from '@/lib/cosmetics-catalog';
 import { sound } from '@/lib/sound';
 import AvatarView from '@/components/avatar/AvatarView';
 import GameModal from '@/components/games/GameModal';
-import { Trophy, Clock, Users, Coins, CheckCircle2, Gift, Loader2 } from 'lucide-react';
+import { Trophy, Clock, Users, CheckCircle2, Gift, Loader2 } from 'lucide-react';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 
 /** Scheduled cups against every real player in the field: same seed, one run, best scores paid. */
 export default function TournamentView() {
@@ -36,7 +37,7 @@ export default function TournamentView() {
   if (userState.guest) {
     return (
       <div className="w-full max-w-3xl mx-auto p-4" data-testid="cups-guest">
-        <div className="rounded-2xl bg-gradient-to-r from-[#181a29] to-[#12131d] border border-[#242738] p-6 text-center">
+        <div className="rounded-2xl bg-gradient-to-r from-[#181a29] to-[#101014] border border-white/[0.08] p-6 text-center">
           <Trophy className="w-8 h-8 text-amber-400 mx-auto mb-2" />
           <h3 className="text-white font-black text-lg">Cups are coming soon</h3>
           <p className="text-sm text-slate-400 mt-1">Cups are played against every real player on the same seed, so they open when sign-in goes live. Sharpen up in practice until then.</p>
@@ -57,7 +58,7 @@ export default function TournamentView() {
 
   return (
     <div className="w-full max-w-5xl mx-auto p-4 space-y-5" data-testid="cups">
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#181a29] to-[#12131d] border border-[#242738] p-5">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#181a29] to-[#101014] border border-white/[0.08] p-5">
         <div className="flex items-center gap-2 mb-2 text-xs font-black uppercase tracking-widest text-amber-400">
           <Trophy className="w-4 h-4" /> LIVE CUPS
         </div>
@@ -84,7 +85,7 @@ export default function TournamentView() {
                   sound.playTap();
                   setSelectedId(c.id);
                 }}
-                className={`relative w-full text-left p-4 rounded-xl border transition-all ${on ? 'border-cyan-400 bg-[#161928]' : 'border-[#242738] bg-[#12131d]'}`}
+                className={`relative w-full text-left p-4 rounded-xl border transition-all ${on ? 'border-cyan-400 bg-[#161928]' : 'border-white/[0.08] bg-[#16161c]'}`}
               >
                 <div className="flex items-center justify-between mb-2 gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -99,13 +100,13 @@ export default function TournamentView() {
                   </span>
                 </div>
                 <h3 className="font-bold text-base text-white mb-2">{c.title}</h3>
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-[#1e202f]">
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-white/[0.06]">
                   <div className="flex items-center gap-4">
                     <span className="flex items-center gap-1 text-slate-400">
                       <Users className="w-3.5 h-3.5" /> {c.count}/{c.size}
                     </span>
                     <span className="flex items-center gap-1 text-amber-400 font-bold">
-                      <Coins className="w-3.5 h-3.5" /> {fmt(c, c.pool)} pool
+                      <RivalCoin size={14} /> {fmt(c, c.pool)} RC prize pool
                     </span>
                   </div>
                   {c.mine?.played ? (
@@ -124,7 +125,7 @@ export default function TournamentView() {
         </div>
 
         {selected && (
-          <div className="rounded-xl border border-[#242738] bg-[#12131d] p-4 space-y-4 h-fit" data-testid="cup-detail">
+          <div className="rounded-xl border border-white/[0.08] bg-[#16161c] p-4 space-y-4 h-fit" data-testid="cup-detail">
             <div>
               <h3 className="font-black text-white text-lg">{selected.title}</h3>
               <p className="text-xs text-slate-400 mt-1">{selected.description}</p>
@@ -163,7 +164,7 @@ export default function TournamentView() {
               className="w-full h-12 rounded-xl bg-amber-400 text-black font-black disabled:opacity-40"
               data-testid="cup-action"
             >
-              {selected.mine?.played ? 'RUN SUBMITTED · RESULTS AT CLOSE' : selected.mine?.joined ? 'PLAY YOUR RUN' : `ENTER & PLAY · ${selected.entry === 0 ? 'FREE' : `${fmt(selected, selected.entry)}${selected.currency === 'coins' ? ' COINS' : ''}`}`}
+              {selected.mine?.played ? 'RUN SUBMITTED · RESULTS AT CLOSE' : selected.mine?.joined ? 'PLAY YOUR RUN' : `ENTER & PLAY · ${selected.entry === 0 ? 'FREE' : `${fmt(selected, selected.entry)}${selected.currency === 'coins' ? ' RC' : ''}`}`}
             </button>
           </div>
         )}

@@ -78,7 +78,7 @@ async function finishWith(page, score, waitMs = 2500) {
     A = { phone };
   }, a);
 
-  await step('profile setup: validates name and age, then 850 welcome coins', async () => {
+  await step('profile setup: validates name and age, then the 1,000 RC welcome bonus', async () => {
     await a.fill('[data-testid=username-input]', 'ab');
     await a.click('[data-testid=create-player]');
     await a.waitForSelector('text=3–16');
@@ -92,8 +92,8 @@ async function finishWith(page, score, waitMs = 2500) {
     await a.screenshot({ path: `${OUT}/03-profile.png` });
     await a.click('[data-testid=create-player]');
     await a.waitForSelector('[data-testid=lobby]', { timeout: 20000 });
-    expect((await me(a)).coins === 850, 'welcome coins');
-    await a.waitForFunction(() => document.querySelector('[data-testid=hdr-coins]')?.textContent.includes('850'));
+    expect((await me(a)).coins === 1000, 'welcome coins');
+    await a.waitForFunction(() => document.querySelector('[data-testid=hdr-coins]')?.textContent.includes('1,000'));
     await a.screenshot({ path: `${OUT}/04-lobby.png` });
   }, a);
 
@@ -165,13 +165,13 @@ async function finishWith(page, score, waitMs = 2500) {
   let B;
   await step('async 1v1 for coins: A plays and waits; B is matched, plays; both see the settled result', async () => {
     B = await login(b, URL);
-    await openMatch(a, 'canopy-swing', 'duel', { stake: 25 });
-    expect((await me(a)).coins < 850, 'entry not charged on join');
+    await openMatch(a, 'canopy-swing', 'duel', {});
+    expect((await me(a)).coins >= 1000, 'Rival Coin matches are free to enter');
     await a.click('text=TAP TO PLAY');
     await finishWith(a, 5);
     await a.waitForSelector('[data-testid=waiting-opponent]');
     await a.screenshot({ path: `${OUT}/07-waiting.png` });
-    await openMatch(b, 'canopy-swing', 'duel', { stake: 25 });
+    await openMatch(b, 'canopy-swing', 'duel', {});
     await b.click('text=TAP TO PLAY');
     await finishWith(b, 3);
     await b.waitForSelector('text=DEFEAT', { timeout: 15000 });
@@ -182,7 +182,7 @@ async function finishWith(page, score, waitMs = 2500) {
     const ma = await me(a);
     const mb = await me(b);
     expect(ma.rating > 1200 && mb.rating < 1200, 'Elo not applied');
-    expect(mb.coins === 850 - 25, `B coins ${mb.coins}`);
+    expect(mb.coins === 1000 + 3, `B coins ${mb.coins} (welcome + played reward)`);
     await a.click('[data-testid=results-continue]');
     await b.click('[data-testid=results-continue]');
   }, a);
@@ -242,6 +242,7 @@ async function finishWith(page, score, waitMs = 2500) {
       if (cost <= before) {
         bought = { id: (await cards.nth(i).getAttribute('data-testid')).replace('wardrobe-item-', ''), cost };
         await cards.nth(i).locator('button:has-text("UNLOCK")').click();
+        await b.click('[data-testid=wardrobe-confirm-buy]');
       }
     }
     expect(bought, 'nothing affordable');
@@ -304,7 +305,7 @@ async function finishWith(page, score, waitMs = 2500) {
     await b.screenshot({ path: `${OUT}/12-wallet.png`, fullPage: true });
     await b.click('[data-testid=self-exclude]');
     await b.waitForSelector('[data-testid=excluded]');
-    const r = await rpc(b, 'joinContest', { kind: 'h2h', gameId: 'brick-blitz', currency: 'coins', entry: 25 });
+    const r = await rpc(b, 'joinContest', { kind: 'h2h', gameId: 'brick-blitz', currency: 'usd', entry: 100 });
     expect(r.error === 'self_excluded', 'self-exclusion not enforced');
   }, b);
 

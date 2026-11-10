@@ -9,6 +9,8 @@ import { COSMETICS_CATALOG } from '../cosmetics-catalog';
 import { itemsOn } from '../avatar-slots';
 import { SEASON_TIERS } from '../season';
 import { questsForDay } from '../quests';
+import { ECONOMY, loginReward, practiceReward } from '../economy';
+import { ACHIEVEMENTS, freshWeekly, isoWeek, weeklyFor, weeklyProgress, type WeeklyStats } from '../progression';
 import type { Data, Row, Store, Tx } from './store';
 
 // ============================================================================ config
@@ -22,11 +24,12 @@ export const CONFIG = {
   rakeBps: 1000, // 10% service fee on paid pots
   maxDailyDepositCents: 50_000,
   maxAccountsPerDevice: 2,
-  practiceCoinCapDaily: 300,
-  signupCoins: 850,
-  vipCost: 1500,
+  practiceCoinCapDaily: ECONOMY.practice.dailyCap,
+  signupCoins: ECONOMY.signupBonus,
+  vipCost: ECONOMY.vipCost,
   minWithdrawalCents: 500,
-  coinEntries: [0, 25, 50, 100, 250],
+  /** Rival Coins are never staked: every coin contest is free to enter and pays from the house. */
+  coinEntries: [0],
   cashEntries: [100, 200, 500, 1000, 2000],
   contestHours: 24,
 };
@@ -71,11 +74,11 @@ export interface CupTemplate {
   freePool: number;
 }
 export const CUPS: CupTemplate[] = [
-  { id: 'neon-gp', gameId: 'neon-dash', title: 'Neon Dash Grand Prix', badge: 'Daily Cup', description: 'Best run on the cup seed takes 1st and the Phoenix Crimson Flare trail.', entry: 0, size: 64, hours: 6, prizeItem: 'trail_crimson_burn', freePool: 1000 },
-  { id: 'dunk-shootout', gameId: 'dunk-rush', title: 'Sub-Zero 3-Point Shootout', badge: 'Pro Bracket', description: 'Moving-hoop swish frenzy. The champion takes Aureus Court Cleats.', entry: 100, size: 32, hours: 12, prizeItem: 'shoes_gold_cleats', freePool: 0 },
-  { id: 'reflex-major', gameId: 'cyber-reflex', title: 'Matrix Reflex Championship', badge: 'Weekly Major', description: 'Same targets for the whole field. Fastest hands win.', entry: 0, size: 64, hours: 24, prizeItem: 'eyewear_speed_shades', freePool: 1500 },
-  { id: 'gem-flash', gameId: 'gem-surge', title: 'Gem Surge Flash Cup', badge: 'Flash', description: 'A short sprint cup on one shared board.', entry: 50, size: 32, hours: 3, prizeItem: 'shirt_retro_tracksuit', freePool: 0 },
-  { id: 'canopy-classic', gameId: 'canopy-swing', title: 'Canopy Swing Classic', badge: 'New Game Cup', description: 'Same jungle for everyone. Swing the furthest to take the Jade Spirit Blade.', entry: 25, size: 32, hours: 8, prizeItem: 'back_jade_blade', freePool: 0 },
+  { id: 'neon-gp', gameId: 'neon-dash', title: 'Neon Dash Grand Prix', badge: 'Daily Cup', description: 'Best run on the cup seed takes 1st and the Phoenix Crimson Flare trail.', entry: 0, size: 64, hours: 6, prizeItem: 'trail_crimson_burn', freePool: ECONOMY.cupPool },
+  { id: 'dunk-shootout', gameId: 'dunk-rush', title: 'Sub-Zero 3-Point Shootout', badge: 'Pro Bracket', description: 'Moving-hoop swish frenzy. The champion takes Aureus Court Cleats.', entry: 0, size: 32, hours: 12, prizeItem: 'shoes_gold_cleats', freePool: ECONOMY.cupPool },
+  { id: 'reflex-major', gameId: 'cyber-reflex', title: 'Matrix Reflex Championship', badge: 'Weekly Major', description: 'Same targets for the whole field. Fastest hands win.', entry: 0, size: 64, hours: 24, prizeItem: 'eyewear_speed_shades', freePool: ECONOMY.cupPool },
+  { id: 'gem-flash', gameId: 'gem-surge', title: 'Gem Surge Flash Cup', badge: 'Flash', description: 'A short sprint cup on one shared board.', entry: 0, size: 32, hours: 3, prizeItem: 'shirt_retro_tracksuit', freePool: ECONOMY.cupPool },
+  { id: 'canopy-classic', gameId: 'canopy-swing', title: 'Canopy Swing Classic', badge: 'New Game Cup', description: 'Same jungle for everyone. Swing the furthest to take the Jade Spirit Blade.', entry: 0, size: 32, hours: 8, prizeItem: 'back_jade_blade', freePool: ECONOMY.cupPool },
 ];
 const CUP_BPS = [3500, 2200, 1500, 1000, 800, 600, 400];
 
@@ -116,6 +119,10 @@ export interface Daily {
   practiceCoins: number;
   stat: Record<string, number>;
   claimed: string[];
+  /** RC earned from rewards today (counts toward ECONOMY.dailyCap). */
+  earned?: number;
+  /** Rewarded matches against each opponent today. */
+  vs?: Record<string, number>;
 }
 
 export interface UserDoc {
@@ -155,6 +162,12 @@ export interface UserDoc {
   lastRegion: string | null;
   lineType: string | null;
   daily: Daily;
+  /** Lifetime RC earned / spent (undefined until migrated from the ledger). */
+  rcEarned?: number;
+  rcSpent?: number;
+  weekly?: WeeklyStats;
+  login?: { last: string; streak: number };
+  achievements?: string[];
   rate: Record<string, number[]>;
   deposits: { at: number; cents: number }[];
   createdAt: number;
@@ -284,7 +297,8 @@ function newUser(uid: string, phone: string, email: string | null, now: number):
     highScores: {}, isVip: false, seasonClaims: { free: [], vip: [] },
     kycStatus: 'none', kycDob: null, stripeCustomerId: null, stripeAccountId: null, payoutsEnabled: false,
     depositLimitCents: null, selfExcludedUntil: null, banned: false, banReason: null, riskFlags: [], devices: [], lastRegion: null, lineType: null,
-    daily: freshDaily(utcDay(now)), rate: {}, deposits: [], createdAt: now, updatedAt: now,
+    daily: freshDaily(utcDay(now)), rcEarned: 0, rcSpent: 0, weekly: freshWeekly(isoWeek(now)), login: undefined, achievements: [],
+    rate: {}, deposits: [], createdAt: now, updatedAt: now,
   };
 }
 
@@ -326,8 +340,45 @@ function post(tx: Tx, u: UserDoc, currency: Currency, amount: number, kind: stri
   const bal = u[field] + amount;
   if (bal < 0) fail('insufficient_funds', 402);
   u[field] = bal;
+  if (currency === 'coins' && u.rcEarned !== undefined && u.rcSpent !== undefined) {
+    if (amount < 0) u.rcSpent += -amount;
+    else if (kind === 'refund') u.rcSpent = Math.max(0, u.rcSpent - amount);
+    else u.rcEarned += amount;
+  }
   tx.create(P.ledger(u.uid, `${kind}:${ref}`), { uid: u.uid, currency, amount, balanceAfter: bal, kind, ref, at: now });
   return bal;
+}
+
+/** RC still earnable today. */
+function allowance(u: UserDoc, now: number) {
+  return Math.max(0, ECONOMY.dailyCap - (daily(u, now).earned ?? 0));
+}
+
+/**
+ * Pay a gameplay reward in Rival Coins, within today's earning cap. Automatic rewards are
+ * trimmed to what's left; claimed rewards (`strict`) fail instead, so they can be claimed tomorrow.
+ * Returns what was actually paid.
+ */
+function earn(tx: Tx, u: UserDoc, amount: number, kind: string, ref: string, now: number, strict = false) {
+  if (amount <= 0) return 0;
+  const room = allowance(u, now);
+  if (strict && room < amount) fail('daily_limit', 429);
+  const got = Math.min(amount, room);
+  if (got <= 0) return 0;
+  post(tx, u, 'coins', got, kind, ref, now);
+  const d = daily(u, now);
+  d.earned = (d.earned ?? 0) + got;
+  return got;
+}
+
+function achievementValue(u: UserDoc, metric: (typeof ACHIEVEMENTS)[number]['metric']) {
+  return metric === 'rating' ? u.rating : u[metric] ?? 0;
+}
+
+function weekly(u: UserDoc, now: number) {
+  const wk = isoWeek(now);
+  if (!u.weekly || u.weekly.week !== wk) u.weekly = freshWeekly(wk);
+  return u.weekly;
 }
 
 /** Server verdict on a finished run: null = fine, 'review:…' = held for review, else rejected. */
@@ -361,6 +412,13 @@ function finishRun(u: UserDoc, run: RunDoc, score: number, stats: Record<string,
   const d = daily(u, now);
   d.runs += 1;
   if (run.mode === 'cup') d.cupRuns += 1;
+  if (!rejected) {
+    const w = weekly(u, now);
+    w.runs += 1;
+    if (run.mode !== 'practice') w.contests += 1;
+    if (run.mode === 'cup') w.cupRuns += 1;
+    if (!w.days.includes(d.day)) w.days = [...w.days, d.day];
+  }
   if (verdict === null) {
     if (score > (u.highScores[run.gameId] ?? 0)) u.highScores[run.gameId] = score;
     const g = run.gameId;
@@ -497,17 +555,32 @@ export class Engine {
     });
   }
 
+  /**
+   * Buy a cosmetic with Rival Coins. Atomic: the balance check, the debit, the ledger entry and the
+   * inventory change commit together or not at all; a repeat purchase fails on the ledger id.
+   */
   async buyItem(uid: string, itemId: string) {
     const it = ITEMS.get(itemId) ?? fail('unknown_item');
+    if (!(it.cost > 0)) fail('not_for_sale');
     const now = this.now;
+    if (it.availableFrom && now < Date.parse(it.availableFrom)) fail('not_available_yet', 409);
+    if (it.availableUntil && now >= Date.parse(it.availableUntil)) fail('no_longer_available', 409);
     return this.store.run(async (tx) => {
-      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      const [u0, s0] = await tx.getAll([P.user(uid), `shopStats/${itemId}`]);
+      const u = player(u0 as UserDoc | null);
       if (this.owns(u, itemId)) fail('already_owned', 409);
+      rate(u, 'buy', 20, 60_000, now);
       post(tx, u, 'coins', -it.cost, 'purchase', `item:${itemId}`, now);
       u.inventory.push(itemId);
+      tx.set(`shopStats/${itemId}`, { itemId, sold: ((s0 as { sold?: number } | null)?.sold ?? 0) + 1, at: now });
       putUser(tx, u, now);
       return u.coins;
     });
+  }
+
+  /** Most-bought cosmetics (for the shop's Best Sellers row). */
+  async bestSellers() {
+    return (await this.store.query<{ itemId: string; sold: number }>('shopStats', { orderBy: ['sold', 'desc'], limit: 8 })).map((r) => r.data);
   }
 
   /** Device fingerprint (hashed on the client). Too many accounts on one device flags them all. */
@@ -571,12 +644,10 @@ export class Engine {
       let coins = 0;
       if (verdict === null) {
         const d = daily(u, now);
-        coins = Math.round(5 + 15 * Math.min(1, score / GAME_RULES[run!.gameId].baseline));
+        coins = practiceReward(score, GAME_RULES[run!.gameId].baseline);
         coins = Math.max(0, Math.min(coins, CONFIG.practiceCoinCapDaily - d.practiceCoins));
-        if (coins > 0) {
-          d.practiceCoins += coins;
-          post(tx, u, 'coins', coins, 'reward', `practice:${token}`, now);
-        }
+        coins = earn(tx, u, coins, 'reward', `practice:${token}`, now);
+        d.practiceCoins += coins;
       }
       tx.merge(P.run(token), { finishedAt: now, score, flagged: verdict });
       const m: MatchDoc = {
@@ -600,7 +671,7 @@ export class Engine {
   async joinContest(uid: string, kind: ContestKind, gameId: string, currency: Currency, entry: number, opts: { region?: string | null; country?: string | null; cashEnabled?: boolean } = {}) {
     if (kind !== 'h2h' && kind !== 'arena') fail('bad_kind');
     if (!GAME_RULES[gameId]) fail('unknown_game');
-    if (currency === 'coins' && !CONFIG.coinEntries.includes(entry)) fail('bad_entry');
+    if (currency === 'coins' && !CONFIG.coinEntries.includes(entry)) fail('bad_entry'); // coins are never staked
     if (currency === 'usd' && !CONFIG.cashEntries.includes(entry)) fail('bad_entry');
     const now = this.now;
     const key = matchKey(kind, gameId, currency, entry);
@@ -668,6 +739,7 @@ export class Engine {
       if (c!.status !== 'open' || c!.closesAt <= now + 60_000) fail('contest_closed', 409);
       if (c!.startsAt > now) fail('not_started');
       if (e0) fail('already_joined', 409);
+      if (c!.currency === 'coins' && c!.entry > 0) fail('bad_entry'); // older staked cups: closed to new players
       if (c!.currency === 'usd') this.checkCash(u, opts, now);
       if (c!.entry > 0 && u.selfExcludedUntil && u.selfExcludedUntil > now) fail('self_excluded', 403);
       this.addEntry(tx, u, c!, now, false);
@@ -761,15 +833,21 @@ export class Engine {
       const bps = c.payoutBps.slice(0, paid);
       const bpsSum = bps.reduce((a, b) => a + b, 0);
       const tie = c.kind === 'h2h' && entries[0].score === entries[1].score;
+      // Rival Coin contests are free and pay from the house (never from other players' coins).
+      const house = c.currency === 'coins' && c.entry === 0;
+      const housePool = c.kind === 'arena' ? ECONOMY.arenaPool : c.kind === 'cup' ? Math.min(c.freePool || ECONOMY.cupPool, ECONOMY.cupPool) : 0;
+      const placed = new Set<string>();
       for (const e of entries) {
         if (tie) {
-          e.payout = c.entry > 0 ? c.entry : Math.floor(pool / 2); // h2h tie: stakes back, no fee
+          e.payout = house ? ECONOMY.h2h.tie : c.entry; // h2h tie: stakes back, no fee
           continue;
         }
         const tied = entries.filter((o) => o.rank === e.rank).length;
         let share = 0;
         for (let i = e.rank!; i < e.rank! + tied; i++) share += bps[i - 1] ?? 0;
-        e.payout = share ? Math.floor((pool * share) / bpsSum / tied) : 0;
+        if (share) placed.add(e.uid);
+        if (house && c.kind === 'h2h') e.payout = e.rank === 1 ? ECONOMY.h2h.win : e.score! > 0 ? ECONOMY.h2h.played : 0;
+        else e.payout = share ? Math.floor(((house ? housePool : pool) * share) / bpsSum / tied) : 0;
       }
 
       // Elo for head-to-head.
@@ -792,11 +870,19 @@ export class Engine {
         const u = byId.get(e.uid);
         if (!u) continue;
         const won = !tie && e.rank === 1;
+        const lost = !tie && !won && !placed.has(e.uid);
         const crowns = c.kind === 'h2h' ? (won ? 1 : 0) : c.kind === 'arena' ? (e.rank === 1 ? 2 : e.rank === 2 ? 1 : 0) : e.rank === 1 ? 3 : e.rank === 2 ? 2 : e.rank === 3 ? 1 : 0;
-        if (e.payout > 0) post(tx, u, c.currency, e.payout, 'prize', c.id, now);
+        if (house) {
+          // Same pair can't farm each other: rewards stop after a few matches a day.
+          const d = daily(u, now);
+          const vsKey = c.kind === 'h2h' ? entries.find((o) => o.uid !== e.uid)?.uid ?? '' : '';
+          const capped = vsKey && (d.vs?.[vsKey] ?? 0) >= ECONOMY.sameOpponentDaily;
+          if (vsKey) d.vs = { ...(d.vs ?? {}), [vsKey]: (d.vs?.[vsKey] ?? 0) + 1 };
+          e.payout = capped ? 0 : earn(tx, u, e.payout, 'prize', c.id, now);
+        } else if (e.payout > 0) post(tx, u, c.currency, e.payout, 'prize', c.id, now);
         let prizeItem: string | null = null;
         if (won && c.prizeItem) {
-          if (this.owns(u, c.prizeItem)) post(tx, u, 'coins', 400, 'reward', `cup_item:${c.id}`, now);
+          if (this.owns(u, c.prizeItem)) earn(tx, u, ECONOMY.cupDuplicateItem, 'reward', `cup_item:${c.id}`, now);
           else {
             u.inventory.push(c.prizeItem);
             prizeItem = c.prizeItem;
@@ -804,14 +890,17 @@ export class Engine {
         }
         u.matches += 1;
         if (won) u.wins += 1;
-        else if (e.payout === 0) u.losses += 1;
+        else if (lost) u.losses += 1;
         u.crowns += crowns;
-        u.streak = won ? u.streak + 1 : e.payout === 0 ? 0 : u.streak;
+        u.streak = won ? u.streak + 1 : lost ? 0 : u.streak;
         u.bestStreak = Math.max(u.bestStreak, u.streak);
         if (won) {
           u.xp += 60;
           if (c.kind === 'cup') u.cupsWon += 1;
-          if (c.kind === 'h2h') daily(u, now).h2hWins += 1;
+          if (c.kind === 'h2h') {
+            daily(u, now).h2hWins += 1;
+            weekly(u, now).h2hWins += 1;
+          }
         }
         const opponents = entries
           .filter((o) => o.uid !== e.uid)
@@ -881,8 +970,9 @@ export class Engine {
       const d = daily(u, now);
       if (d.claimed.includes(questId)) fail('already_claimed', 409);
       if (questProgress(u, questId, now) < q.target) fail('quest_not_complete');
+      earn(tx, u, q.rewardCoins, 'reward', `quest:${questId}:${d.day}`, now, true);
       d.claimed.push(questId);
-      post(tx, u, 'coins', q.rewardCoins, 'reward', `quest:${questId}:${d.day}`, now);
+      weekly(u, now).quests += 1;
       u.xp += q.rewardXp;
       putUser(tx, u, now);
       return { coins: q.rewardCoins, xp: q.rewardXp };
@@ -899,11 +989,79 @@ export class Engine {
       const key = vip ? 'vip' : 'free';
       if (u.seasonClaims[key].includes(tier)) fail('already_claimed', 409);
       const reward = vip ? t.vipReward : t.freeReward;
-      if (reward.type === 'coins') post(tx, u, 'coins', Number(reward.value), 'reward', `season:${key}:${tier}`, now);
+      if (reward.type === 'coins') earn(tx, u, Number(reward.value), 'reward', `season:${key}:${tier}`, now, true);
       else if (!u.inventory.includes(String(reward.value))) u.inventory.push(String(reward.value));
       u.seasonClaims[key] = [...u.seasonClaims[key], tier];
       putUser(tx, u, now);
       return { reward };
+    });
+  }
+
+  /** Daily login reward; consecutive days raise it (see ECONOMY.login). */
+  async claimLogin(uid: string) {
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      const day = utcDay(now);
+      if (u.login?.last === day) fail('already_claimed', 409);
+      const streak = u.login?.last === utcDay(now - 86_400_000) ? u.login.streak + 1 : 1;
+      const amount = loginReward(streak);
+      earn(tx, u, amount, 'reward', `login:${day}`, now, true);
+      u.login = { last: day, streak };
+      putUser(tx, u, now);
+      return { coins: amount, streak };
+    });
+  }
+
+  async claimWeekly(uid: string, challengeId: string) {
+    const now = this.now;
+    const week = isoWeek(now);
+    const def = weeklyFor(week).find((w) => w.id === challengeId) ?? fail('unknown_challenge');
+    return this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      const w = weekly(u, now);
+      if (w.claimed.includes(def.id)) fail('already_claimed', 409);
+      if (weeklyProgress(w, def) < def.target) fail('challenge_not_complete');
+      earn(tx, u, def.reward, 'reward', `weekly:${def.id}:${week}`, now, true);
+      w.claimed = [...w.claimed, def.id];
+      putUser(tx, u, now);
+      return { coins: def.reward };
+    });
+  }
+
+  async claimAchievement(uid: string, achievementId: string) {
+    const def = ACHIEVEMENTS.find((a) => a.id === achievementId) ?? fail('unknown_achievement');
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      const got = u.achievements ?? [];
+      if (got.includes(def.id)) fail('already_claimed', 409);
+      if (achievementValue(u, def.metric) < def.target) fail('achievement_locked');
+      earn(tx, u, def.reward, 'reward', `achievement:${def.id}`, now, true);
+      u.achievements = [...got, def.id];
+      putUser(tx, u, now);
+      return { coins: def.reward };
+    });
+  }
+
+  /**
+   * One-time: work out lifetime RC earned/spent from the ledger for accounts created before the
+   * wallet tracked them. Balances themselves are never touched.
+   */
+  private async migrateLifetime(uid: string) {
+    const rows = await this.store.query<{ currency: string; amount: number; kind: string }>(`users/${uid}/ledger`, { orderBy: ['at', 'desc'], limit: 5000 });
+    let earned = 0;
+    let spent = 0;
+    for (const { data: r } of rows) {
+      if (r.currency !== 'coins') continue;
+      if (r.amount < 0) spent += -r.amount;
+      else if (r.kind === 'refund') spent -= r.amount;
+      else earned += r.amount;
+    }
+    await this.store.run(async (tx) => {
+      const u = await tx.get<UserDoc>(P.user(uid));
+      if (!u || u.rcEarned !== undefined) return;
+      tx.merge(P.user(uid), { rcEarned: earned, rcSpent: Math.max(0, spent) });
     });
   }
 
@@ -1028,8 +1186,12 @@ export class Engine {
 
   /** Everything the app needs about the signed-in player (no internal flags). */
   async me(uid: string) {
-    const u = await this.store.get<UserDoc>(P.user(uid));
+    let u = await this.store.get<UserDoc>(P.user(uid));
     if (!u) return null;
+    if (u.rcEarned === undefined && u.username) {
+      await this.migrateLifetime(uid);
+      u = (await this.store.get<UserDoc>(P.user(uid)))!;
+    }
     const now = this.now;
     const day = utcDay(now);
     const d = u.daily?.day === day ? u.daily : freshDaily(day);
@@ -1043,6 +1205,33 @@ export class Engine {
       matches: u.matches, streak: u.streak, bestStreak: u.bestStreak, cupsWon: u.cupsWon, highScores: u.highScores, isVip: u.isVip, seasonClaims: u.seasonClaims,
       kycStatus: u.kycStatus, payoutsEnabled: u.payoutsEnabled, depositLimitCents: u.depositLimitCents, selfExcludedUntil: u.selfExcludedUntil,
       banned: u.banned, underReview: u.riskFlags.some((f) => f.startsWith('run:') || f === 'shared_device'), quests, questDay: day, serverTime: now,
+      wallet: {
+        dailyCap: ECONOMY.dailyCap,
+        earnedToday: d.earned ?? 0,
+        remainingToday: Math.max(0, ECONOMY.dailyCap - (d.earned ?? 0)),
+        lifetimeEarned: u.rcEarned ?? 0,
+        lifetimeSpent: u.rcSpent ?? 0,
+      },
+      login: {
+        claimedToday: u.login?.last === day,
+        streak: u.login?.last === day || u.login?.last === utcDay(now - 86_400_000) ? u.login.streak : 0,
+        nextReward: loginReward(u.login?.last === day ? u.login.streak + 1 : u.login?.last === utcDay(now - 86_400_000) ? u.login.streak + 1 : 1),
+      },
+      weekly: (() => {
+        const wk = isoWeek(now);
+        const w = u.weekly?.week === wk ? u.weekly : freshWeekly(wk);
+        return {
+          week: wk,
+          challenges: weeklyFor(wk).map((c) => {
+            const progress = Math.min(c.target, weeklyProgress(w, c));
+            return { ...c, progress, completed: progress >= c.target, claimed: w.claimed.includes(c.id) };
+          }),
+        };
+      })(),
+      achievements: ACHIEVEMENTS.map((a) => {
+        const progress = Math.min(a.target, achievementValue(u!, a.metric));
+        return { ...a, progress, completed: progress >= a.target, claimed: (u!.achievements ?? []).includes(a.id) };
+      }),
     };
   }
 
@@ -1094,7 +1283,7 @@ export class Engine {
       }
       const top = await this.store.query<EntryDoc>(`contests/${c.id}/entries`, { orderBy: ['score', 'desc'], limit: 10 });
       const mine = await this.store.get<EntryDoc>(P.entry(c.id, uid));
-      const pool = c.entry === 0 ? c.freePool : Math.floor(c.entry * c.count * (1 - c.rakeBps / 10000));
+      const pool = c.entry === 0 ? Math.min(c.freePool || ECONOMY.cupPool, ECONOMY.cupPool) : Math.floor(c.entry * c.count * (1 - c.rakeBps / 10000));
       out.push({
         id: c.id, title: c.title, badge: c.badge, description: c.description, gameId: c.gameId, entry: c.entry, currency: c.currency, size: c.size, count: c.count,
         startsAt: c.startsAt, closesAt: c.closesAt, prizeItem: c.prizeItem, pool, payoutBps: c.payoutBps, status: c.status,

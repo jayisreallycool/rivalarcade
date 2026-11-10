@@ -10,6 +10,8 @@ import { COSMETICS_CATALOG, getStarterAvatar } from './cosmetics-catalog';
 import { GAME_NAMES, type GameId, type MatchMode } from './game-types';
 import { itemsOn, withItem } from './avatar-slots';
 import type { DailyQuest } from './quests';
+import { ECONOMY } from './economy';
+import type { AchievementDef, WeeklyDef } from './progression';
 import { SEASON_TIERS, type SeasonTierReward } from './season';
 import { GUEST, LIVE_SYNC, TEST_AUTH, authConfigured, deviceHash, onSession, signOut, type Session } from './client/auth';
 
@@ -121,6 +123,29 @@ export interface UserState {
   coinEntries: number[];
   cups: Cup[];
   leaderboard: LeaderRow[];
+  wallet: WalletInfo;
+  login: { claimedToday: boolean; streak: number; nextReward: number };
+  weekly: { week: string; challenges: WeeklyChallenge[] };
+  achievements: Achievement[];
+}
+
+export interface WalletInfo {
+  dailyCap: number;
+  earnedToday: number;
+  remainingToday: number;
+  lifetimeEarned: number;
+  lifetimeSpent: number;
+}
+export type WeeklyChallenge = WeeklyDef & { progress: number; completed: boolean; claimed: boolean };
+export type Achievement = AchievementDef & { progress: number; completed: boolean; claimed: boolean };
+/** One row of the Rival Coins / cash ledger. */
+export interface LedgerRow {
+  currency: 'coins' | 'usd';
+  amount: number;
+  balanceAfter: number;
+  kind: string;
+  ref: string;
+  at: number;
 }
 
 export const tierForRating = (rating: number): PlayerStats['tier'] =>
@@ -148,14 +173,18 @@ function emptyState(phase: Phase): UserState {
     seasonXp: 0,
     seasonTier: 0,
     isVip: false,
-    vipCost: 1500,
+    vipCost: ECONOMY.vipCost,
     claimedFreeTiers: [],
     claimedVipTiers: [],
     account: { phone: null, kycStatus: 'none', payoutsEnabled: false, depositLimitCents: null, selfExcludedUntil: null, adult: false, underReview: false },
     cash: { mode: 'off', allowed: false, region: null, entries: [], minWithdrawalCents: 500 },
-    coinEntries: [0, 25, 50, 100, 250],
+    coinEntries: [0],
     cups: [],
     leaderboard: [],
+    wallet: { dailyCap: ECONOMY.dailyCap, earnedToday: 0, remainingToday: ECONOMY.dailyCap, lifetimeEarned: 0, lifetimeSpent: 0 },
+    login: { claimedToday: true, streak: 0, nextReward: 0 },
+    weekly: { week: '', challenges: [] },
+    achievements: [],
   };
 }
 
@@ -192,6 +221,13 @@ export function errorText(e: unknown): string {
     already_joined: 'You’re already in.',
     quest_not_complete: 'Finish the quest first.',
     already_claimed: 'Already claimed.',
+    daily_limit: 'You’ve hit today’s Rival Coins limit. Claim it tomorrow — it’ll wait for you.',
+    challenge_not_complete: 'Finish the challenge first.',
+    achievement_locked: 'Not unlocked yet.',
+    not_for_sale: 'That item isn’t sold in the shop.',
+    no_longer_available: 'That item is no longer available.',
+    not_available_yet: 'That item isn’t on sale yet.',
+    already_owned: 'You already own that.',
     tier_locked: 'Earn more XP to unlock this tier.',
     not_vip: 'This reward is for VIP pass holders.',
     phone_in_use: 'This phone number already has an account.',
@@ -249,6 +285,7 @@ type MeResponse = {
     streak: number; bestStreak: number; cupsWon: number; highScores: Record<GameId, number>; isVip: boolean; seasonClaims: { free: number[]; vip: number[] };
     kycStatus: Account['kycStatus']; payoutsEnabled: boolean; depositLimitCents: number | null; selfExcludedUntil: number | null; underReview: boolean;
     quests: DailyQuest[]; questDay: string;
+    wallet?: WalletInfo; login?: UserState['login']; weekly?: UserState['weekly']; achievements?: Achievement[];
   };
   cash: CashInfo;
   coinEntries: number[];
@@ -351,6 +388,10 @@ class UserStore {
         account: { phone: me.phone, kycStatus: me.kycStatus, payoutsEnabled: me.payoutsEnabled, depositLimitCents: me.depositLimitCents, selfExcludedUntil: me.selfExcludedUntil, adult: me.adult, underReview: me.underReview },
         cash: r.cash,
         coinEntries: r.coinEntries,
+        ...(me.wallet ? { wallet: me.wallet } : {}),
+        ...(me.login ? { login: me.login } : {}),
+        ...(me.weekly ? { weekly: me.weekly } : {}),
+        ...(me.achievements ? { achievements: me.achievements } : {}),
       });
       if (r.status === 'ready') {
         void this.sendDevice();
@@ -493,6 +534,30 @@ class UserStore {
   }
 
   // ------------------------------------------------------------- rewards
+
+  async claimLogin() {
+    const r = await this.call<{ coins: number; streak: number }>('claimLogin');
+    await this.refresh();
+    return r;
+  }
+  async claimWeekly(challengeId: string) {
+    await this.call('claimWeekly', { challengeId });
+    await this.refresh();
+  }
+  async claimAchievement(achievementId: string) {
+    await this.call('claimAchievement', { achievementId });
+    await this.refresh();
+  }
+  async ledger(): Promise<LedgerRow[]> {
+    return (await this.call<{ rows: LedgerRow[] }>('ledger')).rows;
+  }
+  async bestSellers(): Promise<{ itemId: string; sold: number }[]> {
+    try {
+      return (await this.call<{ rows: { itemId: string; sold: number }[] }>('bestSellers')).rows;
+    } catch {
+      return [];
+    }
+  }
 
   async claimQuest(questId: string) {
     await this.call('claimQuest', { questId });

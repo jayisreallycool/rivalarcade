@@ -9,7 +9,8 @@ import { LIVE_SYNC, TEST_AUTH } from '@/lib/client/auth';
 import { findItem } from '@/lib/cosmetics-catalog';
 import AvatarView from '@/components/avatar/AvatarView';
 import { sound } from '@/lib/sound';
-import { Coins, Zap, Trophy, Crown, RotateCcw, ArrowRight, Hourglass, ShieldAlert } from 'lucide-react';
+import { Zap, Trophy, Crown, RotateCcw, ArrowRight, Hourglass, ShieldAlert } from 'lucide-react';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 import type { PracticeResult } from './GameModal';
 
 /** Follow one match record until it settles: Firestore live updates, with polling as backup. */
@@ -54,12 +55,12 @@ function useMatch(contestId: string | null) {
   return m;
 }
 
-const money = (m: { currency: 'coins' | 'usd' }, n: number) => (m.currency === 'usd' ? usd(n) : `${n.toLocaleString()} coins`);
+const money = (m: { currency: 'coins' | 'usd' }, n: number) => (m.currency === 'usd' ? usd(n) : `${n.toLocaleString()} RC`);
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
 
 function Stat({ icon, label, value, tone = 'text-white', testid }: { icon: React.ReactNode; label: string; value: string; tone?: string; testid?: string }) {
   return (
-    <div className="flex flex-col items-center p-3 bg-[#181a27] rounded-xl border border-[#242738]">
+    <div className="flex flex-col items-center p-3 bg-[#181a27] rounded-xl border border-white/[0.08]">
       {icon}
       <span className="text-[10px] uppercase text-slate-400 mt-1">{label}</span>
       <span className={`text-sm font-black ${tone}`} data-testid={testid}>
@@ -72,7 +73,7 @@ function Stat({ icon, label, value, tone = 'text-white', testid }: { icon: React
 function Breakdown({ rows, total }: { rows?: RunStats['breakdown']; total: number }) {
   if (!rows?.length) return null;
   return (
-    <div className="w-full mt-3 rounded-xl bg-[#0a0b12] border border-[#1e202f] p-3 text-xs" data-testid="score-breakdown">
+    <div className="w-full mt-3 rounded-xl bg-[#0f0f13] border border-white/[0.06] p-3 text-xs" data-testid="score-breakdown">
       <div className="text-[10px] font-black tracking-widest text-slate-500 mb-1.5">SCORE BREAKDOWN</div>
       {rows.map((b) => (
         <div key={b.label} className="flex items-center justify-between py-0.5">
@@ -83,7 +84,7 @@ function Breakdown({ rows, total }: { rows?: RunStats['breakdown']; total: numbe
           </span>
         </div>
       ))}
-      <div className="flex items-center justify-between pt-1.5 mt-1 border-t border-[#1e202f]">
+      <div className="flex items-center justify-between pt-1.5 mt-1 border-t border-white/[0.06]">
         <span className="text-slate-300 font-bold">Total</span>
         <span className="font-mono font-black text-cyan-300 tabular-nums">{total.toLocaleString()}</span>
       </div>
@@ -201,7 +202,7 @@ export default function ResultScreen(props: {
           )}
 
           {settled && m.kind !== 'h2h' && (
-            <div className="w-full mt-3 rounded-xl bg-[#0a0b12] border border-[#1e202f] p-2" data-testid="field-results">
+            <div className="w-full mt-3 rounded-xl bg-[#0f0f13] border border-white/[0.06] p-2" data-testid="field-results">
               {[{ uid: 'you', username: `${username} (you)`, score: m.score, rank: m.rank }, ...m.opponents]
                 .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
                 .map((r) => (
@@ -225,7 +226,7 @@ export default function ResultScreen(props: {
           <div className="w-full grid grid-cols-3 gap-2 my-4">
             {practice ? (
               <>
-                <Stat icon={<Coins className="w-4 h-4 text-amber-400" />} label="Coins" value={`+${practice.coins}`} tone="text-amber-400" testid="coins-delta" />
+                <Stat icon={<RivalCoin size={16} />} label="Rival Coins" value={`+${practice.coins}`} tone="text-amber-400" testid="coins-delta" />
                 <Stat icon={<Zap className="w-4 h-4 text-cyan-400" />} label="Season XP" value={`+${practice.xp}`} tone="text-cyan-400" />
                 <Stat icon={<Trophy className="w-4 h-4 text-amber-400" />} label="Best" value={String(Math.max(score, best))} />
               </>
@@ -239,9 +240,9 @@ export default function ResultScreen(props: {
                   testid="rating-delta"
                 />
                 <Stat
-                  icon={<Coins className="w-4 h-4 text-amber-400" />}
-                  label={m?.currency === 'usd' ? 'Cash' : 'Coins'}
-                  value={!m || (!settled && !cancelled) ? '…' : cancelled ? 'Refunded' : m.entry > 0 ? `${net >= 0 ? '+' : '−'}${money(m, Math.abs(net)).replace(' coins', '')}` : `+${m.payout}`}
+                  icon={<RivalCoin size={16} className="text-amber-400" />}
+                  label={m?.currency === 'usd' ? 'Cash' : 'Rival Coins'}
+                  value={!m || (!settled && !cancelled) ? '…' : cancelled ? 'Refunded' : m.entry > 0 ? `${net >= 0 ? '+' : '−'}${money(m, Math.abs(net)).replace(' RC', '')}` : `+${m.payout}`}
                   tone={settled && net < 0 && m.entry > 0 ? 'text-rose-400' : 'text-amber-400'}
                   testid="coins-delta"
                 />

@@ -6,7 +6,8 @@ import GameArt from './GameArt';
 import GameModal from './GameModal';
 import { sound } from '@/lib/sound';
 import { ARENA_SIZE, GameId, MatchMode, arenaPrizes, duelPrize } from '@/lib/game-types';
-import { Swords, Coins, Users, Target, X, ChevronRight, Lock, Sparkles, DollarSign } from 'lucide-react';
+import { Swords, Users, Target, X, ChevronRight, Lock, Sparkles, DollarSign } from 'lucide-react';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 
 interface GameTile {
   id: GameId;
@@ -56,16 +57,16 @@ interface ModeCard {
 }
 
 const MODES: ModeCard[] = [
-  { mode: 'duel', title: '1v1', icon: <Swords className="w-5 h-5" />, color: '#22d3ee', desc: 'A real player, the same seed, one run each. Higher score takes the pot.', prize: (e, f) => `Winner takes ${f(duelPrize(e))} · +1 crown`, paid: true },
-  { mode: 'arena', title: 'Live Arena', icon: <Users className="w-5 h-5" />, color: '#f472b6', desc: `Up to ${ARENA_SIZE} real players on one seed. Top 3 paid.`, prize: (e, f) => `1st ${f(arenaPrizes(e)[0])} · 2nd ${f(arenaPrizes(e)[1])} · 3rd ${f(arenaPrizes(e)[2])}`, paid: true },
-  { mode: 'practice', title: 'Practice', icon: <Target className="w-5 h-5" />, color: '#94a3b8', desc: 'Solo and free on a random seed. No opponent, no stakes.', prize: () => 'Earn a few coins & XP', paid: false },
+  { mode: 'duel', title: '1v1', icon: <Swords className="w-5 h-5" />, color: '#22d3ee', desc: 'A real player, the same seed, one run each. Higher score wins.', prize: (e, f) => `Win ${f(duelPrize(e))} · +1 crown`, paid: true },
+  { mode: 'arena', title: 'Live Arena', icon: <Users className="w-5 h-5" />, color: '#f472b6', desc: `Up to ${ARENA_SIZE} real players on one seed. Top 3 earn Rival Coins.`, prize: (e, f) => `1st ${f(arenaPrizes(e)[0])} · 2nd ${f(arenaPrizes(e)[1])} · 3rd ${f(arenaPrizes(e)[2])}`, paid: true },
+  { mode: 'practice', title: 'Practice', icon: <Target className="w-5 h-5" />, color: '#94a3b8', desc: 'Solo and free on a random seed. No opponent, no stakes.', prize: () => 'Earn Rival Coins & XP', paid: false },
 ];
 
 export default function GameLibraryView() {
   const userState = useUserStore();
   const [sheet, setSheet] = useState<GameId | null>(null);
   const [currency, setCurrency] = useState<'coins' | 'usd'>('coins');
-  const [entry, setEntry] = useState<number>(25);
+  const [entry, setEntry] = useState<number>(0);
   const [chip, setChip] = useState<(typeof CHIPS)[number]['id']>('all');
   const [activeGame, setActiveGame] = useState<{ gameId: GameId; mode: MatchMode; entry: number; currency: 'coins' | 'usd' } | null>(null);
   const coins = userState.stats.coins;
@@ -74,7 +75,7 @@ export default function GameLibraryView() {
   const cashBlock = !cash.allowed ? 'Cash games aren’t available in your location.' : !userState.account.adult ? 'Cash games are 18+.' : userState.account.underReview ? 'Your account is under review.' : null;
   const balance = currency === 'usd' ? userState.cashCents : coins;
   const tiers = currency === 'usd' ? cash.entries : userState.coinEntries;
-  const fmt = (n: number) => (currency === 'usd' ? usd(n) : n.toLocaleString());
+  const fmt = (n: number) => (currency === 'usd' ? usd(n) : `${n.toLocaleString()} RC`);
 
   // Games with a cup running right now get a LIVE badge (and the Live filter).
   useEffect(() => {
@@ -107,7 +108,7 @@ export default function GameLibraryView() {
     <div className="w-full max-w-5xl mx-auto pb-6" data-testid="lobby">
       {userState.guest && (
         <div className="mx-4 mb-3 rounded-2xl bg-cyan-500/10 ring-1 ring-cyan-400/25 px-4 py-3 text-[12px] text-cyan-100" data-testid="guest-banner">
-          <span className="font-black">Guest mode</span> — play every game in practice, earn coins and unlock gear. Progress is saved on this device. 1v1s, arenas and cups against real players open when sign-in goes live.
+          <span className="font-black">Guest mode</span> — play every game in practice, earn Rival Coins and unlock gear. Progress is saved on this device. 1v1s, arenas and cups against real players open when sign-in goes live.
         </div>
       )}
       {/* Category chips */}
@@ -211,16 +212,17 @@ export default function GameLibraryView() {
                 <div className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-2xl bg-white/[0.06]" role="tablist" aria-label="Play for">
                   {(['coins', 'usd'] as const).map((c) => (
                     <button key={c} role="tab" aria-selected={currency === c} onClick={() => pickCurrency(c)} className={`h-10 rounded-xl text-sm font-black flex items-center justify-center gap-1.5 ${currency === c ? (c === 'usd' ? 'bg-emerald-400 text-black' : 'bg-amber-400 text-black') : 'text-white/60'}`} data-testid={`currency-${c}`}>
-                      {c === 'usd' ? <DollarSign className="w-4 h-4" /> : <Coins className="w-4 h-4" />} {c === 'usd' ? 'Cash' : 'Coins'}
+                      {c === 'usd' ? <DollarSign className="w-4 h-4" /> : <RivalCoin size={16} />} {c === 'usd' ? 'Cash' : 'Rival Coins'}
                     </button>
                   ))}
                 </div>
               )}
               {currency === 'usd' && cashBlock && <p className="mb-3 text-xs font-bold text-rose-300 text-center" data-testid="cash-blocked">{cashBlock}</p>}
+              {tiers.length > 1 && (<>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[11px] font-black tracking-widest text-white/50">ENTRY</span>
                 <span className={`flex items-center gap-1 text-xs font-black ${currency === 'usd' ? 'text-emerald-300' : 'text-amber-300'}`} suppressHydrationWarning>
-                  {currency === 'usd' ? usd(balance) : <><Coins className="w-3.5 h-3.5" /> {coins.toLocaleString()}</>}
+                  {currency === 'usd' ? usd(balance) : <><RivalCoin size={14} /> {coins.toLocaleString()}</>}
                 </span>
               </div>
               <div className="grid grid-cols-5 gap-1.5 mb-4" role="radiogroup" aria-label="Entry fee">
@@ -247,6 +249,7 @@ export default function GameLibraryView() {
                   );
                 })}
               </div>
+              </>)}
               {currency === 'usd' && userState.cashCents < (cash.entries[0] ?? 100) && !cashBlock && <p className="-mt-2 mb-3 text-[11px] text-white/50 text-center">Add cash in Profile → Wallet to play for real money.</p>}
 
               <div className="space-y-2">
@@ -280,7 +283,7 @@ export default function GameLibraryView() {
                 })}
               </div>
               <p className="mt-3 text-[10px] text-white/35 text-center">
-                {currency === 'usd' ? 'Skill contests between real players. 10% service fee on paid pots. 18+, void where prohibited.' : 'Rival Coins are a virtual in-game currency with no cash value.'} <a href="/rules" className="underline">Rules</a>
+                {currency === 'usd' ? 'Skill contests between real players. 10% service fee on paid pots. 18+, void where prohibited.' : 'All Rival Coin matches are free to enter. Rival Coins are a cosmetic currency with no cash value.'} <a href="/rules" className="underline">Rules</a>
               </p>
             </div>
           </div>

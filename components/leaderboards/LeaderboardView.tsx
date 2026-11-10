@@ -19,7 +19,7 @@ export default function LeaderboardView() {
 
   return (
     <div className="w-full max-w-3xl mx-auto p-4 space-y-4" data-testid="rankings">
-      <div className="rounded-2xl bg-gradient-to-r from-[#181a29] to-[#12131d] border border-[#242738] p-4 flex items-center gap-4">
+      <div className="rounded-2xl bg-gradient-to-r from-[#181a29] to-[#101014] border border-white/[0.08] p-4 flex items-center gap-4">
         <AvatarView avatar={s.avatar} size={56} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-cyan-400">
@@ -35,7 +35,7 @@ export default function LeaderboardView() {
         </div>
       </div>
 
-      <div className="rounded-2xl bg-[#12131d] border border-[#242738] overflow-hidden">
+      <div className="rounded-2xl bg-[#16161c] border border-white/[0.08] overflow-hidden">
         <div className="grid grid-cols-[2.5rem_1fr_4rem_4rem] px-3 py-2 text-[10px] font-black tracking-widest text-slate-500 border-b border-white/5">
           <span>#</span>
           <span>PLAYER</span>

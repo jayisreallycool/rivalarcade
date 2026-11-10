@@ -12,10 +12,13 @@ import TournamentView from '@/components/tournaments/TournamentView';
 import DressingRoom from '@/components/wardrobe/DressingRoom';
 import LeaderboardView from '@/components/leaderboards/LeaderboardView';
 import StoreView from '@/components/store/StoreView';
+import SeasonView from '@/components/store/SeasonView';
+import ChallengesView from '@/components/rewards/ChallengesView';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 import ProfileView from '@/components/profile/ProfileView';
 import ResultsView from '@/components/results/ResultsView';
 import AvatarView from '@/components/avatar/AvatarView';
-import { Trophy, Crown, Gamepad2, Gift, CircleUser, Plus } from 'lucide-react';
+import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
 type Tab = 'results' | 'leagues' | 'play' | 'rewards' | 'profile';
 
@@ -40,24 +43,6 @@ function CrownBadge() {
   );
 }
 
-/** Stack of Rival Coins (header balance). */
-function CoinStack() {
-  return (
-    <svg viewBox="0 0 40 32" className="w-9 h-7" aria-hidden>
-      {[18, 12, 6].map((y, i) => (
-        <g key={y}>
-          <ellipse cx={18 + i * 2} cy={y + 6} rx="13" ry="5" fill="#b45309" />
-          <rect x={5 + i * 2} y={y} width="26" height="6" fill="#d97706" />
-          <ellipse cx={18 + i * 2} cy={y} rx="13" ry="5" fill="#fbbf24" stroke="#92400e" strokeWidth="1.2" />
-          <text x={18 + i * 2} y={y + 2.4} textAnchor="middle" fontSize="6" fontWeight="900" fill="#92400e">
-            R
-          </text>
-        </g>
-      ))}
-    </svg>
-  );
-}
-
 function Segments<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string }[] }) {
   return (
     <div className="flex p-1 rounded-full bg-white/[0.07] mb-4" role="tablist">
@@ -70,7 +55,7 @@ function Segments<T extends string>({ value, onChange, items }: { value: T; onCh
             sound.playTap();
             onChange(it.id);
           }}
-          className={`flex-1 h-10 rounded-full text-sm font-black transition-colors ${value === it.id ? 'bg-white text-black' : 'text-white/60'}`}
+          className={`relative flex-1 h-10 rounded-full text-sm font-black transition-colors ${value === it.id ? 'bg-white text-black' : 'text-white/60 hover:text-white'}`}
           data-testid={`seg-${it.id}`}
         >
           {it.label}
@@ -96,6 +81,7 @@ function App() {
   const [tab, setTab] = useState<Tab>('play');
   const [leagueSeg, setLeagueSeg] = useState<'cups' | 'rankings'>('cups');
   const [profileSeg, setProfileSeg] = useState<'profile' | 'wallet' | 'wardrobe'>('profile');
+  const [rewardSeg, setRewardSeg] = useState<'shop' | 'challenges' | 'season'>('shop');
   const userState = useUserStore();
   const crowns = userState.stats.crowns ?? 0;
   const league = leagueFor(crowns);
@@ -119,23 +105,27 @@ function App() {
   const cupBadge = false;
   const resultsBadge = userState.serverMatches.some((m) => m.status === 'settled' && m.kind !== 'practice' && Date.now() - m.at < 3_600_000);
   const passBadge = SEASON_TIERS.some((t) => userState.seasonXp >= t.xpRequired && !userState.claimedFreeTiers.includes(t.tier));
-  const questBadge = userState.quests.some((q) => q.completed && !q.claimed);
+  const questBadge =
+    !userState.login.claimedToday ||
+    userState.quests.some((q) => q.completed && !q.claimed) ||
+    userState.weekly.challenges.some((q) => q.completed && !q.claimed) ||
+    userState.achievements.some((q) => q.completed && !q.claimed);
 
   const NAV: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: boolean }[] = [
     { id: 'results', label: 'Results', icon: Trophy, badge: resultsBadge },
     { id: 'leagues', label: 'Leagues', icon: Crown, badge: cupBadge },
     { id: 'play', label: 'Play', icon: Gamepad2 },
-    { id: 'rewards', label: 'Rewards', icon: Gift, badge: passBadge },
-    { id: 'profile', label: 'Profile', icon: CircleUser, badge: questBadge },
+    { id: 'rewards', label: 'Rewards', icon: Gift, badge: passBadge || (questBadge && !userState.guest) },
+    { id: 'profile', label: 'Profile', icon: CircleUser },
   ];
 
   return (
-    <div className="min-h-[100dvh] bg-[#0b0b10] text-slate-100 flex flex-col pb-[calc(84px+env(safe-area-inset-bottom))]">
+    <div className="min-h-[100dvh] bg-[var(--ra-ink)] text-slate-100 flex flex-col pb-[calc(84px+env(safe-area-inset-bottom))]">
       {/* Ambient glow behind the header, like light spilling from the game art */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-56 z-0 bg-[radial-gradient(60%_80%_at_15%_0%,rgba(234,88,12,0.28),transparent_70%),radial-gradient(60%_80%_at_85%_0%,rgba(132,204,22,0.22),transparent_70%)]" />
+      <div className="pointer-events-none fixed inset-x-0 top-0 h-56 z-0 bg-[radial-gradient(60%_80%_at_15%_0%,rgba(233,185,73,0.16),transparent_70%),radial-gradient(60%_80%_at_85%_0%,rgba(56,232,255,0.10),transparent_70%)]" />
 
       {/* Header: crown progress + coin balance */}
-      <header className="sticky top-0 z-40 h-16 px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between bg-[#0b0b10]/70 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 h-16 px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between bg-[var(--ra-ink)]/75 backdrop-blur-xl border-b border-white/[0.06]">
         <button onClick={() => go('leagues')} className="flex items-center gap-2 min-w-0" aria-label={`${league.name} league, ${crowns} crowns`} data-testid="hdr-crowns">
           <CrownBadge />
           <span className="relative w-28 sm:w-40 h-3.5 rounded-full bg-black/50 ring-1 ring-white/10 overflow-hidden">
@@ -160,14 +150,20 @@ function App() {
               <span className="text-base font-black text-white tabular-nums">{usd(userState.cashCents).slice(1)}</span>
             </button>
           )}
-          <button onClick={() => go('rewards')} className="flex items-center gap-1.5 h-11 pl-1.5 pr-2 rounded-full bg-black/45 ring-1 ring-white/10" aria-label="Rival Coins balance" data-testid="hdr-coins">
-            <CoinStack />
-            <span className="text-lg font-black text-white tabular-nums px-1" suppressHydrationWarning>
+          <button
+            onClick={() => {
+              go('profile');
+              setProfileSeg('wallet');
+            }}
+            className="flex items-center gap-1.5 h-11 pl-1.5 pr-3 rounded-full bg-black/50 ring-1 ring-[var(--ra-gold)]/35 hover:ring-[var(--ra-gold)]/70 transition-shadow"
+            aria-label={`Rival Coins: ${userState.stats.coins.toLocaleString()}. Open wallet`}
+            data-testid="hdr-coins"
+          >
+            <RivalCoin size={30} detail="full" />
+            <span className="text-lg font-black text-white tabular-nums" suppressHydrationWarning>
               {userState.stats.coins.toLocaleString()}
             </span>
-            <span className="w-7 h-7 rounded-full flex items-center justify-center text-emerald-400">
-              <Plus className="w-5 h-5 stroke-[3]" />
-            </span>
+            <span className="text-[10px] font-black ra-gold-text">RC</span>
           </button>
         </div>
       </header>
@@ -219,7 +215,22 @@ function App() {
         {tab === 'leagues' && leagueSeg === 'cups' && <TournamentView />}
         {tab === 'leagues' && leagueSeg === 'rankings' && <LeaderboardView />}
 
-        {tab === 'rewards' && <StoreView />}
+        {tab === 'rewards' && (
+          <div className="px-4 max-w-3xl mx-auto">
+            <Segments
+              value={rewardSeg}
+              onChange={setRewardSeg}
+              items={[
+                { id: 'shop', label: 'Shop' },
+                { id: 'challenges', label: 'Challenges' },
+                { id: 'season', label: 'Season' },
+              ]}
+            />
+          </div>
+        )}
+        {tab === 'rewards' && rewardSeg === 'shop' && <StoreView />}
+        {tab === 'rewards' && rewardSeg === 'challenges' && <ChallengesView />}
+        {tab === 'rewards' && rewardSeg === 'season' && <SeasonView />}
 
         {tab === 'profile' && (
           <div className="px-4 max-w-3xl mx-auto">
@@ -240,17 +251,18 @@ function App() {
       </main>
 
       {/* Bottom tab bar */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0b10]/95 backdrop-blur-xl border-t border-white/5 pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed bottom-0 inset-x-0 z-40 bg-[var(--ra-ink)]/95 backdrop-blur-xl border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-xl mx-auto grid grid-cols-5">
           {NAV.map((item) => {
             const Icon = item.icon;
             const on = tab === item.id;
             return (
-              <button key={item.id} onClick={() => go(item.id)} className={`relative flex flex-col items-center gap-1 pt-2.5 pb-2 ${on ? 'text-white' : 'text-white/45'}`} aria-current={on ? 'page' : undefined}>
+              <button key={item.id} onClick={() => go(item.id)} className={`relative flex flex-col items-center gap-1 pt-2.5 pb-2 transition-colors ${on ? 'text-[var(--ra-gold-hi)]' : 'text-white/45 hover:text-white/75'}`} aria-current={on ? 'page' : undefined}>
+                {on && <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-b-full bg-[var(--ra-gold)]" aria-hidden />}
                 <span className="relative">
                   <Icon className={`w-7 h-7 ${on ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
                   {item.badge && (
-                    <span className="absolute -top-1.5 -right-2.5 w-4 h-4 rounded-full bg-rose-500 ring-2 ring-[#0b0b10] text-[9px] font-black flex items-center justify-center text-white" aria-label="new">
+                    <span className="absolute -top-1.5 -right-2.5 w-4 h-4 rounded-full bg-rose-500 ring-2 ring-[var(--ra-ink)] text-[9px] font-black flex items-center justify-center text-white" aria-label="new">
                       !
                     </span>
                   )}

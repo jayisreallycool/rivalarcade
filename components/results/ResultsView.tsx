@@ -5,7 +5,8 @@ import { timeAgo, useUserStore, userStore, usd, type ServerMatch } from '@/lib/u
 import GameModal from '@/components/games/GameModal';
 import { MODE_LABEL } from '@/lib/game-types';
 import GameArt from '@/components/games/GameArt';
-import { Coins, Trophy } from 'lucide-react';
+import { Trophy } from 'lucide-react';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 
 type Filter = 'all' | 'wins' | 'paid';
 
@@ -120,7 +121,7 @@ export default function ResultsView({ onPlay }: { onPlay: () => void }) {
                     <div className={`text-xs font-black ${net < 0 ? 'text-rose-400' : 'text-emerald-300'}`}>{`${net >= 0 ? '+' : '−'}${usd(Math.abs(net))}`}</div>
                   ) : (
                     <div className={`flex items-center justify-end gap-1 text-xs font-black ${net < 0 ? 'text-rose-400' : 'text-amber-300'}`}>
-                      <Coins className="w-3.5 h-3.5" />
+                      <RivalCoin size={14} />
                       {net >= 0 ? `+${net}` : net}
                     </div>
                   )}

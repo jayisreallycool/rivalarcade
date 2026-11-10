@@ -43,17 +43,63 @@ ok('midnight countdown', () => {
 });
 
 const G = require('../.test-build/game-types');
-ok('stakes & payouts mirror the server: 10% fee, arena pays at most the pot', () => {
-  for (const e of G.STAKES) {
-    if (e === 0) continue;
-    assert.strictEqual(G.duelPrize(e), Math.floor(e * 2 * 0.9));
-    const p = G.arenaPrizes(e);
-    assert(p[0] > p[1] && p[1] > p[2]);
-    assert(p.reduce((a, b) => a + b, 0) <= G.ARENA_SIZE * e * 0.9, 'arena pays out at most the pot minus fee');
-  }
-  assert.strictEqual(G.duelPrize(0), 40);
-  assert.deepStrictEqual(G.arenaPrizes(0), [60, 36, 24]);
+const E = require('../.test-build/economy');
+ok('Rival Coin contests are free (no staking) and pay from the house, mirroring the server', () => {
+  assert.deepStrictEqual([...G.STAKES], [0]);
+  assert.strictEqual(G.duelPrize(0), E.ECONOMY.h2h.win);
+  assert.deepStrictEqual(G.arenaPrizes(0), [35, 21, 14]);
+  // cash pots (dormant) still pay at most the pot minus the fee
   assert.deepStrictEqual(G.arenaPrizes(100), [225, 135, 90]);
+});
+
+ok('economy model: earnings at 1, 2, 4 and 8 hours, inside the daily targets', () => {
+  const { questsForDay: qd } = require('../.test-build/quests');
+  const P = require('../.test-build/progression');
+  // average over a month of real daily / weekly challenge rotations
+  const days = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10));
+  const daily = days.reduce((a, d) => a + qd(d).reduce((x, q) => x + q.rewardCoins, 0), 0) / days.length;
+  const weeks = [...new Set(days.map((d) => P.isoWeek(Date.parse(d))))];
+  const weekly = weeks.reduce((a, w) => a + P.weeklyFor(w).reduce((x, c) => x + c.reward, 0), 0) / weeks.length;
+  const rows = [1, 2, 4, 8].map((h) => E.modelDailyEarnings(h, daily, weekly));
+  console.log('      hours  login  daily  weekly  practice  matches  total');
+  for (const r of rows) console.log(`      ${String(r.hours).padStart(5)}  ${String(r.login).padStart(5)}  ${String(r.dailyChallenges).padStart(5)}  ${String(r.weeklyChallenges).padStart(6)}  ${String(r.practice).padStart(8)}  ${String(r.competitive).padStart(7)}  ${String(r.total).padStart(5)}`);
+  const eight = rows[3].total;
+  assert(eight >= 1350 && eight <= 1700, `8h active day should earn ~1,500 RC, got ${eight}`);
+  assert(rows.every((r) => r.total <= E.ECONOMY.dailyCap));
+  assert(rows[0].total >= 300, 'a casual hour still makes meaningful progress');
+  assert(rows[0].total < rows[1].total && rows[1].total < rows[2].total && rows[2].total < rows[3].total);
+  // Mythics take about 6–8 weeks of active play; nothing Mythic in under 6 weeks even at the cap.
+  const C = require('../.test-build/cosmetics-catalog');
+  const mythics = C.SHOP_ITEMS().filter((i) => i.rarity === 'mythic');
+  for (const m of mythics) {
+    const weeksActive = m.cost / eight / 7;
+    assert(weeksActive >= 6 && weeksActive <= 8.6, `${m.id}: ${weeksActive.toFixed(1)} weeks`);
+    assert(m.cost / E.ECONOMY.dailyCap / 7 >= 5, `${m.id} too fast at the cap`);
+  }
+  // A Common is about a day's play, a Rare a few days.
+  const commons = C.SHOP_ITEMS().filter((i) => i.rarity === 'common' && i.cost > 0);
+  assert(commons.every((i) => i.cost <= eight));
+});
+
+ok('economy: practice rewards need real effort; login streak caps', () => {
+  assert.strictEqual(E.practiceReward(0, 40), 0);
+  assert.strictEqual(E.practiceReward(3, 40), 0, 'below 10% of baseline earns nothing');
+  assert.strictEqual(E.practiceReward(40, 40), E.ECONOMY.practice.max);
+  assert.strictEqual(E.practiceReward(400, 40), E.ECONOMY.practice.max, 'capped per run');
+  assert.strictEqual(E.loginReward(1), 50);
+  assert.strictEqual(E.loginReward(30), E.ECONOMY.login.max);
+  assert.strictEqual(E.formatRc(1250), '1,250 RC');
+});
+
+ok('weekly challenges and achievements are well formed', () => {
+  const P = require('../.test-build/progression');
+  assert.strictEqual(P.isoWeek(Date.UTC(2026, 10, 9, 12)), '2026-W46');
+  assert.strictEqual(P.isoWeek(Date.UTC(2021, 0, 3, 12)), '2020-W53');
+  const w = P.weeklyFor('2026-W46');
+  assert.strictEqual(w.length, 3);
+  assert.deepStrictEqual(P.weeklyFor('2026-W46'), w);
+  assert.strictEqual(new Set(P.ACHIEVEMENTS.map((a) => a.id)).size, P.ACHIEVEMENTS.length);
+  assert(P.ACHIEVEMENTS.every((a) => a.reward > 0 && a.reward <= 2000 && a.target > 0));
 });
 ok('leagues by crowns', () => {
   assert.strictEqual(G.leagueFor(0).name, 'Bronze');
@@ -79,7 +125,12 @@ ok('item catalog: unique ids + names, priced inside their rarity band, image per
   }
   // Higher rarity never cheaper on average.
   const avg = (r) => { const xs = items.filter((i) => i.rarity === r && !i.isUnlockedDefault).map((i) => i.cost); return xs.reduce((a, b) => a + b, 0) / xs.length; };
-  const order = ['common', 'rare', 'epic', 'legendary', 'mythic'].map(avg);
+  const order = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'].map(avg);
+  // bands match the economy targets
+  assert.deepStrictEqual([...C.RARITY.mythic.price], [75000, 90000]);
+  assert.deepStrictEqual([...C.RARITY.common.price], [500, 1000]);
+  // Mythic stays exclusive: a small share of the catalog
+  assert(items.filter((i) => i.rarity === 'mythic').length <= items.length * 0.1);
   assert.deepStrictEqual(order.slice().sort((a, b) => a - b), order);
 });
 

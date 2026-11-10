@@ -186,8 +186,8 @@ function paintBackground(g: CanvasRenderingContext2D, item: CosmeticItem, S: num
   }
   g.restore();
 
-  // Rarity flourishes behind the item.
-  if (r.rank >= 3) {
+  // Rarity flourishes behind the item (legendary and mythic).
+  if (r.rank >= 4) {
     // god rays
     g.save();
     g.translate(S / 2, S * 0.46);
@@ -233,13 +233,13 @@ function paintBackground(g: CanvasRenderingContext2D, item: CosmeticItem, S: num
 
 function paintSparkles(g: CanvasRenderingContext2D, item: CosmeticItem, S: number, rng: Rng) {
   const r = RARITY[item.rarity];
-  const n = [0, 4, 8, 14, 22][r.rank];
+  const n = [0, 2, 5, 9, 15, 24][r.rank] ?? 0;
   g.save();
   g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < n; i++) {
     const x = S * (0.08 + rng() * 0.84);
     const y = S * (0.06 + rng() * 0.7);
-    const len = 4 + rng() * (r.rank >= 3 ? 14 : 8);
+    const len = 4 + rng() * (r.rank >= 4 ? 14 : 8);
     const col = item.rarity === 'mythic' ? ['#a5f3fc', '#f5d0fe', '#fef08a'][i % 3] : r.color;
     const grd = g.createRadialGradient(x, y, 0, x, y, len);
     grd.addColorStop(0, hex('#ffffff', 0.95));

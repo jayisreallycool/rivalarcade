@@ -7,7 +7,8 @@ import { haptic } from '@/lib/haptics';
 import { useLatest } from '@/lib/engine/react';
 import { enterGameFullscreen, isIOS, isStandalone } from '@/lib/fullscreen';
 import AvatarView from '@/components/avatar/AvatarView';
-import { X, Volume2, VolumeX, Play, Zap, Coins, Crown } from 'lucide-react';
+import { X, Volume2, VolumeX, Play, Zap, Crown } from 'lucide-react';
+import { RivalCoin } from '@/components/brand/RivalCoin';
 
 /** Mode extras (stakes, blitz rate, arena field, streak round) provided by the match flow. */
 export const MatchExtrasContext = createContext<MatchExtras | null>(null);
@@ -317,7 +318,7 @@ export default function GameShell(props: GameShellProps) {
             {chips && <div className="flex items-center gap-1.5 mt-1">{chips}</div>}
             {blitzCoins !== null && (
               <span className="mt-1 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-black text-xs font-black tabular-nums" data-testid="blitz-coins">
-                <Coins className="w-3.5 h-3.5" /> +{blitzCoins}
+                <RivalCoin size={14} /> +{blitzCoins}
               </span>
             )}
             {extras?.round && (
@@ -425,7 +426,7 @@ export default function GameShell(props: GameShellProps) {
               {match?.seedCode && <div className="text-[10px] font-mono text-white/40 mt-0.5">SEED {match.seedCode} · same for every player</div>}
               {extras?.stakeLine && (
                 <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-black" data-testid="stake-line">
-                  {extras.mode === 'streak' || extras.mode === 'arena' ? <Crown className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />} {extras.stakeLine}
+                  {extras.mode === 'streak' || extras.mode === 'arena' ? <Crown className="w-3.5 h-3.5" /> : <RivalCoin size={14} />} {extras.stakeLine}
                 </div>
               )}
             </div>

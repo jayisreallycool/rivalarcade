@@ -240,7 +240,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
     setAttempt((a) => a + 1);
   };
 
-  const entryLabel = entry ? (currency === 'usd' ? usd(entry) : `${entry} coins`) : 'Free';
+  const entryLabel = entry ? (currency === 'usd' ? usd(entry) : `${entry} RC`) : 'Free';
   const prize = (n: number) => (currency === 'usd' ? usd(n) : `${n}`);
   const modeLabel = mode === 'practice' ? 'Practice' : mode === 'duel' ? `1v1 · ${entryLabel}` : mode === 'arena' ? `Live Arena · ${entryLabel}` : 'Cup';
   const extras: MatchExtras = useMemo(() => {
@@ -250,7 +250,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
       const p = arenaPrizes(entry);
       e.stakeLine = `${entry ? `Entry ${entryLabel} · ` : ''}1st ${prize(p[0])} · 2nd ${prize(p[1])} · 3rd ${prize(p[2])}`;
     }
-    if (mode === 'practice') e.stakeLine = 'Solo practice · earn coins & XP';
+    if (mode === 'practice') e.stakeLine = 'Solo practice · earn Rival Coins & XP';
     if (mode === 'tournament') e.stakeLine = 'One run counts · best score wins the cup';
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps

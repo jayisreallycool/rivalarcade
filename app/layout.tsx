@@ -35,7 +35,7 @@ export const viewport: Viewport = {
 export default function RootLayout({children}: {children: React.ReactNode}) {
   return (
     <html lang="en" className="dark bg-[#0a0b10] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black">
-      <body suppressHydrationWarning className="min-h-screen bg-[#0b0b10] overflow-x-hidden font-sans">
+      <body suppressHydrationWarning className="min-h-screen bg-[#07070a] overflow-x-hidden font-sans">
         {children}
       </body>
     </html>

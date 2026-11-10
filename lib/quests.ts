@@ -39,21 +39,22 @@ interface QuestDef {
 }
 
 const POOL: QuestDef[] = [
-  { id: 'neon-score', title: 'Warmup Lap', description: 'Score 40+ points in a single Neon Dash run', target: 40, rewardCoins: 150, rewardXp: 100, kind: 'max', measure: (e) => (e.gameId === 'neon-dash' ? e.score : 0) },
-  { id: 'neon-distance', title: 'Long Haul', description: 'Run 600m in a single Neon Dash run', target: 600, rewardCoins: 180, rewardXp: 110, kind: 'max', measure: (e) => (e.gameId === 'neon-dash' ? e.stats.distance ?? 0 : 0) },
-  { id: 'dunk-baskets', title: 'Court Dominance', description: 'Sink 5 baskets in Dunk Rush today', target: 5, rewardCoins: 200, rewardXp: 120, kind: 'sum', measure: (e) => (e.gameId === 'dunk-rush' ? e.stats.baskets ?? 0 : 0) },
-  { id: 'dunk-streak', title: 'Heat Check', description: 'Sink 5 baskets in a row in Dunk Rush', target: 5, rewardCoins: 220, rewardXp: 130, kind: 'max', measure: (e) => (e.gameId === 'dunk-rush' ? e.stats.maxCombo ?? 0 : 0) },
-  { id: 'reflex-combo', title: 'Reflex Master', description: 'Reach a 15x streak in Cyber Reflex', target: 15, rewardCoins: 250, rewardXp: 150, kind: 'max', measure: (e) => (e.gameId === 'cyber-reflex' ? e.stats.maxCombo ?? 0 : 0) },
-  { id: 'gem-cascade', title: 'Chain Reaction', description: 'Trigger a 3x cascade in Gem Surge', target: 3, rewardCoins: 220, rewardXp: 130, kind: 'max', measure: (e) => (e.gameId === 'gem-surge' ? e.stats.maxCombo ?? 0 : 0) },
-  { id: 'gem-score', title: 'Prism Hunter', description: 'Score 100+ in a single Gem Surge round', target: 100, rewardCoins: 200, rewardXp: 120, kind: 'max', measure: (e) => (e.gameId === 'gem-surge' ? e.score : 0) },
-  { id: 'swing-vines', title: 'Vine Runner', description: 'Swing past 50 vines in one Canopy Swing run', target: 50, rewardCoins: 200, rewardXp: 120, kind: 'max', measure: (e) => (e.gameId === 'canopy-swing' ? e.stats.vines ?? 0 : 0) },
-  { id: 'swing-fire', title: 'Canopy Marathon', description: 'Swing past 120 vines in one Canopy Swing run', target: 120, rewardCoins: 240, rewardXp: 140, kind: 'max', measure: (e) => (e.gameId === 'canopy-swing' ? e.stats.vines ?? 0 : 0) },
-  { id: 'duel-wins', title: 'PvP Gladiator', description: 'Win 2 1v1 ranked duels', target: 2, rewardCoins: 300, rewardXp: 200, kind: 'sum', measure: (e) => (e.mode === 'duel' && e.won ? 1 : 0) },
-  { id: 'play-three', title: 'Daily Grind', description: 'Finish 3 matches in any mode', target: 3, rewardCoins: 120, rewardXp: 90, kind: 'sum', measure: () => 1 },
-  { id: 'tourney-run', title: 'Cup Contender', description: 'Play 1 tournament run', target: 1, rewardCoins: 180, rewardXp: 120, kind: 'sum', measure: (e) => (e.mode === 'tournament' ? 1 : 0) },
+  { id: 'neon-score', title: 'Warmup Lap', description: 'Score 40+ points in a single Neon Dash run', target: 40, rewardCoins: 80, rewardXp: 100, kind: 'max', measure: (e) => (e.gameId === 'neon-dash' ? e.score : 0) },
+  { id: 'neon-distance', title: 'Long Haul', description: 'Run 600m in a single Neon Dash run', target: 600, rewardCoins: 90, rewardXp: 110, kind: 'max', measure: (e) => (e.gameId === 'neon-dash' ? e.stats.distance ?? 0 : 0) },
+  { id: 'dunk-baskets', title: 'Court Dominance', description: 'Sink 5 baskets in Dunk Rush today', target: 5, rewardCoins: 90, rewardXp: 120, kind: 'sum', measure: (e) => (e.gameId === 'dunk-rush' ? e.stats.baskets ?? 0 : 0) },
+  { id: 'dunk-streak', title: 'Heat Check', description: 'Sink 5 baskets in a row in Dunk Rush', target: 5, rewardCoins: 100, rewardXp: 130, kind: 'max', measure: (e) => (e.gameId === 'dunk-rush' ? e.stats.maxCombo ?? 0 : 0) },
+  { id: 'reflex-combo', title: 'Reflex Master', description: 'Reach a 15x streak in Cyber Reflex', target: 15, rewardCoins: 110, rewardXp: 150, kind: 'max', measure: (e) => (e.gameId === 'cyber-reflex' ? e.stats.maxCombo ?? 0 : 0) },
+  { id: 'gem-cascade', title: 'Chain Reaction', description: 'Trigger a 3x cascade in Gem Surge', target: 3, rewardCoins: 100, rewardXp: 130, kind: 'max', measure: (e) => (e.gameId === 'gem-surge' ? e.stats.maxCombo ?? 0 : 0) },
+  { id: 'gem-score', title: 'Prism Hunter', description: 'Score 100+ in a single Gem Surge round', target: 100, rewardCoins: 90, rewardXp: 120, kind: 'max', measure: (e) => (e.gameId === 'gem-surge' ? e.score : 0) },
+  { id: 'swing-vines', title: 'Vine Runner', description: 'Swing past 50 vines in one Canopy Swing run', target: 50, rewardCoins: 90, rewardXp: 120, kind: 'max', measure: (e) => (e.gameId === 'canopy-swing' ? e.stats.vines ?? 0 : 0) },
+  { id: 'swing-fire', title: 'Canopy Marathon', description: 'Swing past 120 vines in one Canopy Swing run', target: 120, rewardCoins: 110, rewardXp: 140, kind: 'max', measure: (e) => (e.gameId === 'canopy-swing' ? e.stats.vines ?? 0 : 0) },
+  { id: 'duel-wins', title: 'PvP Gladiator', description: 'Win 2 1v1 ranked duels', target: 2, rewardCoins: 130, rewardXp: 200, kind: 'sum', measure: (e) => (e.mode === 'duel' && e.won ? 1 : 0) },
+  { id: 'play-three', title: 'Daily Grind', description: 'Finish 3 matches in any mode', target: 3, rewardCoins: 70, rewardXp: 90, kind: 'sum', measure: () => 1 },
+  { id: 'tourney-run', title: 'Cup Contender', description: 'Play 1 tournament run', target: 1, rewardCoins: 90, rewardXp: 120, kind: 'sum', measure: (e) => (e.mode === 'tournament' ? 1 : 0) },
 ];
 
 const DEFS = new Map(POOL.map((q) => [q.id, q]));
+export const questTitle = (id: string) => DEFS.get(id)?.title;
 
 export function localDayKey(now: number): string {
   const d = new Date(now);

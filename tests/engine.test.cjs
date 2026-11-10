@@ -4,6 +4,8 @@ const { Engine, CONFIG, utcDay } = require('../.test-build/server/engine');
 const { MemoryStore } = require('../.test-build/server/store');
 const { getStarterAvatar } = require('../.test-build/cosmetics-catalog');
 const { questsForDay } = require('../.test-build/quests');
+const { ECONOMY, loginReward } = require('../.test-build/economy');
+const { isoWeek, weeklyFor } = require('../.test-build/progression');
 
 let t = Date.UTC(2026, 10, 5, 12, 0, 0);
 const clock = { now: () => t };
@@ -59,14 +61,40 @@ async function play(uid, cid, score, secs = 61) {
   const CAT = require('../.test-build/cosmetics-catalog').COSMETICS_CATALOG;
   const pricey = CAT.find((c) => !c.isUnlockedDefault && c.cost > 2000 && c.category === 'headwear');
   await rejects(eng.saveAvatar('a', { ...av, headwearId: pricey.id }), `item_not_owned:${pricey.id}`);
-  const cheap = CAT.find((c) => !c.isUnlockedDefault && c.cost > 0 && c.cost < 400 && c.category === 'headwear');
+  const cheap = CAT.filter((c) => !c.isUnlockedDefault && c.cost > 0 && c.category === 'shoes').sort((x, y) => x.cost - y.cost)[0];
+  assert.ok(cheap.cost <= CONFIG.signupCoins);
   await eng.buyItem('a', cheap.id);
   await rejects(eng.buyItem('a', cheap.id), 'already_owned');
-  await eng.saveAvatar('a', { ...av, headwearId: cheap.id });
+  await eng.saveAvatar('a', { ...av, shoesId: cheap.id });
   me = await eng.me('a');
   assert.strictEqual(me.coins, CONFIG.signupCoins - cheap.cost);
-  assert.strictEqual(me.avatar.headwearId, cheap.id);
-  ok('buy and equip items; unowned items refused');
+  assert.strictEqual(me.avatar.shoesId, cheap.id);
+  assert.strictEqual(me.wallet.lifetimeSpent, cheap.cost);
+  assert.strictEqual(me.wallet.lifetimeEarned, CONFIG.signupCoins);
+  const mythic = CAT.find((c) => c.rarity === 'mythic');
+  await rejects(eng.buyItem('a', mythic.id), 'insufficient_funds');
+  assert.strictEqual((await eng.me('a')).coins, CONFIG.signupCoins - cheap.cost);
+  await rejects(eng.buyItem('a', CAT.find((c) => c.isUnlockedDefault && c.id !== 'none').id), 'not_for_sale');
+  ok('buy and equip items; unowned items refused; no overdraft; lifetime spent tracked');
+
+  // two purchases at once can't overspend: only one of two items the balance covers once
+  const twoOf = CAT.filter((c) => !c.isUnlockedDefault && c.cost > 500 && c.cost <= 1000 && c.id !== cheap.id).slice(0, 2);
+  await signup('race', '+15550000777', 'Racer');
+  const raceStart = (await eng.me('race')).coins; // 1000: enough for one, not both
+  const results = await Promise.allSettled(twoOf.map((it) => eng.buyItem('race', it.id)));
+  const spent = twoOf.filter((_, i) => results[i].status === 'fulfilled').reduce((a, it) => a + it.cost, 0);
+  const raced = await eng.me('race');
+  assert.ok(raced.coins >= 0 && raced.coins === raceStart - spent);
+  assert.ok(spent <= raceStart);
+  assert.strictEqual(results.filter((x) => x.status === 'fulfilled').length, 1, 'exactly one purchase goes through');
+  ok('concurrent purchases never overspend (atomic balance + inventory)');
+
+  // limited-time items are enforced by the server, not just shown
+  const limited = CAT.find((c) => !c.isUnlockedDefault && c.cost > 0 && c.cost <= 1000 && c.id !== cheap.id);
+  limited.availableUntil = new Date(t - 1000).toISOString();
+  await rejects(eng.buyItem('b', limited.id), 'no_longer_available');
+  delete limited.availableUntil;
+  ok('limited-time items stop selling when their window ends');
 
   // practice + anti-cheat
   let { runToken } = await eng.startPractice('a', 'dunk-rush');
@@ -82,7 +110,11 @@ async function play(uid, cid, score, secs = 61) {
   t += 61_000;
   r = await eng.submitPractice('b', runToken, 40, { baskets: 40 });
   assert.strictEqual(r.flagged, null);
-  assert.ok(r.coins > 0 && r.xp === 30);
+  assert.ok(r.coins >= ECONOMY.practice.min && r.coins <= ECONOMY.practice.max && r.xp === 30);
+  ({ runToken } = await eng.startPractice('b', 'dunk-rush'));
+  t += 61_000;
+  r = await eng.submitPractice('b', runToken, 1, {});
+  assert.strictEqual(r.coins, 0, 'a near-empty run earns nothing');
   await rejects(eng.submitPractice('b', runToken, 40, {}), 'already_submitted');
   me = await eng.me('a');
   assert.ok(me.underReview);
@@ -91,46 +123,47 @@ async function play(uid, cid, score, secs = 61) {
   // h2h coins, async
   await signup('c', '+15550000003', 'Cara');
   await signup('d', '+15550000004', 'Dev');
-  const { contestId: h1 } = await eng.joinContest('c', 'h2h', 'dunk-rush', 'coins', 100);
+  const { contestId: h1 } = await eng.joinContest('c', 'h2h', 'dunk-rush', 'coins', 0);
+  await rejects(eng.joinContest('c', 'h2h', 'dunk-rush', 'coins', 25), 'bad_entry');
   await rejects(eng.joinContest('c', 'h2h', 'dunk-rush', 'coins', 33), 'bad_entry');
   await play('c', h1, 30);
   let m = await eng.match('c', h1);
   assert.strictEqual(m.status, 'waiting');
-  const { contestId: h1b } = await eng.joinContest('d', 'h2h', 'dunk-rush', 'coins', 100);
+  const { contestId: h1b } = await eng.joinContest('d', 'h2h', 'dunk-rush', 'coins', 0);
   assert.strictEqual(h1b, h1, 'matched into the waiting contest');
   await rejects(eng.startContestRun('d', 'nope'), 'not_entered');
   await play('d', h1, 20);
   m = await eng.match('c', h1);
   assert.strictEqual(m.status, 'settled');
   assert.strictEqual(m.rank, 1);
-  assert.strictEqual(m.payout, 180);
+  assert.strictEqual(m.payout, ECONOMY.h2h.win);
   assert.strictEqual(m.opponents[0].username, 'Dev');
   const c = await eng.me('c');
   const d = await eng.me('d');
-  assert.strictEqual(c.coins, CONFIG.signupCoins - 100 + 180);
-  assert.strictEqual(d.coins, CONFIG.signupCoins - 100);
+  assert.strictEqual(c.coins, CONFIG.signupCoins + ECONOMY.h2h.win);
+  assert.strictEqual(d.coins, CONFIG.signupCoins + ECONOMY.h2h.played);
   assert.ok(c.rating > 1200 && d.rating < 1200 && c.rating + d.rating === 2400);
   assert.strictEqual(c.wins, 1);
   assert.strictEqual(d.losses, 1);
   assert.strictEqual(await eng.settle(h1), false);
   await rejects(eng.startContestRun('c', h1), 'already_played');
-  ok('async 1v1: matched, one attempt each, winner paid pot minus 10%, Elo, idempotent settle');
+  ok('async 1v1: free entry, matched, one attempt each, house-paid Rival Coins, Elo, idempotent settle');
 
   // tie → refunds
-  const { contestId: h2 } = await eng.joinContest('c', 'h2h', 'neon-dash', 'coins', 50);
-  await eng.joinContest('d', 'h2h', 'neon-dash', 'coins', 50);
+  const { contestId: h2 } = await eng.joinContest('c', 'h2h', 'neon-dash', 'coins', 0);
+  await eng.joinContest('d', 'h2h', 'neon-dash', 'coins', 0);
   await play('c', h2, 25);
   await play('d', h2, 25);
-  assert.strictEqual((await eng.me('c')).coins, c.coins);
-  ok('1v1 tie returns both stakes');
+  assert.strictEqual((await eng.me('c')).coins, c.coins + ECONOMY.h2h.tie);
+  ok('1v1 tie pays both players the tie reward');
 
   // device peers are never matched; shared device flags
   await signup('e', '+15550000005', 'Eve');
   const hash = 'ab'.repeat(32);
   await eng.registerDevice('c', hash);
   await eng.registerDevice('e', hash);
-  const { contestId: h3 } = await eng.joinContest('c', 'h2h', 'gem-surge', 'coins', 25);
-  const { contestId: h4 } = await eng.joinContest('e', 'h2h', 'gem-surge', 'coins', 25);
+  const { contestId: h3 } = await eng.joinContest('c', 'h2h', 'gem-surge', 'coins', 0);
+  const { contestId: h4 } = await eng.joinContest('e', 'h2h', 'gem-surge', 'coins', 0);
   assert.notStrictEqual(h3, h4);
   await signup('f', '+15550000006', 'Finn');
   await eng.registerDevice('f', hash);
@@ -141,13 +174,13 @@ async function play(uid, cid, score, secs = 61) {
   const before = (await eng.me('e')).coins;
   t += 25 * 3_600_000;
   await eng.tick();
-  assert.strictEqual((await eng.me('e')).coins, before + 25);
+  assert.strictEqual((await eng.me('e')).coins, before);
   assert.strictEqual((await eng.match('e', h4)).status, 'cancelled');
-  ok('a 1v1 that never finds an opponent is refunded when it closes');
+  ok('a 1v1 that never finds an opponent is cancelled when it closes (nothing was staked)');
 
   // abandoned run: the opponent who never submits loses
-  const { contestId: h5 } = await eng.joinContest('c', 'h2h', 'canopy-swing', 'coins', 25);
-  await eng.joinContest('d', 'h2h', 'canopy-swing', 'coins', 25);
+  const { contestId: h5 } = await eng.joinContest('c', 'h2h', 'canopy-swing', 'coins', 0);
+  await eng.joinContest('d', 'h2h', 'canopy-swing', 'coins', 0);
   await play('c', h5, 20, 30);
   await eng.startContestRun('d', h5);
   t += 3601_000;
@@ -195,7 +228,7 @@ async function play(uid, cid, score, secs = 61) {
   await eng.setLimits('d', 9000, 0);
   assert.strictEqual((await eng.me('d')).depositLimitCents, 2000);
   await eng.setLimits('d', null, 7);
-  await rejects(eng.joinContest('d', 'h2h', 'dunk-rush', 'coins', 25), 'self_excluded');
+  await rejects(eng.joinContest('d', 'h2h', 'dunk-rush', 'usd', 500, adultOpts), 'self_excluded');
   await eng.joinContest('d', 'h2h', 'dunk-rush', 'coins', 0);
   ok('deposit limits only go down; self-exclusion blocks paid entries');
 
@@ -203,11 +236,11 @@ async function play(uid, cid, score, secs = 61) {
   const names = ['g', 'h', 'i', 'j', 'l'];
   for (const [i, n] of names.entries()) await signup(n, `+1555000010${i}`, `Arena${n}`);
   let arena;
-  for (const n of names) arena = (await eng.joinContest(n, 'arena', 'cyber-reflex', 'coins', 100)).contestId;
+  for (const n of names) arena = (await eng.joinContest(n, 'arena', 'cyber-reflex', 'coins', 0)).contestId;
   for (const [i, n] of names.entries()) await play(n, arena, 50 - i * 5);
-  const prizes = await Promise.all(names.map((n) => eng.me(n).then((x) => x.coins - (CONFIG.signupCoins - 100))));
-  assert.deepStrictEqual(prizes, [225, 135, 90, 0, 0]);
-  ok('5-player arena pays 1st/2nd/3rd from the pot');
+  const prizes = await Promise.all(names.map((n) => eng.me(n).then((x) => x.coins - CONFIG.signupCoins)));
+  assert.deepStrictEqual(prizes, [35, 21, 14, 0, 0]);
+  ok('5-player arena pays 1st/2nd/3rd from the house pool');
 
   // quests
   const day = utcDay(t);
@@ -259,6 +292,82 @@ async function play(uid, cid, score, secs = 61) {
   assert.ok((await eng.me('d')).inventory.includes(live.prizeItem));
   assert.strictEqual((await eng.cups('c')).find((x) => x.id === free.id), undefined);
   ok('cups: public standings, settle at close, winner gets coins + the prize item, next cup opens');
+
+  // anti-farming: the same pair only earns from a few matches a day
+  await signup('p1', '+15550000201', 'PairOne');
+  await signup('p2', '+15550000202', 'PairTwo');
+  const pairStart = (await eng.me('p1')).coins;
+  for (let i = 0; i < ECONOMY.sameOpponentDaily + 1; i++) {
+    const { contestId } = await eng.joinContest('p1', 'h2h', 'sky-stack', 'coins', 0);
+    await eng.joinContest('p2', 'h2h', 'sky-stack', 'coins', 0);
+    await play('p1', contestId, 20, 30);
+    await play('p2', contestId, 5, 30);
+  }
+  assert.strictEqual((await eng.me('p1')).coins, pairStart + ECONOMY.h2h.win * ECONOMY.sameOpponentDaily);
+  ok('repeat matches against the same opponent stop paying after the daily limit');
+
+  // daily login streak
+  await signup('lg', '+15550000301', 'Logger');
+  const lg0 = (await eng.me('lg')).coins;
+  assert.deepStrictEqual(await eng.claimLogin('lg'), { coins: loginReward(1), streak: 1 });
+  await rejects(eng.claimLogin('lg'), 'already_claimed');
+  t += 86_400_000;
+  assert.deepStrictEqual(await eng.claimLogin('lg'), { coins: loginReward(2), streak: 2 });
+  t += 2 * 86_400_000;
+  assert.deepStrictEqual(await eng.claimLogin('lg'), { coins: loginReward(1), streak: 1 });
+  assert.strictEqual((await eng.me('lg')).coins, lg0 + loginReward(1) * 2 + loginReward(2));
+  ok('daily login reward: once a day, streak grows, missing a day resets it');
+
+  // daily earning cap: automatic rewards trim, claims wait for tomorrow
+  const capU = await store.get('users/lg');
+  capU.daily = { ...capU.daily, day: utcDay(t), earned: ECONOMY.dailyCap - 5 };
+  await store.run(async (tx) => tx.set('users/lg', capU));
+  let run2 = await eng.startPractice('lg', 'dunk-rush');
+  t += 61_000;
+  r = await eng.submitPractice('lg', run2.runToken, 40, {});
+  assert.ok(r.coins <= 5, 'practice trimmed to the cap');
+  assert.strictEqual((await eng.me('lg')).wallet.remainingToday, 5 - r.coins);
+  t += 86_400_000;
+  ok('the daily earning cap trims automatic rewards');
+  const capV = await store.get('users/lg');
+  capV.daily = { ...capV.daily, day: utcDay(t), earned: ECONOMY.dailyCap };
+  capV.login = { last: utcDay(t - 86_400_000), streak: 1 };
+  await store.run(async (tx) => tx.set('users/lg', capV));
+  await rejects(eng.claimLogin('lg'), 'daily_limit');
+  t += 86_400_000;
+  await eng.claimLogin('lg');
+  ok('claims over the daily cap wait for the next day instead of being lost');
+
+  // weekly challenges
+  const wk = weeklyFor(isoWeek(t));
+  await rejects(eng.claimWeekly('lg', wk[0].id), 'challenge_not_complete');
+  const wu = await store.get('users/lg');
+  wu.weekly = { week: isoWeek(t), runs: 99, contests: 99, h2hWins: 99, cupRuns: 99, quests: 99, days: ['1', '2', '3', '4', '5', '6'], claimed: [] };
+  wu.daily = { ...wu.daily, day: utcDay(t), earned: 0 };
+  await store.run(async (tx) => tx.set('users/lg', wu));
+  const wBefore = (await eng.me('lg')).coins;
+  await eng.claimWeekly('lg', wk[0].id);
+  await rejects(eng.claimWeekly('lg', wk[0].id), 'already_claimed');
+  await rejects(eng.claimWeekly('lg', 'nope'), 'unknown_challenge');
+  assert.strictEqual((await eng.me('lg')).coins, wBefore + wk[0].reward);
+  ok('weekly challenges: server-measured, claimed once');
+
+  // achievements
+  await rejects(eng.claimAchievement('lg', 'wins-1'), 'achievement_locked');
+  const p1Before = (await eng.me('p1')).coins;
+  await eng.claimAchievement('p1', 'wins-1');
+  await rejects(eng.claimAchievement('p1', 'wins-1'), 'already_claimed');
+  assert.strictEqual((await eng.me('p1')).coins, p1Before + 100);
+  ok('achievements unlock from real stats and pay once');
+
+  // lifetime totals for accounts from before the wallet tracked them come from the ledger
+  const old = await store.get('users/c');
+  delete old.rcEarned;
+  delete old.rcSpent;
+  await store.run(async (tx) => tx.set('users/c', old));
+  const cw = (await eng.me('c')).wallet;
+  assert.strictEqual(cw.lifetimeEarned - cw.lifetimeSpent, (await eng.me('c')).coins);
+  ok('lifetime earned/spent migrate from the ledger; balances untouched');
 
   // leaderboard & bans
   const lb = await eng.leaderboard();

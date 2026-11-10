@@ -11,7 +11,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const p = INFO_PAGES.find((x) => x.slug === slug);
-  return p ? { title: `${p.title} · RivalArcade`, description: p.summary } : {};
+  return p ? { title: p.title, description: p.summary, alternates: { canonical: `/${p.slug}` } } : {};
 }
 
 function Paragraphs({ body }: { body: string[] }) {

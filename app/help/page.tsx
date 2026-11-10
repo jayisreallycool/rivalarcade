@@ -3,7 +3,7 @@ import Link from 'next/link';
 import InfoShell from '@/components/info/InfoShell';
 import { FAQ } from '@/lib/info-pages';
 
-export const metadata: Metadata = { title: 'Help & FAQ · RivalArcade', description: 'Answers about contests, prizes, cash play, withdrawals, fair play and your account.' };
+export const metadata: Metadata = { title: 'Help & FAQ', alternates: { canonical: '/help' }, description: 'Answers about contests, prizes, cash play, withdrawals, fair play and your account.' };
 
 const CARDS = [
   { href: '/rules', title: 'Contest rules', text: 'Formats, prizes, ties and refunds.' },

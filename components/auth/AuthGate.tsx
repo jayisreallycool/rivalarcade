@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import { authMessage, confirmCode, sendCode, signInWithGoogle, warmAuth } from '@/lib/client/auth';
 import { getStarterAvatar } from '@/lib/cosmetics-catalog';
@@ -12,18 +13,9 @@ const DISPLAY = { fontFamily: "'Lilita One', system-ui, sans-serif" };
 function Logo() {
   return (
     <div className="flex flex-col items-center gap-2 mb-8">
-      <svg viewBox="0 0 512 512" className="w-20 h-20 drop-shadow-[0_8px_24px_rgba(245,158,11,0.35)]" aria-hidden>
-        <defs>
-          <linearGradient id="ag-c" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#fde68a" />
-            <stop offset="1" stopColor="#f59e0b" />
-          </linearGradient>
-        </defs>
-        <path d="M96 196 L176 268 L256 120 L336 268 L416 196 L388 368 H124 Z" fill="url(#ag-c)" stroke="#92400e" strokeWidth="14" strokeLinejoin="round" />
-        <rect x="124" y="356" width="264" height="44" rx="14" fill="#f59e0b" stroke="#92400e" strokeWidth="14" />
-      </svg>
+      <RivalArcadeMark size={84} />
       <div className="text-4xl leading-none text-white tracking-wide" style={DISPLAY}>
-        RIVAL<span className="text-amber-400">ARCADE</span>
+        RIVAL<span className="ra-gold-text">ARCADE</span>
       </div>
       <p className="text-sm text-slate-400">Skill games. Real rivals.</p>
     </div>

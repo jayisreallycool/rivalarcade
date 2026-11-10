@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import InfoShell from '@/components/info/InfoShell';
 import ContactForm from '@/components/info/ContactForm';
 
-export const metadata: Metadata = { title: 'Contact · RivalArcade', description: 'Get help with your account, a match result, payments or privacy requests.' };
+export const metadata: Metadata = { title: 'Contact', alternates: { canonical: '/contact' }, description: 'Get help with your account, a match result, payments or privacy requests.' };
 
 export default function ContactPage() {
   return (

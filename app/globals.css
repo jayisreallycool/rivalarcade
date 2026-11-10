@@ -543,3 +543,8 @@ canvas {
 .ra-coin-spin { animation: ra-coin 6s ease-in-out infinite; transform-origin: center; }
 @keyframes ra-coin { 0%, 70%, 100% { transform: rotateY(0deg); } 85% { transform: rotateY(180deg); } }
 @media (prefers-reduced-motion: reduce) { .ra-coin-spin { animation: none; } }
+
+/* Brand mark loading trace */
+.ra-mark-trace { animation: ra-trace 1.6s linear infinite; }
+@keyframes ra-trace { to { stroke-dashoffset: -200; } }
+@media (prefers-reduced-motion: reduce) { .ra-mark-trace { animation: none; } }

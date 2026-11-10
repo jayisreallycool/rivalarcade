@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
 
 /**
  * Launch splash. The markup (SplashMarkup) is server-rendered into the page so it shows the
@@ -22,19 +23,7 @@ export function SplashMarkup() {
   return (
     <div id="ra-splash" className="ra-splash" aria-hidden suppressHydrationWarning>
       <div className="ra-splash-glow" />
-      <svg viewBox="0 0 512 512" className="ra-splash-logo" aria-hidden>
-        <defs>
-          <linearGradient id="spl-c" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#fde68a" />
-            <stop offset="1" stopColor="#f59e0b" />
-          </linearGradient>
-        </defs>
-        <path d="M96 196 L176 268 L256 120 L336 268 L416 196 L388 368 H124 Z" fill="url(#spl-c)" stroke="#92400e" strokeWidth="14" strokeLinejoin="round" />
-        <rect x="124" y="356" width="264" height="44" rx="14" fill="#f59e0b" stroke="#92400e" strokeWidth="14" />
-        <circle cx="256" cy="120" r="22" fill="#fef3c7" />
-        <circle cx="96" cy="196" r="18" fill="#fef3c7" />
-        <circle cx="416" cy="196" r="18" fill="#fef3c7" />
-      </svg>
+      <RivalArcadeMark size={112} className="ra-splash-logo" animate />
       <div className="ra-splash-word">
         <span>RIVAL</span>
         <span className="ra-splash-word2">ARCADE</span>

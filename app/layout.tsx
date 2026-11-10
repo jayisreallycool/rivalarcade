@@ -2,14 +2,20 @@ import type {Metadata, Viewport} from 'next';
 import '@fontsource/lilita-one/400.css';
 import '@fontsource-variable/nunito';
 import './globals.css';
+import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
-  title: 'RivalArcade - Competitive Skill Gaming & Playable Custom Avatars',
-  description: 'Mobile-first competitive arcade platform with playable custom avatars, 1v1 skill matches, automated tournaments, and cosmetic dressing room.',
+  metadataBase: new URL(SITE_URL),
+  title: { default: 'RivalArcade — Competitive Skill Games', template: '%s · RivalArcade' },
+  description: 'Free competitive skill games on your phone: 1v1 duels, live arenas and cups, a RivalRank ladder, Rival Coins and collectible cosmetics. No pay-to-win.',
+  alternates: { canonical: '/' },
   openGraph: {
-    title: 'RivalArcade - Competitive Skill Gaming',
-    description: 'Play competitive arcade games with your own custom avatar. 1v1 duels, automated tournaments, and zero pay-to-win.',
+    title: 'RivalArcade — Competitive Skill Games',
+    description: '1v1 duels, cups and the RivalRank ladder. Earn Rival Coins and collect Mythic cosmetics. No pay-to-win.',
     type: 'website',
+    url: SITE_URL,
+    siteName: 'RivalArcade',
+    images: [{ url: '/icon-512.png', width: 512, height: 512, alt: 'RivalArcade' }],
   },
   applicationName: 'RivalArcade',
   appleWebApp: { capable: true, title: 'RivalArcade', statusBarStyle: 'black-translucent' },
@@ -27,15 +33,31 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: '#0b0b10',
+  themeColor: '#07070a',
   // Draw under the notch / home indicator; layouts pad with env(safe-area-inset-*).
   viewportFit: 'cover',
 };
 
 export default function RootLayout({children}: {children: React.ReactNode}) {
   return (
-    <html lang="en" className="dark bg-[#0a0b10] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black">
+    <html lang="en" className="dark bg-[#07070a] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black">
       <body suppressHydrationWarning className="min-h-screen bg-[#07070a] overflow-x-hidden font-sans">
+        <script
+          type="application/ld+json"
+          // Structured data for search engines (public facts only).
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              '@context': 'https://schema.org',
+              '@type': 'WebApplication',
+              name: 'RivalArcade',
+              url: SITE_URL,
+              applicationCategory: 'GameApplication',
+              operatingSystem: 'Web, iOS, Android',
+              offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+              description: 'Free competitive skill games with 1v1 duels, cups, a ranked ladder and collectible cosmetics.',
+            }),
+          }}
+        />
         {children}
       </body>
     </html>

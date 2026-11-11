@@ -51,7 +51,16 @@ interface NodeObj {
   ring: THREE.Mesh;
   type: NodeType;
   ringScale: number;
+  /** Drift (m/s) for moving targets, 0 for still ones; bounces inside ±lim. */
+  vx: number;
+  vy: number;
+  limX: number;
+  yMin: number;
+  yMax: number;
 }
+
+/** Accuracy bonus at the end of the round (taps that hit / all taps), with at least this many hits. */
+const ACC_MIN_HITS = 20;
 
 type Phase = 'ready' | 'playing' | 'over';
 
@@ -77,7 +86,7 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
     });
   }, []);
 
-  const fresh = () => ({ playing: true, score: 0, combo: 0, bestCombo: 0, timeLeft: ROUND_SECONDS, spawnTimer: 0, clutchAnnounced: false, hits: 0, perfects: 0, hazards: 0, book: new ScoreBook() });
+  const fresh = () => ({ playing: true, score: 0, combo: 0, bestCombo: 0, timeLeft: ROUND_SECONDS, spawnTimer: 0, clutchAnnounced: false, hits: 0, perfects: 0, hazards: 0, whiffs: 0, pchain: 0, book: new ScoreBook() });
   const sim = useRef({ ...fresh(), playing: false });
 
   const startGame = useCallback(() => {
@@ -178,7 +187,7 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
           const ring = new THREE.Mesh(ringGeo);
           const group = new THREE.Group();
           group.add(orb, ring);
-          return { group, orb, ring, type: 'target', ringScale: RING_START };
+          return { group, orb, ring, type: 'target', ringScale: RING_START, vx: 0, vy: 0, limX: 1, yMin: 1, yMax: 2 };
         },
         (n) => scene.add(n.group),
         (n) => scene.remove(n.group),
@@ -228,10 +237,14 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
         if (!s.playing) return;
         const idx = pickNode(x, y);
         if (idx < 0) {
-          // Only a deliberate tap on empty space breaks the streak; slashing between nodes doesn't.
-          if (isTap && s.combo !== 0) {
-            s.combo = 0;
-            pushHud({ combo: 0 }, true);
+          // Only a deliberate tap on empty space breaks the streak (and counts against accuracy).
+          if (isTap) {
+            s.whiffs += 1;
+            s.pchain = 0;
+            if (s.combo !== 0) {
+              s.combo = 0;
+              pushHud({ combo: 0 }, true);
+            }
           }
           return;
         }
@@ -247,6 +260,7 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
           s.hazards += 1;
           if (onFire(s.combo)) popups.current?.banner('FIRE OUT', '#fb7185');
           s.combo = 0;
+          s.pchain = 0;
           sound.playLose();
           haptic('fail');
           feel.kick(0.7);
@@ -261,6 +275,11 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
           const parts: Record<string, number> = { 'Nodes hit': PTS.base };
           if (node.type === 'bonus') parts['Gold nodes'] = PTS.gold - PTS.base;
           if (accurate) parts['Perfect timing'] = PTS.bonus;
+          // moving targets are harder to hit: +1
+          if (node.vx || node.vy) parts['Moving targets'] = PTS.bonus;
+          // PERFECT CHAIN: every 3rd perfect in a row +2
+          s.pchain = accurate ? s.pchain + 1 : 0;
+          if (s.pchain > 0 && s.pchain % 3 === 0) parts['Perfect chains'] = 2;
           const a = award(Object.values(parts).reduce((x, y) => x + y, 0), { streak: s.combo, timeLeft: s.timeLeft });
           s.book.record(a, parts);
           s.score = s.book.score;
@@ -272,7 +291,7 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
           engine.flash(accurate ? 0.55 : 0.25);
           particles.emit(tmp, NODE_COLORS[node.type], { count: accurate ? 28 : 16, speed: accurate ? 6 : 4 });
           popups.current?.pop(`+${pts}`, sp.x, sp.y - 18, popStyle(pts, node.type === 'bonus' ? 'gold' : accurate ? 'bonus' : undefined));
-          if (accurate) popups.current?.pop('PERFECT', sp.x, sp.y + 16, { color: '#fde047', size: 'sm' });
+          if (accurate) popups.current?.pop(s.pchain % 3 === 0 ? `PERFECT CHAIN ×${s.pchain}` : 'PERFECT', sp.x, sp.y + 16, { color: '#fde047', size: 'sm' });
           if (s.combo === FIRE_STREAK) popups.current?.banner('ON FIRE ×2', '#f43f5e');
           // Laser from your right hand to the node; the view leans toward it a touch.
           recoil = 1;
@@ -296,6 +315,15 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
         s.playing = false;
         sound.playWin();
         haptic('big');
+        // ACCURACY: every tap that hit vs every tap (empty-space taps and red nodes count as misses)
+        const taps = s.hits + s.whiffs + s.hazards;
+        const acc = taps ? s.hits / taps : 0;
+        if (s.hits >= ACC_MIN_HITS && acc >= 0.85) {
+          const bonus = acc >= 0.95 ? 10 : 5;
+          s.book.record(award(bonus, {}), { [`Accuracy ${Math.round(acc * 100)}%`]: bonus });
+          s.score = s.book.score;
+          popups.current?.banner(`ACCURACY ${Math.round(acc * 100)}% +${bonus}`, '#22d3ee');
+        }
         const breakdown = s.book.breakdown();
         pushHud({ timeLeft: 0, score: s.score, clutch: false }, true);
         setPhase('over');
@@ -349,6 +377,15 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
             const top = EYE_Y + hh * 0.42;
             n.group.position.set(u * hw * 0.72, 1.1 + ((v + 1) / 2) * (top - 1.1), -d);
             n.group.scale.setScalar(0.01);
+            // From ~15 s in, some targets drift — and more of them, faster, as the round goes on.
+            n.limX = hw * 0.72;
+            n.yMin = 1.1;
+            n.yMax = top;
+            const moving = !isHazard && ROUND_SECONDS - s.timeLeft > 15 && rng() < lerp(0, 0.5, k);
+            const spd = moving ? lerp(0.7, 1.8, k) : 0;
+            const dir = rng() * Math.PI * 2;
+            n.vx = Math.cos(dir) * spd;
+            n.vy = Math.sin(dir) * spd * 0.6;
             nodes.push(n);
           }
         }
@@ -356,6 +393,13 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
         for (let i = nodes.length - 1; i >= 0; i--) {
           const n = nodes[i];
           if (n.group.scale.x < NODE_SCALE) n.group.scale.setScalar(Math.min(NODE_SCALE, n.group.scale.x + dt * 4)); // pop-in
+          if (s.playing && (n.vx || n.vy)) {
+            const p = n.group.position;
+            p.x += n.vx * dt;
+            p.y += n.vy * dt;
+            if (Math.abs(p.x) > n.limX) (p.x = Math.sign(p.x) * n.limX), (n.vx = -n.vx);
+            if (p.y < n.yMin || p.y > n.yMax) (p.y = THREE.MathUtils.clamp(p.y, n.yMin, n.yMax)), (n.vy = -n.vy);
+          }
           if (s.playing) n.ringScale -= lerp(0.62, 1.25, rampK(ROUND_SECONDS - s.timeLeft)) * dt;
           n.ring.scale.setScalar(n.ringScale);
           n.orb.rotation.y += 2 * dt;
@@ -434,6 +478,9 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
           { label: 'Node', value: '1' },
           { label: 'As ring closes', value: '+1', tone: 'bonus' },
           { label: 'Gold node', value: '3', tone: 'gold' },
+          { label: 'Moving target', value: '+1', tone: 'bonus' },
+          { label: '3 perfects in a row', value: '+2', tone: 'bonus' },
+          { label: '85% / 95% accuracy', value: '+5 / +10', tone: 'gold' },
           { label: 'Red node', value: '−2', tone: 'bad' },
           { label: '5 in a row', value: '×2', tone: 'fire' },
           { label: 'Last 10s', value: '×2', tone: 'clutch' },
@@ -445,7 +492,7 @@ export default function CyberReflex3DGame({ avatar, onFinish, seed, rival, match
         { icon: <Hand className="w-6 h-6" />, label: 'Slash across many' },
         { icon: <ShieldAlert className="w-6 h-6" />, label: 'Avoid red' },
       ]}
-      scoring="Every node is 1 point. Gold node 3 · Hit as the ring closes +1 · 5 in a row = ON FIRE ×2 · Red node −2 · Last 10s CLUTCH ×2. Starts slow; more and faster nodes as the clock runs."
+      scoring="Every node is 1 point. Gold node 3 · Hit as the ring closes +1 · every 3rd PERFECT in a row +2 · moving target +1 · 5 in a row = ON FIRE ×2 · Red node −2 · Last 10s CLUTCH ×2. From 15 seconds in, some targets drift and dodge — more and faster as the clock runs. Taps on empty space break your streak and count against your ACCURACY: finish with 20+ hits at 85% accuracy for +5, 95% for +10."
     >
       <div ref={flashRef} className="absolute inset-0 z-10 pointer-events-none opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(255,0,72,0.55) 100%)' }} />
     </GameShell>

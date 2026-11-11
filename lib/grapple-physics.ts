@@ -11,13 +11,18 @@
  * gravity, a little air drag, and a pendulum you build up by "pumping" at the bottom of each arc,
  * plus a gentle winch that shortens a long grab (shorter rope → faster swing, angular momentum
  * is kept). Release on the up-swing for the longest flights. Points are never teleported to.
+ *
+ * Momentum game: letting go on the up-swing in the LAUNCH window (rope ~25°–65° forward of the
+ * pivot, moving up) fires you off the vine with extra speed — the closer to the sweet spot, the
+ * bigger the launch. Chaining fast catches builds FLOW (0–5), and each flow level makes launches
+ * stronger, so a skilled run gets faster and flies over more vines. Stall and flow is lost.
  */
 
 export const G = 13;
 export const WATER_Y = 0;
-export const MAX_SPEED = 18;
+export const MAX_SPEED = 21;
 /** Air drag per second (fraction of speed). */
-export const DRAG = 0.04;
+export const DRAG = 0.025;
 /** The winch pulls a long rope in to this length. */
 export const ROPE = 2.8;
 export const REEL_SPEED = 1.4;
@@ -53,8 +58,8 @@ export interface Stage {
 export const STAGES: Stage[] = [
   { name: 'SLOW', from: 0, reach: 3.8, speed: 1, gap: [2.7, 3.4], dy: 1.8, bob: 0, bramble: 0, pad: 0.12, fire: 3.0, color: '#4ade80' },
   { name: 'MIDDLE', from: 20, reach: 3.6, speed: 1.05, gap: [3.0, 3.9], dy: 2.3, bob: 0.25, bramble: 0, pad: 0.09, fire: 2.7, color: '#facc15' },
-  { name: 'FINAL', from: 50, reach: 3.4, speed: 1.1, gap: [3.4, 4.4], dy: 2.7, bob: 0.5, bramble: 0, pad: 0.06, fire: 2.4, color: '#fb923c' },
-  { name: 'CRAZY', from: 90, reach: 3.2, speed: 1.16, gap: [3.8, 5.0], dy: 3.0, bob: 0.8, bramble: 0, pad: 0.04, fire: 2.1, color: '#f43f5e' },
+  { name: 'FINAL', from: 50, reach: 3.35, speed: 1.12, gap: [3.5, 4.6], dy: 2.8, bob: 0.6, bramble: 0, pad: 0.05, fire: 2.2, color: '#fb923c' },
+  { name: 'CRAZY', from: 90, reach: 3.15, speed: 1.2, gap: [4.0, 5.3], dy: 3.1, bob: 0.9, bramble: 0, pad: 0.03, fire: 1.8, color: '#f43f5e' },
 ];
 
 /**
@@ -89,7 +94,7 @@ export function stageAt(i: number): Stage {
   for (const st of STAGES) if (i >= st.from) s = st;
   if (s.name !== 'CRAZY') return s;
   const k = Math.min(1, (i - s.from) / 80);
-  return { ...s, reach: s.reach - 0.3 * k, speed: s.speed + 0.1 * k, gap: [s.gap[0] + 0.4 * k, s.gap[1] + 0.7 * k], bob: s.bob + 0.3 * k };
+  return { ...s, reach: s.reach - 0.3 * k, speed: s.speed + 0.12 * k, gap: [s.gap[0] + 0.4 * k, s.gap[1] + 0.7 * k], bob: s.bob + 0.3 * k, fire: s.fire - 0.3 * k };
 }
 
 export interface Bramble {
@@ -208,7 +213,38 @@ export function grabbable(b: Body, anchors: Anchor[], from: number, t: number, r
 }
 
 /** Share of the speed heading into/away from the grab point that the catch swings round into the arc. */
-export const GRAB_KEEP = 0.93;
+export const GRAB_KEEP = 0.96;
+
+/** Launch window: rope angle forward of the pivot (rad) and the sweet spot inside it. */
+export const LAUNCH_MIN = 0.42;
+export const LAUNCH_MAX = 1.15;
+export const LAUNCH_SWEET = 0.78;
+/** Extra speed from a launch: base share + this much per flow level, times launch quality. */
+export const LAUNCH_BASE = 0.12;
+export const LAUNCH_FLOW = 0.03;
+/** Upward kick (m/s) on a launch, times quality. */
+export const LAUNCH_LIFT = 1.0;
+export const MAX_FLOW = 5;
+
+/** 0…1: how good a release this is (0 = outside the launch window). */
+export function launchQuality(b: Body, A: { f: number; y: number }) {
+  if (b.vf <= 0.5 || b.vy <= 0) return 0;
+  const th = ropeAngle(b, A);
+  if (th < LAUNCH_MIN || th > LAUNCH_MAX) return 0;
+  const half = Math.max(LAUNCH_SWEET - LAUNCH_MIN, LAUNCH_MAX - LAUNCH_SWEET);
+  return Math.max(0.25, 1 - Math.abs(th - LAUNCH_SWEET) / half);
+}
+
+/** Let go of the rope: in the launch window you're fired off with extra speed. Returns the quality. */
+export function launch(b: Body, A: { f: number; y: number }, flow: number) {
+  const q = launchQuality(b, A);
+  if (q <= 0) return 0;
+  const gain = 1 + q * (LAUNCH_BASE + LAUNCH_FLOW * Math.max(0, Math.min(MAX_FLOW, flow)));
+  b.vf *= gain;
+  b.vy = b.vy * gain + LAUNCH_LIFT * q;
+  capSpeed(b);
+  return q;
+}
 /**
  * Catch a point. The hook bites and your speed is swung round along the arc (most of it kept),
  * so a well-timed catch carries straight on into the next swing instead of stalling you.
@@ -250,8 +286,10 @@ export const hitsBramble = (b: Body, br: Bramble | null | undefined) => !!br && 
  * Let go now from `b`: does the flight pass within reach of point `B` (with margin, in line of
  * sight, above the river, without touching `avoid`)? Returns the flight path up to that moment.
  */
-export function releaseWorks(b: Body, B: Anchor, reach: number, t0 = 0, avoid?: Bramble | null) {
+export function releaseWorks(b: Body, B: Anchor, reach: number, t0 = 0, avoid?: Bramble | null, from?: { A: { f: number; y: number }; flow: number }) {
   const body = { ...b };
+  // letting go here fires the launch too (when you're in the window)
+  if (from) launch(body, from.A, from.flow);
   const dtS = 1 / 120;
   const path: { f: number; y: number }[] = [];
   for (let k = 0; k < 360; k++) {

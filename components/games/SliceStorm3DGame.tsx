@@ -15,7 +15,10 @@ import { Hand, Bomb, Sparkles } from 'lucide-react';
  * SLICE STORM — fruit is tossed up from below: swipe through it to slice it in two. Slice three or
  * more in ONE swipe for a COMBO. Let fruit fall back down unsliced and you lose a life (3 lives);
  * slice a BOMB and it's over. Waves get bigger and quicker, and bombs mix in. Rare golden STAR fruit
- * is worth 5. Score (small numbers): fruit 1 · star fruit 5 · combo +1 a fruit (3+ in one swipe).
+ * is worth 5.
+ * Skill scoring: fruit 1 · star fruit 5 · CLEAN CUT +1 (straight through the middle) · combo +1 a
+ * fruit for 3+ in one swipe, +2 a fruit for 5+ · CHAIN: slice 5 in a row without missing one and
+ * every slice is ×2 until you drop a fruit. After 70 s the STORM tier: faster, bigger, more bombs.
  * Same waves for every player.
  */
 
@@ -24,6 +27,10 @@ const FOV = 50;
 const VIEW_H = 2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const G = 9.5;
 const LIVES = 3;
+/** A cut within this share of the fruit's radius from its centre is a CLEAN CUT. */
+const CLEAN = 0.38;
+/** After this many seconds the STORM tier starts. */
+const STORM_AT = 70;
 
 type Phase = 'ready' | 'playing' | 'over';
 type Kind = 'melon' | 'orange' | 'lime' | 'plum' | 'peach' | 'star' | 'bomb';
@@ -58,7 +65,7 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
   const popups = useRef<PopupApi | null>(null);
   const trailRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<Phase>('ready');
-  const [hud, pushHud] = useThrottledHud({ score: 0, lives: LIVES, sliced: 0 });
+  const [hud, pushHud] = useThrottledHud({ score: 0, lives: LIVES, sliced: 0, chain: 0 });
   const api = useRef({ start: () => {}, stroke: (_x: number, _y: number, _ph: 'start' | 'move' | 'end') => {} });
 
   const startGame = useCallback(() => {
@@ -138,6 +145,10 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
       let nextWave = 0.8;
       let lives = LIVES;
       let sliced = 0;
+      let chain = 0; // slices in a row without a missed fruit
+      let bestChain = 0;
+      let clean = 0;
+      let storm = false;
       let playing = false;
       let book = new ScoreBook();
       const tmp = new THREE.Vector3();
@@ -180,11 +191,18 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
 
       /** A seeded wave: bigger and faster as the run goes on, with bombs mixed in after the start. */
       const wave = () => {
-        const k = Math.min(1, elapsed / 70);
-        const n = 1 + Math.floor(rng() * (1.5 + k * 4));
+        const k = Math.min(1, elapsed / STORM_AT);
+        // STORM tier: keeps ramping after 70 s — more fruit, more bombs, quicker waves
+        const k2 = Math.max(0, Math.min(1, (elapsed - STORM_AT) / 60));
+        if (!storm && k2 > 0 && playing) {
+          storm = true;
+          popups.current?.banner('⚡ STORM TIER', '#f472b6');
+          haptic('big');
+        }
+        const n = 1 + Math.floor(rng() * (1.5 + k * 4 + k2 * 2));
         for (let i = 0; i < n; i++) {
           let kind: Kind = FRUITS[Math.floor(rng() * FRUITS.length)];
-          if (elapsed > 8 && rng() < 0.1 + k * 0.18) kind = 'bomb';
+          if (elapsed > 8 && rng() < 0.1 + k * 0.18 + k2 * 0.1) kind = 'bomb';
           else if (rng() < 0.04) kind = 'star';
           const x = (rng() - 0.5) * viewW * 0.8;
           const peak = VIEW_H * (0.55 + rng() * 0.3); // how high above the bottom it flies
@@ -196,7 +214,7 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
           things.push({ kind, obj, vel: new THREE.Vector3((toX - x) / flight, vy, 0), spin: new THREE.Vector3(rng() * 4 - 2, rng() * 4 - 2, rng() * 4 - 2), alive: true });
         }
         sound.playWhiff();
-        nextWave = Math.max(0.75, 1.7 - k * 1.0) + rng() * 0.5;
+        nextWave = Math.max(0.55, 1.7 - k * 1.0 - k2 * 0.25) + rng() * (0.5 - k2 * 0.2);
       };
 
       const reset = () => {
@@ -209,6 +227,10 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
         nextWave = 0.8;
         lives = LIVES;
         sliced = 0;
+        chain = 0;
+        bestChain = 0;
+        clean = 0;
+        storm = false;
         book = new ScoreBook();
         trail = [];
         last = null;
@@ -224,10 +246,10 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
         popups.current?.banner(`${why} · ${sliced} SLICED`, '#f87171');
         pushHud({ score: book.score, lives, sliced }, true);
         setPhase('over');
-        setTimeout(() => onFinishRef.current(book.score, { maxCombo: sliced, breakdown: book.breakdown() }), 1500);
+        setTimeout(() => onFinishRef.current(book.score, { maxCombo: bestChain, breakdown: book.breakdown() }), 1500);
       };
 
-      const sliceThing = (th: Thing, dirX: number, dirY: number) => {
+      const sliceThing = (th: Thing, dirX: number, dirY: number, centre: number) => {
         th.alive = false;
         const pos = th.obj.position.clone();
         scene.remove(th.obj);
@@ -263,21 +285,29 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
         sliced += 1;
         strokeHits += 1;
         strokeAt = pos;
-        const pts = KINDS[th.kind].pts;
-        const a = award(pts, {});
-        book.record(a, th.kind === 'star' ? { 'Star fruit': a.total } : { Fruit: a.total });
+        chain += 1;
+        bestChain = Math.max(bestChain, chain);
+        const isClean = centre <= CLEAN;
+        if (isClean) clean += 1;
+        const parts: Record<string, number> = th.kind === 'star' ? { 'Star fruit': KINDS.star.pts } : { Fruit: 1 };
+        if (isClean) parts['Clean cuts'] = 1;
+        // CHAIN: 5 in a row without dropping a fruit doubles every slice (scoring's ON FIRE rule)
+        const a = award(Object.values(parts).reduce((x, y) => x + y, 0), { streak: chain });
+        book.record(a, parts);
+        if (chain === 5) popups.current?.banner('CHAIN ×2', '#f43f5e');
         const p = engine.toScreen(pos);
-        popups.current?.pop(`+${a.total}`, p.x, p.y, popStyle(a.total, th.kind === 'star' ? 'gold' : undefined));
+        popups.current?.pop(`+${a.total}`, p.x, p.y, popStyle(a.total, th.kind === 'star' ? 'gold' : isClean ? 'bonus' : undefined));
+        if (isClean) popups.current?.pop('CLEAN', p.x, p.y + 22, { color: '#a5f3fc', size: 'sm' });
         sound.playNote(67 + Math.min(strokeHits, 8) * 2, 0.18, 0.08);
         sound.playSwish();
         haptic('light');
-        pushHud({ score: book.score, sliced }, true);
+        pushHud({ score: book.score, sliced, chain }, true);
       };
 
       api.current.start = () => {
         reset();
         playing = true;
-        pushHud({ score: 0, lives, sliced: 0 }, true);
+        pushHud({ score: 0, lives, sliced: 0, chain: 0 }, true);
       };
       api.current.stroke = (x, y, ph) => {
         if (ph === 'start') {
@@ -289,7 +319,8 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
         if (ph === 'end') {
           // a COMBO: three or more in one swipe
           if (strokeHits >= 3 && playing) {
-            const a = award(strokeHits, {});
+            // +1 a fruit for 3–4 in one swipe, +2 a fruit for 5 or more
+            const a = award(strokeHits * (strokeHits >= 5 ? 2 : 1), {});
             book.record(a, { Combos: a.total });
             const p = engine.toScreen(strokeAt);
             popups.current?.pop(`${strokeHits} FRUIT COMBO +${a.total}`, p.x, p.y - 34, { color: '#fde047', size: 'md' });
@@ -313,7 +344,7 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
           // distance from the fruit's centre to this bit of the swipe
           const t = Math.max(0, Math.min(1, ((p.x - seg.ax) * (seg.bx - seg.ax) + (p.y - seg.ay) * (seg.by - seg.ay)) / (len * len)));
           const d = Math.hypot(seg.ax + t * (seg.bx - seg.ax) - p.x, seg.ay + t * (seg.by - seg.ay) - p.y);
-          if (d < KINDS[th.kind].r * pxPerUnit + 10) sliceThing(th, (seg.bx - seg.ax) / len, -(seg.by - seg.ay) / len);
+          if (d < KINDS[th.kind].r * pxPerUnit + 10) sliceThing(th, (seg.bx - seg.ax) / len, -(seg.by - seg.ay) / len, d / (KINDS[th.kind].r * pxPerUnit));
           if (!playing) return;
         }
       };
@@ -341,10 +372,12 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
             things.splice(i, 1);
             if (playing && th.kind !== 'bomb') {
               lives -= 1;
+              if (chain >= 5) popups.current?.banner('CHAIN BROKEN', '#94a3b8');
+              chain = 0;
               haptic('fail');
               popups.current?.pop('✕ MISSED', engine.toScreen(tmp.set(th.obj.position.x, -VIEW_H / 2 + 0.8, 0)).x, engine.toScreen(tmp.set(0, -VIEW_H / 2 + 0.8, 0)).y, { color: '#f87171', size: 'sm' });
               sound.playPunch(false, true);
-              pushHud({ lives }, true);
+              pushHud({ lives, chain }, true);
               if (lives <= 0) finish('OUT OF LIVES');
             }
           }
@@ -415,6 +448,11 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
               ♥
             </span>
           ))}
+          {hud.chain >= 2 && (
+            <span className={`ml-1.5 ${hud.chain >= 5 ? 'text-rose-300' : 'text-white/70'}`} data-testid="slice-chain">
+              {hud.chain >= 5 ? `×2 CHAIN ${hud.chain}` : `CHAIN ${hud.chain}`}
+            </span>
+          )}
         </span>
       }
       rival={rival}
@@ -427,7 +465,10 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
         controls: [{ gesture: 'swipe-x', label: 'Swipe to slice' }],
         points: [
           { label: 'Fruit', value: '1' },
+          { label: 'Clean cut (through the middle)', value: '+1', tone: 'bonus' },
           { label: '3+ in one swipe', value: '+1 each', tone: 'bonus' },
+          { label: '5+ in one swipe', value: '+2 each', tone: 'gold' },
+          { label: '5 in a row, none dropped', value: '×2', tone: 'jackpot' },
           { label: 'Star fruit', value: '5', tone: 'gold' },
         ],
         ends: '3 missed fruit or 1 bomb',
@@ -437,7 +478,7 @@ export default function SliceStorm3DGame({ onFinish, seed, rival, match, onExit 
         { icon: <Sparkles className="w-6 h-6" />, label: '3+ = combo' },
         { icon: <Bomb className="w-6 h-6" />, label: 'Not the bombs' },
       ]}
-      scoring="Fruit is tossed up from below — swipe through it to slice it. Slice 3 or more in a single swipe for a COMBO worth +1 a fruit. Rare golden star fruit is worth 5. Let a fruit fall back down unsliced and you lose a life (3 lives); slice a bomb and the run is over. Waves get bigger and faster. Fruit 1. Same waves for every player."
+      scoring="Fruit is tossed up from below — swipe through it to slice it. Fruit 1 · a CLEAN CUT straight through the middle +1 · rare golden star fruit 5. Slice 3 or more in a single swipe for a COMBO worth +1 a fruit (+2 a fruit for 5 or more). CHAIN: slice 5 in a row without letting one drop and every slice counts double until you miss one. Let a fruit fall back down unsliced and you lose a life (3 lives); slice a bomb and the run is over. Waves get bigger and faster, and after 70 seconds the STORM tier brings more fruit, more bombs and quicker waves. Same waves for every player."
     >
       <canvas ref={trailRef} className="absolute inset-0 w-full h-full z-10 pointer-events-none" />
     </GameShell>

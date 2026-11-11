@@ -35,6 +35,9 @@ import { Crosshair, Hand, Zap } from 'lucide-react';
  * (fire within 2 s) · row survived 1 · 5 breaks in one volley = ON FIRE ×2 · board clear jackpot.
  * Grab "+1" rings for more balls and power-ups that unlock as you go deeper. Seeded rows: the same
  * wall for every player, so the best shooter wins.
+ * Skill shots: BANK SHOT +2 — the lead ball (first of the volley) breaks a brick with its first
+ * brick contact after bouncing off a side wall; SWEEP CHAIN — row clears in back-to-back volleys
+ * score +1 per volley in the chain. Stage 5 INSANE (row 34) for the best players.
  *
  * The simulation runs in board units (1 = one cell, x 0…COLS left→right, y 0…ROWS far→near)
  * and is drawn on the 3D floor; `creep` (0…1 of a row) slides the whole wall toward you.
@@ -63,6 +66,7 @@ const STAGES = [
   { from: 6, name: 'CHALLENGING', color: 0xa78bfa, css: '#a78bfa', hp: 1.15, extra: 1, tough: 0.3, clock: 7, speed: 20, creep: 0.08, gold: 0.3 },
   { from: 13, name: 'HARD', color: 0xfb923c, css: '#fb923c', hp: 1.5, extra: 1, tough: 0.42, clock: 6, speed: 22, creep: 0.11, gold: 0.3 },
   { from: 22, name: 'EXTREME', color: 0xf43f5e, css: '#f43f5e', hp: 1.95, extra: 2, tough: 0.55, clock: 5, speed: 24, creep: 0.15, gold: 0.35 },
+  { from: 34, name: 'INSANE', color: 0xe879f9, css: '#e879f9', hp: 2.5, extra: 2, tough: 0.68, clock: 4, speed: 26, creep: 0.2, gold: 0.4 },
 ] as const;
 const stageIndex = (turn: number) => STAGES.reduce((k, st, i) => (turn >= st.from ? i : k), 0);
 
@@ -104,6 +108,12 @@ interface Ball {
   inside: number;
   /** Last brick a fireball burned (one hit per brick per pass). */
   burned: number;
+  /** The first ball of the volley (bank shots are scored on it). */
+  lead?: boolean;
+  /** Side-wall bounces before its first brick contact. */
+  walls?: number;
+  /** It has touched a brick. */
+  touched?: boolean;
 }
 
 /** Brick colour by toughness: cyan → violet → hot pink. */
@@ -550,6 +560,8 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
       let creep = 0;
       let aimTime = 0; // seconds since this shot's clock started
       let rowBreaks = new WeakMap<(Cell | null)[], number>(); // bricks broken per row, this volley
+      let volleyClears = 0; // row clears this volley
+      let sweep = 0; // back-to-back volleys with a row clear
       const seen = new Set<PowerKind>();
       const s = { score: 0, playing: false, book: new ScoreBook(), broken: 0, bestVolley: 0, powers: 0, volleyBreaks: 0 };
       const launchY = ROWS - 0.02;
@@ -603,6 +615,8 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
       };
 
       const reset = () => {
+        sweep = 0;
+        volleyClears = 0;
         rng = mulberry32(seedRef.current ?? randomSeed());
         grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null));
         turn = 1;
@@ -727,6 +741,7 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
         fireTimer = 0;
         volleyTime = 0;
         volleyHits = 0;
+        volleyClears = 0;
         s.volleyBreaks = 0;
         splits = 0;
         nextLaunchX = null;
@@ -743,11 +758,14 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
       };
 
       // ------------------------------------------------------------- physics (board units)
-      const hitBrick = (row: number, colIdx: number, c: Brick, dmg = 1) => {
+      const hitBrick = (row: number, colIdx: number, c: Brick, dmg = 1, ball?: Ball) => {
         if (grid[row]?.[colIdx] !== c) return;
         c.hp -= dmg;
         c.flash = 1;
         volleyHits += 1;
+        // BANK SHOT: the lead ball's first brick contact, after a side wall, breaks the brick
+        const bank = !!ball?.lead && !ball.touched && (ball.walls ?? 0) >= 1 && c.hp <= 0;
+        if (ball) ball.touched = true;
         if (volleyHits % 3 === 0) sound.playScore(1 + Math.min(1.2, volleyHits / 60));
         if (c.hp <= 0) {
           grid[row][colIdx] = null;
@@ -763,7 +781,13 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
           const rw = grid[row];
           const nb = (rowBreaks.get(rw) ?? 0) + 1;
           rowBreaks.set(rw, nb);
+          if (bank && s.playing) {
+            const bp = award({ 'Bank shots': 2 });
+            popAt(colIdx + 0.5, row + 0.5 + creep - 0.7, `BANK SHOT +${bp}`, '#fde047', 'md');
+            sound.playCombo(1);
+          }
           if (nb >= 2 && !rw.some((x) => x?.kind === 'brick')) {
+            volleyClears += 1;
             const rc = award({ 'Row clears': 2 });
             popAt(COLS / 2, row + 0.5 + creep, `ROW CLEAR +${rc}`, '#34d399', 'md');
             for (let k = 0; k < COLS; k++) particles.emit(tmp.set(wx(k + 0.5), BRICK_H / 2, wz(row + 0.5 + creep)), 0x34d399, { count: 5, speed: 3, life: 0.5 });
@@ -897,9 +921,11 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
         if (b.x < R) {
           b.x = R;
           b.vx = Math.abs(b.vx);
+          if (!b.touched) b.walls = (b.walls ?? 0) + 1;
         } else if (b.x > COLS - R) {
           b.x = COLS - R;
           b.vx = -Math.abs(b.vx);
+          if (!b.touched) b.walls = (b.walls ?? 0) + 1;
         }
         if (b.y < R) {
           b.y = R;
@@ -937,7 +963,7 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
               const key = row * COLS + c2;
               if (b.burned !== key) {
                 b.burned = key;
-                hitBrick(row, c2, c, 2);
+                hitBrick(row, c2, c, 2, b);
               }
               continue;
             }
@@ -960,7 +986,7 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
               else if (m === 2) (b.y = y0 - R), (b.vy = -Math.abs(b.vy));
               else (b.y = y1 + R), (b.vy = Math.abs(b.vy));
             }
-            hitBrick(row, c2, c);
+            hitBrick(row, c2, c, 1, b);
             b.inside = touching;
             return; // one hit per substep
           }
@@ -978,6 +1004,16 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
         pendingBalls = 0;
         launchX = nextLaunchX ?? launchX;
         s.bestVolley = Math.max(s.bestVolley, volleyHits);
+        // SWEEP CHAIN: row clears in back-to-back volleys
+        if (s.playing) {
+          if (volleyClears > 0) {
+            sweep += 1;
+            if (sweep >= 2) {
+              const sp = award({ 'Sweep chains': sweep - 1 });
+              popups.current?.banner(`SWEEP CHAIN ×${sweep} +${sp}`, '#34d399');
+            }
+          } else sweep = 0;
+        }
         if (volleyHits >= 25) popups.current?.banner(volleyHits >= 60 ? `MEGA VOLLEY ${volleyHits}` : `${volleyHits} HIT VOLLEY`, '#22d3ee');
         // Lasers, fire and split that fired this volley are spent.
         for (const rw of grid) rw.forEach((c, i) => c && c.kind !== 'brick' && c.used && (rw[i] = null));
@@ -1128,7 +1164,7 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
           // Big volleys fire faster so 100+ balls still leave in about two seconds.
           const gap = Math.min(FIRE_GAP, 1.6 / Math.max(1, ballCount));
           while (toFire > 0 && fireTimer <= 0) {
-            balls.push({ x: launchX, y: launchY - 0.01, vx: Math.cos(fireAngle) * base, vy: -Math.sin(fireAngle) * base, live: true, fire: false, inside: -1, burned: -1 });
+            balls.push({ x: launchX, y: launchY - 0.01, vx: Math.cos(fireAngle) * base, vy: -Math.sin(fireAngle) * base, live: true, fire: false, inside: -1, burned: -1, lead: toFire === ballCount, walls: 0, touched: false });
             toFire -= 1;
             fireTimer += gap / speedMul;
           }
@@ -1374,6 +1410,8 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
           { label: 'Gold brick', value: '5', tone: 'gold' },
           { label: 'Row clear', value: '+2', tone: 'bonus' },
           { label: 'Quick shot (under 2s)', value: '+1', tone: 'bonus' },
+          { label: 'Bank shot (lead ball off a wall)', value: '+2', tone: 'bonus' },
+          { label: 'Sweep chain (clears back to back)', value: '+1 a volley', tone: 'bonus' },
           { label: 'Power-up', value: '+1', tone: 'bonus' },
           { label: 'Board clear', value: '5', tone: 'jackpot' },
           { label: '5 breaks a volley', value: '×2', tone: 'fire' },
@@ -1385,7 +1423,7 @@ export default function BrickBlitz3DGame({ avatar, onFinish, seed, rival, match,
         { icon: <Hand className="w-6 h-6" />, label: 'Release to fire' },
         { icon: <Zap className="w-6 h-6" />, label: 'Grab balls & power-ups' },
       ]}
-      scoring={`Endless — survive as many rows as you can. The wall creeps toward you while you aim and drops a row after every volley, so aim fast and sure. Four stages: Easy → Challenging (row 6) → Hard (row 13) → Extreme (row 22); each one hardens and fills the wall, creeps it faster, speeds the balls and shortens the shot clock (8s → 5s — it fires for you when it runs out). The run ends when the wall reaches the red line with no shields left. Start with ${START_BALLS} balls. Brick 1 · row survived 1 · tough brick or star 3 · GOLD brick 5 · ROW CLEAR +2 (empty a row in one volley) · QUICK SHOT +1 (fire within 2s) · power-up +1 · 5 breaks in one volley = ON FIRE ×2 · board clear +5. New power-ups unlock as you go deeper: ${POWER_KINDS.map((k) => POWERS[k].name.toLowerCase()).join(', ')}. Tap during a volley to fast-forward.`}
+      scoring={`Endless — survive as many rows as you can. The wall creeps toward you while you aim and drops a row after every volley, so aim fast and sure. Five stages: Easy → Challenging (row 6) → Hard (row 13) → Extreme (row 22) → Insane (row 34); each one hardens and fills the wall, creeps it faster, speeds the balls and shortens the shot clock (8s → 4s — it fires for you when it runs out). The run ends when the wall reaches the red line with no shields left. Start with ${START_BALLS} balls. Brick 1 · row survived 1 · tough brick or star 3 · GOLD brick 5 · ROW CLEAR +2 (empty a row in one volley) · QUICK SHOT +1 (fire within 2s) · BANK SHOT +2 (your first ball breaks a brick with its first hit after bouncing off a side wall) · SWEEP CHAIN (row clears in back-to-back volleys: +1 per volley in the chain) · power-up +1 · 5 breaks in one volley = ON FIRE ×2 · board clear +5. New power-ups unlock as you go deeper: ${POWER_KINDS.map((k) => POWERS[k].name.toLowerCase()).join(', ')}. Tap during a volley to fast-forward.`}
     />
   );
 }

@@ -36,6 +36,9 @@ type GemSurge3DProps = GameProps;
  *  · One SHUFFLE to start (+1 for every PRISM you make): used automatically when you're stuck.
  * Score (small numbers): 1 a gem · each cascade step +1 a gem · LINE +1 · BOMB +2 · PRISM +3 ·
  * ×2 power · last 10 s CLUTCH ×2. Same seeded board for every player.
+ * Speed + planning: SURGE — every matching move made within 2.5 s of the board settling builds
+ * your surge; at 5 every point is ×2 until you hesitate or swap without a match (that also costs
+ * 1 second). POWER COMBO: swap two power gems into each other to set both off (+3).
  */
 const ROWS = 7;
 const COLS = 7;
@@ -47,6 +50,9 @@ const GEM_SCALE = 0.88;
 const GEM_SECONDS = 120;
 const START_SHUFFLES = 1;
 const X2_SECONDS = 6;
+/** Seconds after the board settles to make your next match and keep the SURGE going. */
+const SURGE_WINDOW = 2.5;
+const SURGE_FIRE = 5;
 type Special = 'line-h' | 'line-v' | 'bomb' | 'prism' | 'clock' | 'x2';
 const PRISM = 99; // a prism's colour matches nothing: you swap it to set it off
 const BOARD_CENTER = new THREE.Vector3(ORIGIN.x + ((COLS - 1) * SPACING) / 2, ORIGIN.y - ((ROWS - 1) * SPACING) / 2, 0);
@@ -73,18 +79,18 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
   const stableAvatar = useStructuralMemo(avatar);
   const onFinishRef = useLatest(onFinish);
   const [phase, setPhase] = useState<Phase>('ready');
-  const [hud, pushHud] = useThrottledHud({ score: 0, combo: 0, bestCombo: 0, timeLeft: GEM_SECONDS, clutch: false, shuffles: START_SHUFFLES, x2: 0 });
+  const [hud, pushHud] = useThrottledHud({ score: 0, combo: 0, bestCombo: 0, timeLeft: GEM_SECONDS, clutch: false, shuffles: START_SHUFFLES, x2: 0, surge: 0 });
   const popups = useRef<PopupApi | null>(null);
   const inputRef = useRef<{ down: (x: number, y: number) => void; swipe: (s: Swipe) => void; tap: () => void }>({ down: () => {}, swipe: () => {}, tap: () => {} });
   const resetWorldRef = useRef<() => void>(() => {});
-  const fresh = () => ({ playing: true, score: 0, combo: 0, bestCombo: 0, timeLeft: GEM_SECONDS, clutchAnnounced: false, moves: 0, cleared: 0, book: new ScoreBook(), shuffles: START_SHUFFLES, x2: 0 });
+  const fresh = () => ({ playing: true, score: 0, combo: 0, bestCombo: 0, timeLeft: GEM_SECONDS, clutchAnnounced: false, moves: 0, cleared: 0, book: new ScoreBook(), shuffles: START_SHUFFLES, x2: 0, surge: 0, clock: 0, readyAt: 0 });
   const sim = useRef({ ...fresh(), playing: false });
 
   const startGame = useCallback(() => {
     Object.assign(sim.current, fresh());
     rngRef.current = mulberry32(seedRef.current ?? randomSeed());
     resetWorldRef.current();
-    pushHud({ score: 0, combo: 0, bestCombo: 0, timeLeft: GEM_SECONDS, clutch: false, shuffles: START_SHUFFLES, x2: 0 }, true);
+    pushHud({ score: 0, combo: 0, bestCombo: 0, timeLeft: GEM_SECONDS, clutch: false, shuffles: START_SHUFFLES, x2: 0, surge: 0 }, true);
     setPhase('playing');
   }, [pushHud, seedRef]);
 
@@ -468,7 +474,7 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
         if (raw <= 0) return 0;
         const boost = s.x2 > 0 ? 2 : 1;
         if (boost > 1) parts['×2 power'] = raw;
-        const a = award(raw * boost, { timeLeft: s.timeLeft });
+        const a = award(raw * boost, { timeLeft: s.timeLeft, streak: s.surge >= SURGE_FIRE ? s.surge : 0 });
         s.book.record(a, parts);
         s.score = s.book.score;
         const sp = engine.toScreen(at);
@@ -532,12 +538,17 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
       };
 
       /** Clear matches (forming power gems), drop, refill — and keep chaining until stable. */
-      const resolve = (prismPair?: [Gem, Gem]) => {
+      const resolve = (prismPair?: [Gem, Gem], powerPair?: [Gem, Gem]) => {
         const s = sim.current;
         let matched = new Set<Gem>();
         const make: { g: Gem; special: Special }[] = [];
         let colourHit: number | undefined;
-        if (prismPair) {
+        if (powerPair) {
+          // POWER COMBO: two power gems swapped into each other both go off
+          powerPair.forEach((g) => matched.add(g));
+          addPoints({ 'Power combos': 3 }, powerPair[0].mesh.position.clone().lerp(powerPair[1].mesh.position, 0.5), 'gold');
+          popups.current?.banner('POWER COMBO', '#f0abfc');
+        } else if (prismPair) {
           const [p, other] = prismPair;
           matched.add(p);
           colourHit = other.colorIdx === PRISM ? Math.floor(rngRef.current() * colorCount()) : other.colorIdx;
@@ -568,6 +579,7 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
         if (!matched.size || !s.playing) {
           busy = false;
           idle = 0;
+          s.readyAt = s.clock;
           hint = null;
           if (s.playing && !findMove()) {
             if (s.shuffles > 0) {
@@ -654,12 +666,32 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
         place(a, br, bc);
         place(b, ar, ac);
         lastMoved = [a, b];
+        const s0 = sim.current;
+        const quick = s0.clock - s0.readyAt <= SURGE_WINDOW;
+        const surgeUp = () => {
+          s0.surge = quick ? s0.surge + 1 : 1;
+          if (s0.surge === SURGE_FIRE) popups.current?.banner('SURGE ×2', '#f43f5e');
+          pushHud({ surge: s0.surge }, true);
+        };
+        const isPower = (g: Gem) => g.special === 'line-h' || g.special === 'line-v' || g.special === 'bomb';
         later(0.13, () => {
           if (a.colorIdx === PRISM || b.colorIdx === PRISM) {
+            surgeUp();
             resolve(a.colorIdx === PRISM ? [a, b] : [b, a]);
+          } else if (isPower(a) && isPower(b)) {
+            surgeUp();
+            resolve(undefined, [a, b]);
           } else if (findRuns().length) {
+            surgeUp();
             resolve();
           } else {
+            // no match: the swap bounces back, the surge is lost and it costs a second
+            if (s0.surge >= SURGE_FIRE) popups.current?.banner('SURGE LOST', '#94a3b8');
+            s0.surge = 0;
+            s0.timeLeft = Math.max(0.5, s0.timeLeft - 1);
+            const sp = engine.toScreen(a.mesh.position);
+            popups.current?.pop('−1s', sp.x, sp.y, { color: '#fb7185', size: 'sm' });
+            pushHud({ surge: 0 }, true);
             place(a, ar, ac);
             place(b, br, bc);
             lastMoved = [];
@@ -762,6 +794,13 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
         }
 
         if (s.playing) {
+          s.clock += dt;
+          // hesitate with a settled board and the surge fades
+          if (s.surge > 0 && !busy && s.clock - s.readyAt > SURGE_WINDOW) {
+            if (s.surge >= SURGE_FIRE) popups.current?.banner('SURGE LOST', '#94a3b8');
+            s.surge = 0;
+            pushHud({ surge: 0 }, true);
+          }
           s.timeLeft -= dt;
           if (!s.clutchAnnounced && s.timeLeft <= CLUTCH_SECONDS) {
             s.clutchAnnounced = true;
@@ -844,6 +883,11 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
         🔀 {hud.shuffles}
       </span>
       {hud.x2 > 0 && <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-black whitespace-nowrap animate-pulse">×2 · {hud.x2}s</span>}
+      {hud.surge > 0 && (
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap ${hud.surge >= SURGE_FIRE ? 'bg-rose-500 text-white' : 'bg-black/50 text-amber-200'}`} data-testid="gem-surge-streak">
+          {hud.surge >= SURGE_FIRE ? `SURGE ×2 · ${hud.surge}` : `SURGE ${hud.surge}`}
+        </span>
+      )}
       {hud.combo > 1 && <span className="px-2 py-0.5 rounded-full bg-fuchsia-400 text-black text-[11px] font-black whitespace-nowrap">CASCADE ×{hud.combo}</span>}
     </>
   );
@@ -879,6 +923,9 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
           { label: '4 → LINE', value: '+1', tone: 'bonus' },
           { label: 'L/T → BOMB', value: '+2', tone: 'bonus' },
           { label: '5 → PRISM', value: '+3', tone: 'gold' },
+          { label: 'Two power gems swapped', value: '+3', tone: 'gold' },
+          { label: '5 quick matches (SURGE)', value: '×2', tone: 'fire' },
+          { label: 'Swap with no match', value: '−1s', tone: 'bad' },
           { label: '⏱ / ×2 gems', value: 'power', tone: 'jackpot' },
         ],
         ends: '2 min (+5s per ⏱ gem) · or no moves left · 🔀 shuffle saves you once',
@@ -888,7 +935,7 @@ export default function GemSurge3DGame({ avatar, onFinish, seed, rival, match, o
         { icon: <Sparkles className="w-6 h-6" />, label: 'Match 4+ = power gem' },
         { icon: <Shuffle className="w-6 h-6" />, label: 'No moves = game over' },
       ]}
-      scoring="Match 3 or more gems on a 7×7 board. 1 point a gem · each cascade step +1 a gem. Big matches build power gems: 4 in a row → LINE gem (+1; clears its row or column when matched), an L or T shape → BOMB gem (+2; clears 3×3), 5 in a row → PRISM (+3; swap it with any gem to clear every gem of that colour — and it earns a shuffle). Power objects drop in: ⏱ gems add 5 seconds, ×2 gems double your points for 6 seconds. Last 10 s CLUTCH ×2. The run lasts 2 minutes — or ends as soon as no move is left; you start with 1 shuffle that's used automatically when you're stuck. Same board for every player, so the best planner wins."
+      scoring="Match 3 or more gems on a 7×7 board. 1 point a gem · each cascade step +1 a gem. Big matches build power gems: 4 in a row → LINE gem (+1; clears its row or column when matched), an L or T shape → BOMB gem (+2; clears 3×3), 5 in a row → PRISM (+3; swap it with any gem to clear every gem of that colour — and it earns a shuffle). Power objects drop in: ⏱ gems add 5 seconds, ×2 gems double your points for 6 seconds. Last 10 s CLUTCH ×2. The run lasts 2 minutes — or ends as soon as no move is left; you start with 1 shuffle that's used automatically when you're stuck. Speed counts too: make each match within 2.5 seconds of the board settling to build a SURGE — at 5 in a row every point is doubled until you hesitate. A swap that makes no match bounces back, breaks your surge and costs 1 second. Swap two power gems into each other for a POWER COMBO (+3, both go off). Same board for every player, so the fastest, sharpest planner wins."
     />
   );
 }

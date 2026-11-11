@@ -3,6 +3,8 @@ import { AppError, CONFIG } from '@/lib/server/engine';
 import { gameDispatch, int, str } from '@/lib/server/dispatch';
 import { caller, cashMode, clock, engine, errorResponse, geo, json, siteOrigin, stripe, testBackend, vetPhone } from '@/lib/server/backend';
 
+const CALLS = new Map<string, number[]>();
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +24,16 @@ export async function POST(req: Request) {
     const cash = cashMode();
     const cashOpts = { ...where, cashEnabled: cash !== 'off' };
     const uid = who.uid;
+    // Per-player burst limit on every call (per server instance), on top of the per-action limits
+    // the engine enforces in the database.
+    if (!testBackend()) {
+      const t = Date.now();
+      const recent = (CALLS.get(uid) ?? []).filter((x) => x > t - 60_000);
+      if (recent.length >= 240) throw new AppError('rate_limited', 429);
+      recent.push(t);
+      CALLS.set(uid, recent);
+      if (CALLS.size > 5000) CALLS.clear();
+    }
 
     switch (fn) {
       case 'me': {
@@ -86,7 +98,7 @@ export async function POST(req: Request) {
       }
       case 'kycStart': {
         const s = stripe();
-        if (!s) throw new AppError('cash_disabled', 403);
+        if (cash === 'off' || !s) throw new AppError('cash_disabled', 403);
         const v = await s.identity.verificationSessions.create({
           type: 'document',
           metadata: { uid },
@@ -98,7 +110,7 @@ export async function POST(req: Request) {
       }
       case 'payoutsOnboard': {
         const s = stripe();
-        if (!s) throw new AppError('cash_disabled', 403);
+        if (cash === 'off' || !s) throw new AppError('cash_disabled', 403);
         const { user } = await eng.depositAllowance(uid);
         let account = user.stripeAccountId;
         if (!account) {
@@ -116,7 +128,7 @@ export async function POST(req: Request) {
       }
       case 'withdraw': {
         const s = stripe();
-        if (!s) throw new AppError('cash_disabled', 403);
+        if (cash === 'off' || !s) throw new AppError('cash_disabled', 403);
         const cents = int(args.cents, 'amount');
         const id = await eng.requestWithdrawal(uid, cents);
         const { user } = await eng.depositAllowance(uid);

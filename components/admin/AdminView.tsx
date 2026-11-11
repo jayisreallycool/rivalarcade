@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { userStore, errorText } from '@/lib/user-store';
-import { Loader2, RefreshCw, Search, ShieldAlert, ScrollText, Users } from 'lucide-react';
+import { Loader2, RefreshCw, Search, ShieldAlert, ScrollText, Users, Flag } from 'lucide-react';
 
 type Overview = {
   players: number;
@@ -29,7 +29,7 @@ type Rec = Record<string, unknown>;
  */
 export default function AdminView() {
   const [ov, setOv] = useState<Overview | null>(null);
-  const [tab, setTab] = useState<'players' | 'reports' | 'audit'>('players');
+  const [tab, setTab] = useState<'players' | 'flags' | 'reports' | 'audit'>('players');
   const [err, setErr] = useState<string | null>(null);
   const loadOv = useCallback(async () => {
     try {
@@ -87,6 +87,7 @@ export default function AdminView() {
         {(
           [
             ['players', 'Players', <Users key="u" className="w-3.5 h-3.5" />],
+            ['flags', 'Flagged', <Flag key="f" className="w-3.5 h-3.5" />],
             ['reports', 'Reports', <ShieldAlert key="r" className="w-3.5 h-3.5" />],
             ['audit', 'Audit log', <ScrollText key="a" className="w-3.5 h-3.5" />],
           ] as const
@@ -97,6 +98,7 @@ export default function AdminView() {
         ))}
       </div>
       {tab === 'players' && <Players onChange={loadOv} />}
+      {tab === 'flags' && <Flagged />}
       {tab === 'reports' && <Reports onChange={loadOv} />}
       {tab === 'audit' && <Audit />}
     </div>
@@ -257,6 +259,66 @@ function Reports({ onChange }: { onChange: () => void }) {
           ) : (
             <div className="mt-1 text-xs text-emerald-300">Resolved: {String(r.resolution)}</div>
           )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const FLAG_TEXT: Record<string, string> = {
+  pair_farming: 'Many matches vs the same opponent in a day',
+  repeat_rejects: 'Several rejected runs in a day',
+  rapid_rating: 'Unusually fast rating climb',
+  shared_device: 'Shares a device with another account',
+  manual: 'Flagged by a moderator',
+};
+
+/** Accounts flagged by the automated integrity checks or by a moderator. */
+function Flagged() {
+  const [rows, setRows] = useState<Rec[] | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(async () => setRows((await userStore.social<{ rows: Rec[] }>('adminSuspicious')).rows), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const act = async (uid: string, action: string) => {
+    const reason = window.prompt('Note (saved to the audit log):');
+    if (!reason) return;
+    try {
+      await userStore.social('adminModerate', { uid, action, reason });
+      await load();
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  if (!rows) return <Loader2 className="w-5 h-5 text-white/40 animate-spin" />;
+  return (
+    <div className="space-y-2" data-testid="admin-flagged">
+      {msg && <p className="text-xs text-amber-300">{msg}</p>}
+      {rows.length === 0 && <p className="text-sm text-white/45">No flagged accounts.</p>}
+      {rows.map((r) => (
+        <div key={String(r.uid)} className="ra-panel rounded-xl p-3 text-sm">
+          <div className="flex justify-between">
+            <span className="font-black text-white">
+              {String(r.username)} {r.hold ? <span className="text-[10px] text-amber-300">· ON HOLD</span> : null} {r.banned ? <span className="text-[10px] text-rose-300">· SUSPENDED</span> : null}
+            </span>
+            <span className="text-xs text-white/45 tabular-nums">
+              {String(r.rating)} · {String(r.wins)}W/{String(r.losses)}L
+            </span>
+          </div>
+          <ul className="mt-1 text-xs text-white/60 list-disc pl-4">
+            {(r.riskFlags as string[]).map((f) => (
+              <li key={f}>{FLAG_TEXT[f] ?? (f.startsWith('run:') ? `Run rejected by anti-cheat (${f.slice(4)})` : f)}</li>
+            ))}
+          </ul>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button onClick={() => act(String(r.uid), r.hold ? 'release' : 'hold')} className="h-8 px-3 rounded-full bg-white/[0.08] text-white text-xs font-black">
+              {r.hold ? 'Release to leaderboards' : 'Hold from leaderboards'}
+            </button>
+            <button onClick={() => act(String(r.uid), 'clear')} className="h-8 px-3 rounded-full bg-emerald-500/15 text-emerald-200 text-xs font-black">
+              Clear flags
+            </button>
+          </div>
         </div>
       ))}
     </div>

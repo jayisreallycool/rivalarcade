@@ -251,7 +251,7 @@ export class Social {
     const now = this.now;
     const take = (rows: Pub[]) =>
       rows
-        .filter((p) => !p.banned && p.username)
+        .filter((p) => !p.banned && !p.hold && p.username)
         .slice(0, 50)
         .map((p, i) => ({ ...card(p, now), place: i + 1, crowns: p.crowns, bestStreak: p.bestStreak, xp: p.xp, value: 0 }));
     const q = async (field: string) => (await this.store.query<Pub>('public', { orderBy: [field, 'desc'], limit: 200 })).map((r) => r.data);
@@ -403,6 +403,42 @@ export class Social {
     });
   }
 
+  /** Moderation queue: accounts with automated or manual integrity flags. */
+  async adminSuspicious(uid: string) {
+    this.admin(uid);
+    const rows = (await this.store.query<UserDoc>('users', { where: [['flagged', '==', true]], limit: 200 })).map((r) => r.data);
+    return rows
+      .map((u) => ({ uid: u.uid, username: u.username, riskFlags: u.riskFlags, hold: u.hold === true, banned: u.banned, rating: u.rating, wins: u.wins, losses: u.losses, matches: u.matches, lastSeen: u.lastSeen ?? null }))
+      .sort((a, b) => b.riskFlags.length - a.riskFlags.length);
+  }
+
+  /** Manual moderation: add a flag, clear all flags, or hold/release from leaderboards. Audited. */
+  async adminModerate(uid: string, target: string, action: 'flag' | 'clear' | 'hold' | 'release', note: string) {
+    this.admin(uid);
+    if (!note.trim()) fail('reason_required');
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const u = await tx.get<UserDoc>(P.user(target));
+      if (!u) fail('not_found', 404);
+      const x = u!;
+      if (action === 'flag') {
+        if (!x.riskFlags.includes('manual')) x.riskFlags.push('manual');
+        x.flagged = true;
+      } else if (action === 'clear') {
+        x.riskFlags = [];
+        x.flagged = false;
+      } else x.hold = action === 'hold';
+      putUser(tx, x, now);
+      this.audit(tx, uid, `moderate_${action}`, target, { note });
+    });
+  }
+
+  /** The immutable result record for a contest (written once at settlement). */
+  async adminResult(uid: string, contestId: string) {
+    this.admin(uid);
+    return (await this.store.get<Data>(`results/${contestId}`)) ?? fail('not_found', 404);
+  }
+
   async adminAudit(uid: string) {
     this.admin(uid);
     return (await this.store.query<Data>('audit', { orderBy: ['at', 'desc'], limit: 100 })).map((r) => r.data);
@@ -464,6 +500,16 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
     case 'adminResolveReport':
       await so.adminResolveReport(uid, s(args.id, 'id', 80), s(args.resolution, 'resolution', 300));
       return { ok: true };
+    case 'adminSuspicious':
+      return { rows: await so.adminSuspicious(uid) };
+    case 'adminModerate': {
+      const action = s(args.action, 'action', 10) as 'flag' | 'clear' | 'hold' | 'release';
+      if (!['flag', 'clear', 'hold', 'release'].includes(action)) fail('bad_action');
+      await so.adminModerate(uid, s(args.uid, 'uid', 128), action, s(args.reason, 'reason', 300));
+      return { ok: true };
+    }
+    case 'adminResult':
+      return await so.adminResult(uid, s(args.contestId, 'contest', 80));
     case 'adminAudit':
       return { rows: await so.adminAudit(uid) };
     default:

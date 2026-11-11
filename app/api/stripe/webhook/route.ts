@@ -1,5 +1,5 @@
 import type Stripe from 'stripe';
-import { engine, errorResponse, json, stripe } from '@/lib/server/backend';
+import { cashMode, engine, errorResponse, json, stripe } from '@/lib/server/backend';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,6 +12,8 @@ export async function POST(req: Request) {
   const s = stripe();
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!s || !secret) return json({ error: 'not_configured' }, 503);
+  // Real-money play is off: never move balances from Stripe events, even correctly signed ones.
+  if (cashMode() === 'off') return json({ error: 'cash_disabled' }, 403);
   let event: Stripe.Event;
   try {
     event = s.webhooks.constructEvent(await req.text(), req.headers.get('stripe-signature') ?? '', secret);

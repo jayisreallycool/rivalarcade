@@ -462,8 +462,24 @@ async function play(uid, cid, score, secs = 61) {
   await so.adminSetBan('lg', 'p1', false, 'appeal');
   const log = await so.adminAudit('lg');
   assert.deepStrictEqual(log.map((x) => x.action).sort(), ['adjust_coins', 'resolve_report', 'restore', 'suspend']);
+  // immutable result record + moderation queue + leaderboard hold
+  const res = await store.get(`results/${ch1}`);
+  assert.ok(res && res.standings.length === 2 && res.standings.find((x) => x.uid === 'p1').rank === 1, 'result record written at settlement');
+  let overwrote = true;
+  await store.run(async (tx) => tx.create(`results/${ch1}`, { forged: true })).catch(() => (overwrote = false));
+  assert.strictEqual(overwrote, false, 'result records are create-once');
+  await rejects(so.adminSuspicious('p1'), 'forbidden');
+  await so.adminModerate('lg', 'p2', 'flag', 'odd pattern');
+  assert.ok((await so.adminSuspicious('lg')).some((x) => x.uid === 'p2' && x.riskFlags.includes('manual')));
+  await so.adminModerate('lg', 'p1', 'hold', 'review results');
+  assert.ok(!(await so.leaderboard('lg', 'wins')).some((r) => r.uid === 'p1'), 'held players leave the boards');
+  await so.adminModerate('lg', 'p1', 'release', 'cleared');
+  assert.ok((await so.leaderboard('lg', 'wins')).some((r) => r.uid === 'p1'));
+  await so.adminModerate('lg', 'p2', 'clear', 'false alarm');
+  assert.ok(!(await so.adminSuspicious('lg')).some((x) => x.uid === 'p2'));
   delete process.env.ADMIN_UIDS;
   ok('reports, admin role checks, suspend/restore, coin adjustment, audit log');
+  ok('immutable result records; moderation queue; manual flags; leaderboard holds');
 
   // boards
   for (const b of ['rating', 'peak', 'wins', 'streak', 'xp', 'weekly', 'monthly', 'game:sky-stack']) {

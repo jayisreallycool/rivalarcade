@@ -1,0 +1,10 @@
+rules_version = '2';
+// RivalArcade doesn't let browsers upload or read Cloud Storage directly. Anything stored there is
+// written by the server (Firebase Admin), which bypasses these rules.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

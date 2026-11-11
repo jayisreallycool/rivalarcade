@@ -125,6 +125,10 @@ export interface Daily {
   earned?: number;
   /** Rewarded matches against each opponent today. */
   vs?: Record<string, number>;
+  /** Rejected or under-review runs today. */
+  rejects?: number;
+  /** Rating at the start of the day (for rapid-climb detection). */
+  ratingStart?: number;
 }
 
 export interface UserDoc {
@@ -185,6 +189,10 @@ export interface UserDoc {
   settings?: { publicProfile: boolean; showActivity: boolean };
   friendsCount?: number;
   role?: 'admin';
+  /** Has any risk flag (indexable for the moderation queue). */
+  flagged?: boolean;
+  /** Moderator hold: hidden from leaderboards until cleared. */
+  hold?: boolean;
   lastSeen?: number;
   rate: Record<string, number[]>;
   deposits: { at: number; cents: number }[];
@@ -339,6 +347,17 @@ function rate(u: UserDoc, action: string, max: number, windowMs: number, now: nu
 
 const flag = (u: UserDoc, f: string) => {
   if (!u.riskFlags.includes(f)) u.riskFlags.push(f);
+  u.flagged = true;
+};
+
+/** Automated integrity signals — they flag for human review, they never punish on their own. */
+export const INTEGRITY = {
+  /** Settled 1v1s against the same opponent in one day before both get flagged (win-trading). */
+  pairMatchesPerDay: 6,
+  /** Rejected / under-review runs in one day. */
+  rejectedRunsPerDay: 3,
+  /** Rating gained within one UTC day. */
+  ratingGainPerDay: 250,
 };
 
 export function publicView(u: UserDoc) {
@@ -350,7 +369,7 @@ export function publicView(u: UserDoc) {
     xp: u.xp, level: levelFor(u.xp).level, ratedMatches: u.ratedMatches ?? u.matches, peakRating: u.peakRating ?? u.rating,
     tier: rankFor(u.rating, u.ratedMatches ?? u.matches).tier.id,
     wk: u.period?.wk ?? '', wkWins: u.period?.wkWins ?? 0, mo: u.period?.mo ?? '', moWins: u.period?.moWins ?? 0,
-    private: u.settings?.publicProfile === false, lastSeen: u.lastSeen ?? u.updatedAt, createdAt: u.createdAt,
+    hold: u.hold === true, private: u.settings?.publicProfile === false, lastSeen: u.lastSeen ?? u.updatedAt, createdAt: u.createdAt,
     ...gr,
   };
 }
@@ -368,6 +387,9 @@ function rankSeasonCheck(u: UserDoc, now: number) {
 }
 
 function setRating(u: UserDoc, rating: number, now: number) {
+  const d = daily(u, now);
+  if (d.ratingStart === undefined) d.ratingStart = u.rating;
+  if (rating - d.ratingStart > INTEGRITY.ratingGainPerDay) flag(u, 'rapid_rating');
   u.rating = Math.max(500, rating);
   u.ratedMatches = (u.ratedMatches ?? u.matches) + 1;
   u.peakRating = Math.max(u.peakRating ?? START_RATING, u.rating);
@@ -485,6 +507,8 @@ function finishRun(u: UserDoc, run: RunDoc, score: number, stats: Record<string,
     }
   } else {
     flag(u, `run:${verdict.split(':')[0]}`);
+    d.rejects = (d.rejects ?? 0) + 1;
+    if (d.rejects >= INTEGRITY.rejectedRunsPerDay) flag(u, 'repeat_rejects');
   }
   return xp;
 }
@@ -1017,6 +1041,7 @@ export class Engine {
           const vsKey = c.kind === 'h2h' ? entries.find((o) => o.uid !== e.uid)?.uid ?? '' : '';
           const capped = vsKey && (d.vs?.[vsKey] ?? 0) >= ECONOMY.sameOpponentDaily;
           if (vsKey) d.vs = { ...(d.vs ?? {}), [vsKey]: (d.vs?.[vsKey] ?? 0) + 1 };
+          if (vsKey && (d.vs?.[vsKey] ?? 0) > INTEGRITY.pairMatchesPerDay) flag(u, 'pair_farming');
           e.payout = capped ? 0 : earn(tx, u, e.payout, 'prize', c.id, now);
         } else if (e.payout > 0) post(tx, u, c.currency, e.payout, 'prize', c.id, now);
         let prizeItem: string | null = null;
@@ -1064,6 +1089,11 @@ export class Engine {
         putUser(tx, u, now);
       }
       tx.merge(P.contest(c.id), done);
+      // Append-only result record: written once at settlement, never updated by any code path.
+      tx.create(`results/${c.id}`, {
+        contestId: c.id, kind: c.kind, gameId: c.gameId, currency: c.currency, entry: c.entry, createdAt: c.createdAt, settledAt: now,
+        standings: entries.map((e) => ({ uid: e.uid, username: e.username, score: e.score, rank: e.rank, payout: e.payout, ratingDelta: e.ratingDelta, flagged: e.flagged, finishedAt: e.finishedAt })),
+      });
       return true;
     });
   }

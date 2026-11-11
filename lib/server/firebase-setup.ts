@@ -2,11 +2,8 @@ import { adminApp } from './firestore-store';
 import { FIRESTORE_DB_ID } from '../firestore-db-id';
 
 /**
- * Turns on what sign-in needs, using the server's own Firebase admin key: phone sign-in, this
- * site's address on the allowed list, and the Firestore database. It only ever switches things
- * on (never off, never anything else), so it is safe to run on every health check. Google
- * sign-in can't be switched on from here (Google keeps its secret in the console), so that one
- * is only reported.
+ * Read-only check of the Firebase settings sign-in depends on (phone and Google sign-in, allowed
+ * sites, SMS regions, the database). It never changes any setting — fixes are made in the console.
  */
 
 type Res = { status: number; json: Record<string, unknown> };
@@ -49,7 +46,7 @@ let inFlight: Promise<SetupReport> | null = null;
 let last: { at: number; report: SetupReport } | null = null;
 
 /** Runs at most once every 30 s per server; callers in between get the last result. */
-export function ensureFirebaseSetup(project: string, hosts: string[]): Promise<SetupReport> {
+export function checkFirebaseSetup(project: string, hosts: string[]): Promise<SetupReport> {
   if (last && Date.now() - last.at < 30_000) return Promise.resolve(last.report);
   inFlight ??= run(project, hosts)
     .then((report) => {
@@ -77,17 +74,11 @@ async function run(project: string, hosts: string[]): Promise<SetupReport> {
       rep.authentication = 'ok';
       const signIn = (cfg.json.signIn ?? {}) as { phoneNumber?: { enabled?: boolean } };
       if (signIn.phoneNumber?.enabled) rep.phoneSignIn = 'on';
-      else {
-        const r = await call('PATCH', `${idt}/config?updateMask=signIn.phoneNumber.enabled`, { signIn: { phoneNumber: { enabled: true } } });
-        rep.phoneSignIn = r.status === 200 ? 'switched on just now' : `off — couldn't switch on (${errText(r)})`;
-      }
+      else rep.phoneSignIn = 'off — Firebase → Authentication → Sign-in method → Phone';
       const domains = (cfg.json.authorizedDomains as string[] | undefined) ?? [];
       const missing = hosts.filter((h) => !domains.includes(h));
       if (!missing.length) rep.allowedSites = 'ok';
-      else {
-        const r = await call('PATCH', `${idt}/config?updateMask=authorizedDomains`, { authorizedDomains: [...domains, ...missing] });
-        rep.allowedSites = r.status === 200 ? `added ${missing.join(', ')} just now` : `missing ${missing.join(', ')} — couldn't add (${errText(r)})`;
-      }
+      else rep.allowedSites = `missing ${missing.join(', ')} — Firebase → Authentication → Settings → Authorized domains`;
       // SMS region policy (Identity Platform): report only — change it in the console.
       const sms = cfg.json.smsRegionConfig as { allowByDefault?: { disallowedRegions?: string[] }; allowlistOnly?: { allowedRegions?: string[] } } | undefined;
       const usBlocked = (sms?.allowlistOnly && !(sms.allowlistOnly.allowedRegions ?? []).includes('US')) || !!sms?.allowByDefault?.disallowedRegions?.includes('US');

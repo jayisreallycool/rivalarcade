@@ -235,7 +235,7 @@ ok('canopy swing physics: rope constraint, momentum kept on release, reachable s
   }
   assert(maxD <= rope.L + 0.01, `rope stretched to ${maxD}`);
   assert(speedAtBottom > 2, 'gravity accelerates the swing down');
-  assert(maxAngle > 1.2 && maxAngle < 1.7, `pumping builds a big but controlled arc (${maxAngle})`);
+  assert(maxAngle > 1.2 && maxAngle < 1.75, `pumping builds a big but controlled arc (${maxAngle})`);
   // A catch swings your speed round into the arc instead of killing it.
   const fb = { f: -1, y: 8, vf: 7, vy: 1 };
   const sp0 = Math.hypot(fb.vf, fb.vy);
@@ -244,7 +244,28 @@ ok('canopy swing physics: rope constraint, momentum kept on release, reachable s
   // Release keeps velocity exactly.
   const v0 = { vf: b.vf, vy: b.vy };
   P.step(b, null, null, 1 / 240);
-  assert(Math.abs(b.vf - v0.vf) < 0.01 && b.vy < v0.vy, 'momentum kept on release');
+  assert(Math.abs(b.vf - v0.vf) < 0.04 && b.vy < v0.vy, 'momentum kept on release (plus the gentle forward glide)');
+  // Flow forward: a backwards flight is turned forward by the glide; air is floatier than the swing.
+  const back = { f: 0, y: 12, vf: -4, vy: 0 };
+  for (let k = 0; k < 240; k++) P.step(back, null, null, 1 / 240);
+  assert(back.vf > 0, `backwards flights turn forward within a second (${back.vf.toFixed(2)})`);
+  assert(P.G_AIR < P.G, 'lighter gravity in flight');
+  // Launch: in the window on the upswing you leave faster; outside it nothing changes.
+  const Al = { f: 0, y: 10 };
+  const inWin = P.swingState(Al, 1.4, P.LAUNCH_SWEET);
+  const sp1 = Math.hypot(inWin.vf, inWin.vy);
+  assert(P.launch(inWin, Al, 3) > 0.9 && Math.hypot(inWin.vf, inWin.vy) > sp1 * 1.15, 'perfect launch adds speed');
+  const low = P.swingState(Al, 1.4, 0.1);
+  const sp2 = Math.hypot(low.vf, low.vy);
+  assert(P.launch(low, Al, 3) === 0 && Math.hypot(low.vf, low.vy) === sp2, 'no launch outside the window');
+  // A swing fast enough to loop lets go by itself at the top (never whips round backwards).
+  const fast = { f: P.ROPE * Math.sin(1.2), y: 10 - P.ROPE * Math.cos(1.2), vf: 6, vy: 14 };
+  assert(P.overTheTop(fast, { anchor: 0, L: P.ROPE, t: 0 }, Al), 'loop swing auto-releases');
+  assert(!P.overTheTop(P.swingState(Al, 1.4, 1.2), { anchor: 0, L: P.ROPE, t: 0 }, Al), 'normal swing keeps holding');
+  // Rescue: falling with nothing ahead, the hook can catch the vine behind (not while rising).
+  const behind = [{ f: 0, y0: 10, bob: 0, bobSpeed: 1, phase: 0 }, { f: 30, y0: 10, bob: 0, bobSpeed: 1, phase: 0 }];
+  assert.strictEqual(P.grabbable({ f: 2.5, y: 8, vf: 1, vy: -6 }, behind, 1, 0, 4), 0, 'rescue catch behind');
+  assert.strictEqual(P.grabbable({ f: 2.5, y: 8, vf: 1, vy: 3 }, behind, 1, 0, 4), -1, 'no backwards catch while rising');
   // Grab: within reach only, never through a bramble, never behind you.
   const pts = [{ f: 3, y0: 10, bob: 0, bobSpeed: 1, phase: 0, bramble: null }, { f: 6, y0: 10, bob: 0, bobSpeed: 1, phase: 0 }];
   assert.strictEqual(P.grabbable({ f: 1, y: 8 }, pts, 0, 0, 4), 0);

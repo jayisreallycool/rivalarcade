@@ -19,13 +19,28 @@
  */
 
 export const G = 13;
+/** Lighter gravity in free flight: long, floaty air time between vines. */
+export const G_AIR = 8.5;
+/** Gentle forward glide in the air (m/s²) while you're slower than GLIDE_SPEED: the run always flows right. */
+export const GLIDE = 2.2;
+export const GLIDE_SPEED = 9;
+/** Soft ceiling: above this height flights are pulled back down harder (stay near the vines). */
+export const CEILING = 16;
+/** Most upward speed a launch can leave you with (m/s). */
+export const LAUNCH_MAX_VY = 8.5;
+/** Pumping backwards is weaker: the swing naturally builds forward. */
+export const BACK_PUMP = 0.35;
+/** The backswing loses this share of its speed per second: the swing keeps flowing forward. */
+export const BACK_DRAG = 0.55;
+/** Glide (m/s²) that turns a backwards flight forward again. */
+export const BACK_GLIDE = 7;
 export const WATER_Y = 0;
-export const MAX_SPEED = 21;
+export const MAX_SPEED = 26;
 /** Air drag per second (fraction of speed). */
-export const DRAG = 0.025;
+export const DRAG = 0.018;
 /** The winch pulls a long rope in to this length. */
 export const ROPE = 2.8;
-export const REEL_SPEED = 1.4;
+export const REEL_SPEED = 2.6;
 export const MIN_ROPE = 1.4;
 /** Pumping: tangential push near the bottom of the arc (m/s²), up to this swing size (rad). */
 export const PUMP = 11;
@@ -56,10 +71,10 @@ export interface Stage {
 }
 
 export const STAGES: Stage[] = [
-  { name: 'SLOW', from: 0, reach: 3.8, speed: 1, gap: [2.7, 3.4], dy: 1.8, bob: 0, bramble: 0, pad: 0.12, fire: 3.0, color: '#4ade80' },
-  { name: 'MIDDLE', from: 20, reach: 3.6, speed: 1.05, gap: [3.0, 3.9], dy: 2.3, bob: 0.25, bramble: 0, pad: 0.09, fire: 2.7, color: '#facc15' },
-  { name: 'FINAL', from: 50, reach: 3.35, speed: 1.12, gap: [3.5, 4.6], dy: 2.8, bob: 0.6, bramble: 0, pad: 0.05, fire: 2.2, color: '#fb923c' },
-  { name: 'CRAZY', from: 90, reach: 3.15, speed: 1.2, gap: [4.0, 5.3], dy: 3.1, bob: 0.9, bramble: 0, pad: 0.03, fire: 1.8, color: '#f43f5e' },
+  { name: 'SLOW', from: 0, reach: 6.6, speed: 1, gap: [2.7, 3.4], dy: 1.8, bob: 0, bramble: 0, pad: 0.12, fire: 3.0, color: '#4ade80' },
+  { name: 'MIDDLE', from: 20, reach: 6.3, speed: 1.05, gap: [3.0, 3.9], dy: 2.3, bob: 0.25, bramble: 0, pad: 0.09, fire: 2.7, color: '#facc15' },
+  { name: 'FINAL', from: 50, reach: 5.9, speed: 1.12, gap: [3.5, 4.6], dy: 2.8, bob: 0.6, bramble: 0, pad: 0.05, fire: 2.2, color: '#fb923c' },
+  { name: 'CRAZY', from: 90, reach: 5.6, speed: 1.2, gap: [4.0, 5.3], dy: 3.1, bob: 0.9, bramble: 0, pad: 0.03, fire: 1.8, color: '#f43f5e' },
 ];
 
 /**
@@ -74,8 +89,9 @@ export interface Fire {
 }
 export const newFire = (): Fire => ({ heat: 0, front: null });
 /** Advance the fire by `realDt` seconds; returns true if it reached you. */
-export function fireStep(fire: Fire, realDt: number, s: Stage, podF: number, bodyF: number) {
-  fire.heat += realDt;
+export function fireStep(fire: Fire, realDt: number, s: Stage, podF: number, bodyF: number, hanging = true) {
+  // the fire builds while you hang around on a vine — never while you're flying
+  if (hanging || fire.front !== null) fire.heat += realDt;
   if (fire.front === null && fire.heat > s.fire) fire.front = podF - FIRE_START;
   if (fire.front === null) return false;
   fire.front += (FIRE_START / FIRE_APPROACH) * realDt;
@@ -137,7 +153,9 @@ export const ropeAngle = (b: Body, A: { f: number; y: number }) => Math.atan2(b.
  * swing speed kept), the winch (angular momentum kept, so it speeds you up) and the pump.
  */
 export function step(b: Body, rope: Rope | null, A: { f: number; y: number } | null, dt: number) {
-  b.vy -= G * dt;
+  const flying = !rope || !A || Math.hypot(b.f - A.f, b.y - A.y) < rope.L - 0.05;
+  b.vy -= (flying ? (b.y > CEILING ? G_AIR + 14 * Math.min(1, (b.y - CEILING) / 3) : G_AIR) : G) * dt;
+  if (flying && b.vf < GLIDE_SPEED) b.vf += (b.vf < 0 ? BACK_GLIDE : GLIDE) * dt;
   const drag = 1 - DRAG * dt;
   b.vf *= drag;
   b.vy *= drag;
@@ -165,10 +183,11 @@ export function step(b: Body, rope: Rope | null, A: { f: number; y: number } | n
   const ty = df;
   let s = b.vf * tf + b.vy * ty;
   if (Lold > rope.L) s *= Lold / rope.L; // winch: angular momentum is conserved
+  if (s < 0) s *= 1 - BACK_DRAG * dt; // the backswing fades: you flow forward
   // pump near the bottom of the arc, in the direction you're moving, until the swing is big
   const theta = Math.atan2(df, -dy);
   const energyAmp = Math.acos(Math.max(-1, Math.min(1, Math.cos(theta) - (s * s) / (2 * G * rope.L))));
-  if (Math.abs(theta) < 0.6 && energyAmp < PUMP_MAX_AMP) s += Math.sign(s || 1) * PUMP * dt * Math.cos(theta);
+  if (Math.abs(theta) < 0.6 && energyAmp < PUMP_MAX_AMP) s += Math.sign(s || 1) * PUMP * (s >= 0 ? 1 : BACK_PUMP) * dt * Math.cos(theta);
   b.vf = s * tf;
   b.vy = s * ty;
   return capSpeed(b);
@@ -199,13 +218,24 @@ export function blocked(p: { f: number; y: number }, q: { f: number; y: number }
 export function grabbable(b: Body, anchors: Anchor[], from: number, t: number, reach: number) {
   let best = -1;
   let bestD = Infinity;
-  for (let i = Math.max(0, from - 1); i < Math.min(anchors.length, from + 5); i++) {
+  for (let i = Math.max(0, from - 1); i < Math.min(anchors.length, from + 8); i++) {
     const A = anchorPos(anchors[i], t);
     if (A.f < b.f - 1.2) continue;
     const d = Math.hypot(A.f - b.f, A.y - b.y);
-    if (d > reach || d >= bestD || A.y < b.y + 0.3) continue;
+    if (d > reach || d >= bestD || A.y < b.y + 0.15) continue;
     const brs = [anchors[i - 1]?.bramble, anchors[i]?.bramble];
     if (brs.some((br) => blocked(b, A, br))) continue;
+    best = i;
+    bestD = d;
+  }
+  if (best >= 0 || !(b.vy < -2)) return best;
+  // rescue: falling with nothing ahead in reach — the hook can catch a vine behind you (you lose
+  // time and flow, but not the run)
+  for (let i = Math.max(0, from - 4); i < Math.min(anchors.length, from + 1); i++) {
+    const A = anchorPos(anchors[i], t);
+    const d = Math.hypot(A.f - b.f, A.y - b.y);
+    if (d > reach || d >= bestD || A.y < b.y + 0.15) continue;
+    if ([anchors[i - 1]?.bramble, anchors[i]?.bramble].some((br) => blocked(b, A, br))) continue;
     best = i;
     bestD = d;
   }
@@ -216,14 +246,14 @@ export function grabbable(b: Body, anchors: Anchor[], from: number, t: number, r
 export const GRAB_KEEP = 0.96;
 
 /** Launch window: rope angle forward of the pivot (rad) and the sweet spot inside it. */
-export const LAUNCH_MIN = 0.42;
-export const LAUNCH_MAX = 1.15;
+export const LAUNCH_MIN = 0.3;
+export const LAUNCH_MAX = 1.25;
 export const LAUNCH_SWEET = 0.78;
 /** Extra speed from a launch: base share + this much per flow level, times launch quality. */
-export const LAUNCH_BASE = 0.12;
-export const LAUNCH_FLOW = 0.03;
+export const LAUNCH_BASE = 0.22;
+export const LAUNCH_FLOW = 0.05;
 /** Upward kick (m/s) on a launch, times quality. */
-export const LAUNCH_LIFT = 1.0;
+export const LAUNCH_LIFT = 1.4;
 export const MAX_FLOW = 5;
 
 /** 0…1: how good a release this is (0 = outside the launch window). */
@@ -235,13 +265,26 @@ export function launchQuality(b: Body, A: { f: number; y: number }) {
   return Math.max(0.25, 1 - Math.abs(th - LAUNCH_SWEET) / half);
 }
 
+/**
+ * A swing fast enough to loop over the top lets go by itself on the forward upswing (and fires
+ * the launch), so a fast run never whips round and flings you backwards.
+ */
+export function overTheTop(b: Body, rope: Rope, A: { f: number; y: number }) {
+  if (b.vy <= 0 || b.vf <= 0) return false;
+  const th = ropeAngle(b, A);
+  if (th < 1.1) return false;
+  const v2 = b.vf * b.vf + b.vy * b.vy;
+  const cosAmp = Math.cos(th) - v2 / (2 * G * Math.max(MIN_ROPE, rope.L));
+  return cosAmp < Math.cos(1.75);
+}
+
 /** Let go of the rope: in the launch window you're fired off with extra speed. Returns the quality. */
 export function launch(b: Body, A: { f: number; y: number }, flow: number) {
   const q = launchQuality(b, A);
   if (q <= 0) return 0;
   const gain = 1 + q * (LAUNCH_BASE + LAUNCH_FLOW * Math.max(0, Math.min(MAX_FLOW, flow)));
   b.vf *= gain;
-  b.vy = b.vy * gain + LAUNCH_LIFT * q;
+  b.vy = Math.min(LAUNCH_MAX_VY, b.vy * gain + LAUNCH_LIFT * q);
   capSpeed(b);
   return q;
 }
@@ -258,7 +301,9 @@ export function grab(b: Body, i: number, A: { f: number; y: number }): Rope {
     const vt = b.vf * tf + b.vy * ty;
     const vr2 = Math.max(0, speed * speed - vt * vt);
     const mag = Math.sqrt(vt * vt + GRAB_KEEP * GRAB_KEEP * vr2);
-    const dir = Math.abs(vt) > 0.3 * speed ? Math.sign(vt) : Math.sign(b.vf * tf || 1) || 1;
+    // flying forward, the catch always swings you on forward (never flings you back the way you came)
+    const fwd = Math.sign(tf) || 1;
+    const dir = b.vf > 1 ? fwd : Math.abs(vt) > 0.3 * speed ? Math.sign(vt) : Math.sign(b.vf * tf || 1) || 1;
     b.vf = tf * mag * dir;
     b.vy = ty * mag * dir;
   }
@@ -302,6 +347,28 @@ export function releaseWorks(b: Body, B: Anchor, reach: number, t0 = 0, avoid?: 
     if (body.y < WATER_Y + 1) return null;
   }
   return null;
+}
+
+/**
+ * Let go now (with the launch, if you're in the window): the first vine ahead (index from…from+7)
+ * the flight comes within catching reach of, or -1 if it ends in the river. The release cue and
+ * the "skips N vines" hint use this, so a launch that flies over the next vine still counts.
+ */
+export function releaseAny(b: Body, anchors: Anchor[], from: number, reach: number, t0: number, launchFrom?: { A: { f: number; y: number }; flow: number }) {
+  const body = { ...b };
+  if (launchFrom) launch(body, launchFrom.A, launchFrom.flow);
+  const dtS = 1 / 60;
+  for (let k = 0; k < 300; k++) {
+    for (let i = from; i < Math.min(anchors.length, from + 8); i++) {
+      const P = anchorPos(anchors[i], t0 + k * dtS);
+      if (P.f < body.f - 1.2) continue;
+      const d = Math.hypot(P.f - body.f, P.y - body.y);
+      if (d <= reach * 0.85 && P.y > body.y + 0.3 && P.y - Math.max(d, ROPE) > WATER_Y + 1.5 && !blocked(body, P, anchors[i - 1]?.bramble) && !blocked(body, P, anchors[i]?.bramble)) return i;
+    }
+    step(body, null, null, dtS);
+    if (body.y < WATER_Y + 1) return -1;
+  }
+  return -1;
 }
 
 /** Steady-swing state on point `A` at swing size `amp`, rope angle `rel`, moving forward. */

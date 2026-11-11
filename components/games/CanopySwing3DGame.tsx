@@ -9,7 +9,7 @@ import { create3DAvatar } from '@/lib/avatar-3d-model';
 import { GameProps } from '@/lib/game-types';
 import { mulberry32, randomSeed } from '@/lib/rng';
 import { award, popStyle, ScoreBook } from '@/lib/scoring';
-import { Anchor, Body, FIRST_ANCHOR, MAX_FLOW, PACE, ROPE, Rope, STAGES, WATER_Y, anchorPos, fireEscape, fireStep, grab, grabbable, launch, launchQuality, newFire, nextAnchor, padBounce, releaseWorks, ropeAngle, stageAt, step } from '@/lib/grapple-physics';
+import { Anchor, Body, FIRST_ANCHOR, MAX_FLOW, PACE, ROPE, Rope, STAGES, WATER_Y, anchorPos, fireEscape, fireStep, grab, grabbable, launch, launchQuality, newFire, overTheTop, nextAnchor, padBounce, releaseAny, ropeAngle, stageAt, step } from '@/lib/grapple-physics';
 import GameShell, { PopupApi, useSwipe } from './GameShell';
 import { Crosshair, Hand, Flame } from 'lucide-react';
 
@@ -27,6 +27,10 @@ import { Crosshair, Hand, Flame } from 'lucide-react';
  * Momentum is the skill: let go in the LAUNCH window on the upswing and you're fired off the vine
  * with extra speed; chain fast catches to build FLOW (up to 5), which makes every launch stronger.
  * Hang around or stall and your flow is gone. Stages: SLOW → MIDDLE → FINAL → CRAZY.
+ * Feel: floaty air (lighter gravity in flight, a gentle forward glide), a long hook, backswings
+ * that fade so the run keeps flowing right, catches that always carry you forward, a swing fast
+ * enough to loop lets go by itself at the top, and falling with nothing ahead the hook can still
+ * catch the vine behind you.
  */
 
 /** A small, nimble swinger: the avatar is drawn at this scale so the jungle reads big around you. */
@@ -181,7 +185,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
   const seedRef = useLatest(seed);
   const popups = useRef<PopupApi | null>(null);
   const [phase, setPhase] = useState<Phase>('ready');
-  const [hud, pushHud] = useThrottledHud({ score: 0, stage: 0, streak: 0, best: 0, fire: 0, flow: 0, launch: 0 });
+  const [hud, pushHud] = useThrottledHud({ score: 0, stage: 0, streak: 0, best: 0, fire: 0, flow: 0, launch: 0, skip: 0 });
   const api = useRef({ press: () => {}, lift: () => {}, start: () => {} });
 
   const startGame = useCallback(() => {
@@ -564,6 +568,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       let hangT = 0; // game seconds on the current vine
       let flightT = 0; // game seconds since you let go
       let launchHint = 0;
+      let launchSkip = 0;
       const lastTip = new THREE.Vector3();
       let book = new ScoreBook();
       const camFocus = new THREE.Vector3(0, 7, -3);
@@ -713,10 +718,10 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         flightT = 0;
         // flying right over vines is the skill shot
         if (jump >= 2) addPoints(SKIP_POINTS * (jump - 1), 'Vines skipped', A.f, A.y + 2.2, `SKIP ×${jump - 1} +${SKIP_POINTS * (jump - 1)}`);
-        sound.playScore(1 + Math.min(0.8, (jump - 1) * 0.15));
+        sound.playScore(1 + Math.min(0.8, Math.max(0, jump - 1) * 0.15));
         haptic('light');
         feel.kick(0.06);
-        particles.emit(tmpV.set(0, A.y, -A.f), 0x9be15d, { count: 6 + jump * 3, speed: 3, life: 0.6, gravity: 5 });
+        particles.emit(tmpV.set(0, A.y, -A.f), 0x9be15d, { count: 6 + Math.max(0, jump) * 3, speed: 3, life: 0.6, gravity: 5 });
         if (jump >= 3) {
           // a long flight over several vines: the distance is its own reward, this is the cheer
           popAtWorld(A.f, A.y + 1, jump >= 5 ? `MEGA AIR ×${jump}` : `BIG AIR ×${jump}`, { color: jump >= 5 ? '#f472b6' : '#38bdf8', size: 'md' });
@@ -738,7 +743,9 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         const h = dt / sub;
         for (let k = 0; k < sub && !over; k++) {
           // let go = detach, keeping every bit of velocity
-          if (playing && line && !holding && !firstHang) {
+          // a swing fast enough to loop lets go by itself at the top of the forward swing
+          const autoLaunch = playing && !!line && !firstHang && overTheTop(b, line, anchorPos(anchors[line.anchor], t));
+          if (playing && line && (!holding || autoLaunch) && !firstHang) {
             const T0 = anchorPos(anchors[line.anchor], t);
             lastTip.set(0, T0.y, -T0.f);
             reel = 1;
@@ -772,7 +779,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
           // holding in the air: catch the nearest vine tip in reach
           if (!line && holding) {
             const g = grabbable(b, anchors, target + 1, t, stageAt(target).reach);
-            if (g >= target) onGrab(g);
+            if (g >= 0) onGrab(g); // (a vine behind you only when you're falling with nothing ahead)
           }
           // lily pads: a safe landing that bounces you back up
           if (!line && padBounce(b, anchors, target)) {
@@ -796,7 +803,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
             }
           }
           // the fire wall: too slow and it reaches you
-          if (fireStep(fire, realDt / sub, st, podF, b.f)) {
+          if (fireStep(fire, realDt / sub, st, podF, b.f, !!line)) {
             particles.emit(tmpV.set(0, b.y - 1, -b.f), 0xff7a1a, { count: 60, speed: 6, life: 1, gravity: -2 });
             finish('BURNED!');
             break;
@@ -932,13 +939,17 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
 
         // first pods: show when to let go, and when to hold
         const ropeA = line ? anchorPos(anchors[line.anchor], t) : null;
-        const canRelease = playing && !!line && !!ropeA && !!anchors[target] && !!releaseWorks(b, anchors[target], st.reach, t, null, { A: ropeA, flow });
-        // launch window cue (HUD chip): you're on the upswing in the sweet spot
+        // letting go now: which vine ahead would the flight reach (launch included)?
+        const lands = playing && line && ropeA && anchors[target] ? releaseAny(b, anchors, target, st.reach, t, { A: ropeA, flow }) : -1;
+        const canRelease = lands >= 0;
+        // launch window cue (HUD chip): you're on the upswing in the sweet spot; shows the vines you'd fly over
         const lq = playing && holding && ropeA ? launchQuality(b, ropeA) : 0;
-        const lh = lq >= 0.8 ? 2 : lq > 0 ? 1 : 0;
-        if (lh !== launchHint) {
+        const lh = lq >= 0.8 && canRelease ? 2 : lq > 0 ? 1 : 0;
+        const flyOver = lh === 2 ? Math.max(0, lands - target) : 0;
+        if (lh !== launchHint || flyOver !== launchSkip) {
           launchHint = lh;
-          pushHud({ launch: lh });
+          launchSkip = flyOver;
+          pushHud({ launch: lh, skip: flyOver });
         }
         if (passed < 2 && Math.floor(time * 4) % 4 === 0) {
           const p = engine.toScreen(tmpV.set(0, b.y + 1, -b.f));
@@ -1008,7 +1019,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       </span>
       {hud.launch > 0 && (
         <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${hud.launch === 2 ? 'bg-yellow-300 text-black' : 'bg-black/60 text-yellow-200'}`} data-testid="swing-launch">
-          {hud.launch === 2 ? '⚡ LET GO!' : 'LAUNCH'}
+          {hud.launch === 2 ? `⚡ LET GO!${hud.skip > 0 ? ` · OVER ${hud.skip}` : ''}` : 'LAUNCH'}
         </span>
       )}
       {hud.best > 0 && (
@@ -1037,7 +1048,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       guide={{
         goal: 'Hook vine to vine across the river, left to right. Outrun the fire. Don’t fall in.',
         controls: [
-          { gesture: 'drag', label: 'Hold anywhere: the hook gun fires at the vine tip in reach (green target)' },
+          { gesture: 'drag', label: 'Hold anywhere: the long-range hook fires at the vine tip in reach (green target)' },
           { gesture: 'release', label: 'Let go to fly — you keep all your speed' },
           { gesture: 'timing', label: 'Let go in the LAUNCH window on the upswing (⚡) to be fired off with extra speed' },
           { gesture: 'chain', label: 'Fast catches build FLOW — each level makes launches stronger; hang around and it’s gone' },
@@ -1057,7 +1068,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         { icon: <Crosshair className="w-6 h-6" />, label: 'Let go = fly far' },
         { icon: <Flame className="w-6 h-6" />, label: 'Outrun the fire' },
       ]}
-      scoring="You carry a hook gun. Hold anywhere on the screen and it fires a hook on a rope at the tip of the nearest vine in reach — the target at the bottom of that vine turns green — and you swing on it for as long as you hold. Let go to fly off with all the speed you had. Let go in the LAUNCH window on the upswing (the ⚡ cue) and you're fired off the vine with extra speed and lift — a PERFECT LAUNCH is worth +1. Fast catches after real flights build FLOW (up to 5 bars), and every bar makes your launches stronger, so a skilled run keeps speeding up and flies over two, three or more vines (+2 for every vine you fly right over). Hang on one vine too long or stall and your flow is lost. Don’t hang around: after a few seconds without a new catch a wall of fire sweeps in from the left. Hook a new vine before it reaches you and it dies back; if it touches you, the run is over. Lily pads on the water bounce you back up. Your score counts up with the distance you travel (1 point every 2 m), plus +3 per berry — fly fast, far and over the vines. One splash ends the run too. Stages: Slow, Middle, Final, Crazy. Same jungle for every player; your best is saved on this device."
+      scoring="You carry a hook gun. Hold anywhere on the screen and it fires a hook on a rope at the tip of the nearest vine in reach — the target at the bottom of that vine turns green — and you swing on it for as long as you hold. Let go to fly off with all the speed you had — flights are long and floaty, and the swing always flows forward. Let go in the LAUNCH window on the upswing (the ⚡ cue, which also shows how many vines you'll fly over) and you're fired off the vine with extra speed and lift — a PERFECT LAUNCH is worth +1. Fast catches after real flights build FLOW (up to 5 bars), and every bar makes your launches stronger, so a skilled run keeps speeding up and flies over three, four or more vines (+2 for every vine you fly right over). Hang on one vine too long or stall and your flow is lost. A swing fast enough to loop lets go by itself at the top, and if you fall with nothing ahead in reach, the hook can still catch the vine behind you. Don’t hang around: after a few seconds without a new catch a wall of fire sweeps in from the left. Hook a new vine before it reaches you and it dies back; if it touches you, the run is over. Lily pads on the water bounce you back up. Your score counts up with the distance you travel (1 point every 2 m), plus +3 per berry — fly fast, far and over the vines. One splash ends the run too. Stages: Slow, Middle, Final, Crazy. Same jungle for every player; your best is saved on this device."
     />
   );
 }

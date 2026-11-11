@@ -53,7 +53,7 @@ export const GAME_RULES: Record<string, GameRule> = {
   // Ends on the clock (2 min + time gems) or when you run out of moves, so it isn't strictly timed.
   'gem-surge': { timed: false, roundSeconds: 0, maxScore: 6000, maxPointsPerSec: 40, maxDurationS: 900, baseline: 300 },
   'brick-blitz': { timed: false, roundSeconds: 0, maxScore: 7000, maxPointsPerSec: 11, maxDurationS: 3600, baseline: 220 },
-  'canopy-swing': { timed: false, roundSeconds: 0, maxScore: 12000, maxPointsPerSec: 12, maxDurationS: 3600, baseline: 150 },
+  'canopy-swing': { timed: false, roundSeconds: 0, maxScore: 30000, maxPointsPerSec: 32, maxDurationS: 3600, baseline: 150 },
   // 3 rounds × 45 s, ends early on a knockout.
   'fight-night': { timed: false, roundSeconds: 0, maxScore: 800, maxPointsPerSec: 8, maxDurationS: 900, baseline: 60 },
   'sky-stack': { timed: false, roundSeconds: 0, maxScore: 1500, maxPointsPerSec: 6, maxDurationS: 1800, baseline: 30 },

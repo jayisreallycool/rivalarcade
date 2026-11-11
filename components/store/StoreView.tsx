@@ -40,7 +40,7 @@ const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** Everything sold in the shop (not default unlocks, not outside a sale window). */
 function shopItems(now: number) {
-  return SHOP_ITEMS().filter((c) => !c.isUnlockedDefault && c.cost > 0 && !(c.availableFrom && now < Date.parse(c.availableFrom)) && !(c.availableUntil && now >= Date.parse(c.availableUntil)));
+  return SHOP_ITEMS().filter((c) => !c.disabled && !c.isUnlockedDefault && c.cost > 0 && !(c.availableFrom && now < Date.parse(c.availableFrom)) && !(c.availableUntil && now >= Date.parse(c.availableUntil)));
 }
 
 /** Today's six picks, the same for everyone: a spread of rarities, reshuffled at 00:00 UTC. */

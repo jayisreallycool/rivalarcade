@@ -986,7 +986,39 @@ export const itemShape = (item?: CosmeticItem | null) => (item ? item.model ?? i
 /** Surface finish: explicit, else by rarity. */
 export const itemFinish = (item?: CosmeticItem | null): ItemFinish => (item ? item.finish ?? RARITY[item.rarity].finish : 'matte');
 /** Generated product image for an item (see scripts/render-items.cjs). */
-export const itemImage = (id: string) => `/items/${id}.webp`;
+const UPLOADED = new Map<string, number>();
+export const itemImage = (id: string) => (UPLOADED.has(id) ? `/api/item-image/${id}?v=${UPLOADED.get(id)}` : `/items/${id}.webp`);
+
+/**
+ * Apply marketplace changes made in Admin (from the server's `catalog` call) to the built-in list:
+ * edits to existing items, new items (variants of a built-in model), retired items, uploaded art.
+ */
+export function applyCatalogChanges(rows: Array<Partial<CosmeticItem> & { id: string; custom?: boolean; image?: number | null }>) {
+  for (const r of rows) {
+    if (!/^[a-z0-9_]{1,48}$/.test(r.id)) continue;
+    let item = COSMETICS_CATALOG.find((c) => c.id === r.id);
+    if (!item) {
+      if (!r.custom || !r.category || !r.rarity || !r.name) continue;
+      item = { id: r.id, name: r.name, category: r.category, rarity: r.rarity, cost: r.cost ?? 0, description: r.description ?? '', isUnlockedDefault: false } as CosmeticItem;
+      COSMETICS_CATALOG.push(item);
+    }
+    const set = <K extends keyof CosmeticItem>(k: K, v: CosmeticItem[K] | null | undefined) => {
+      if (v !== undefined && v !== null) item![k] = v;
+    };
+    set('name', r.name);
+    set('description', r.description);
+    set('cost', r.cost);
+    set('rarity', r.rarity);
+    set('model', r.model);
+    set('color', r.color);
+    set('collection', r.collection);
+    set('availableFrom', r.availableFrom);
+    set('availableUntil', r.availableUntil);
+    set('added', r.added);
+    item.disabled = r.disabled === true;
+    if (r.image) UPLOADED.set(r.id, r.image);
+  }
+}
 export const findItem = (id?: string | null) => (id && id !== 'none' ? COSMETICS_CATALOG.find((c) => c.id === id) : undefined);
 /** Items that can be shown/sold as a product (excludes the "none" placeholders). */
 /** The hair colour a hairstyle is shown (and first equipped) in. */

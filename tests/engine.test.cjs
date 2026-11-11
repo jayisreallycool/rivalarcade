@@ -477,6 +477,35 @@ async function play(uid, cid, score, secs = 61) {
   assert.ok((await so.leaderboard('lg', 'wins')).some((r) => r.uid === 'p1'));
   await so.adminModerate('lg', 'p2', 'clear', 'false alarm');
   assert.ok(!(await so.adminSuspicious('lg')).some((x) => x.uid === 'p2'));
+  // marketplace administration: edit a built-in item, create a variant, retire, sales report
+  await rejects(so.adminCatalogSave('p1', { id: 'x_item', name: 'X' }), 'forbidden');
+  const cheapB = CAT.filter((c) => !c.isUnlockedDefault && c.cost > 0 && c.cost <= 1000).sort((x, y) => x.cost - y.cost)[0];
+  await so.adminCatalogSave('lg', { id: cheapB.id, cost: 123, rarity: cheapB.rarity });
+  await rejects(so.adminCatalogSave('lg', { id: 'bad id!' }), 'bad_id');
+  await rejects(so.adminCatalogSave('lg', { id: 'winter_shades', name: 'Winter Shades', cost: 900, rarity: 'common', model: 'nope' }), 'bad_model');
+  const shadesBase = CAT.find((c) => c.category === 'eyewear' && !c.isUnlockedDefault);
+  await so.adminCatalogSave('lg', { id: 'winter_shades', name: 'Winter Shades', description: 'Frosted lenses.', cost: 900, rarity: 'uncommon', model: shadesBase.id, collection: 'Winter 2026' });
+  await rejects(so.adminCatalogImage('lg', 'winter_shades', 'data:text/html;base64,PGI+'), 'bad_image');
+  await so.adminCatalogImage('lg', 'winter_shades', 'data:image/png;base64,iVBORw0KGgo=');
+  await so.adminAdjustCoins('lg', 'p2', 2000, 'test top-up');
+  const buyer = (await eng.me('p2')).coins;
+  await eng.buyItem('p2', cheapB.id);
+  assert.strictEqual((await eng.me('p2')).coins, buyer - 123, 'admin price applies to purchases');
+  await eng.buyItem('p2', 'winter_shades');
+  const meN = await eng.me('p2');
+  assert.ok(meN.inventory.includes('winter_shades') && meN.coins === buyer - 123 - 900);
+  await eng.saveAvatar('p2', { ...meN.avatar, eyewearId: 'winter_shades' });
+  await rejects(eng.saveAvatar('p2', { ...meN.avatar, eyewearId: 'not_owned_thing' }), 'item_not_owned:not_owned_thing');
+  await so.adminCatalogRevert('lg', 'winter_shades');
+  await rejects(eng.buyItem('p1', 'winter_shades'), 'no_longer_available');
+  const sales = await so.adminSales('lg', 0, t + 1);
+  assert.ok(sales.count >= 2 && sales.totals.some((x) => x.itemId === 'winter_shades' && x.rc === 900));
+  const cat = await so.adminCatalog('lg');
+  assert.ok(cat.find((x) => x.id === 'winter_shades').disabled && cat.find((x) => x.id === cheapB.id).cost === 123);
+  await so.adminCatalogRevert('lg', cheapB.id);
+  assert.strictEqual((await so.adminCatalog('lg')).find((x) => x.id === cheapB.id).cost, cheapB.cost, 'reset restores the built-in price');
+  ok('marketplace admin: edit prices, create variant items with artwork, retire, server-priced purchases, sales report');
+
   delete process.env.ADMIN_UIDS;
   ok('reports, admin role checks, suspend/restore, coin adjustment, audit log');
   ok('immutable result records; moderation queue; manual flags; leaderboard holds');

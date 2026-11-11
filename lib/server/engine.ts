@@ -10,6 +10,7 @@ import { itemsOn } from '../avatar-slots';
 import { SEASON_TIERS } from '../season';
 import { questsForDay } from '../quests';
 import { ECONOMY, loginReward, practiceReward } from '../economy';
+import { mergeItem, type CatalogDoc } from './catalog';
 import { GAME_NAMES } from '../game-types';
 import { START_RATING, elo, levelFor, rankFor, rankSeasonOf, seasonReset } from '../rivalrank';
 import { ACHIEVEMENTS, freshWeekly, isoWeek, weeklyFor, weeklyProgress, type WeeklyStats } from '../progression';
@@ -620,11 +621,11 @@ export class Engine {
 
   private owns(u: UserDoc, id: string) {
     const it = ITEMS.get(id);
-    return id === 'none' || (!!it && (it.isUnlockedDefault || u.inventory.includes(id)));
+    return id === 'none' || (!!it && it.isUnlockedDefault) || u.inventory.includes(id);
   }
-  /** Unowned items in the avatar are refused. */
+  /** Only owned items can be equipped (built-in defaults count as owned; unknown ids never do). */
   private ownedOnly(u: UserDoc, a: AvatarConfig) {
-    for (const s of itemsOn(a)) if (ITEMS.has(s.id) && !this.owns(u, s.id)) fail(`item_not_owned:${s.id}`);
+    for (const s of itemsOn(a)) if (!this.owns(u, s.id)) fail(`item_not_owned:${s.id}`);
     return a;
   }
 
@@ -644,19 +645,24 @@ export class Engine {
    * inventory change commit together or not at all; a repeat purchase fails on the ledger id.
    */
   async buyItem(uid: string, itemId: string) {
-    const it = ITEMS.get(itemId) ?? fail('unknown_item');
-    if (!(it.cost > 0)) fail('not_for_sale');
+    if (!/^[a-z0-9_]{1,48}$/.test(itemId)) fail('unknown_item');
     const now = this.now;
-    if (it.availableFrom && now < Date.parse(it.availableFrom)) fail('not_available_yet', 409);
-    if (it.availableUntil && now >= Date.parse(it.availableUntil)) fail('no_longer_available', 409);
     return this.store.run(async (tx) => {
-      const [u0, s0] = await tx.getAll([P.user(uid), `shopStats/${itemId}`]);
+      // Price, rarity and availability come from the built-in catalog + admin changes, read in
+      // the same transaction as the debit (an admin edit can't race a purchase).
+      const [u0, s0, ov] = await tx.getAll([P.user(uid), `shopStats/${itemId}`, `catalog/${itemId}`]);
+      const it = mergeItem(itemId, ov as CatalogDoc | null) ?? fail('unknown_item');
+      if (it.disabled) fail('no_longer_available', 409);
+      if (!(it.cost > 0) || it.isUnlockedDefault) fail('not_for_sale');
+      if (it.availableFrom && now < Date.parse(it.availableFrom)) fail('not_available_yet', 409);
+      if (it.availableUntil && now >= Date.parse(it.availableUntil)) fail('no_longer_available', 409);
       const u = player(u0 as UserDoc | null);
       if (this.owns(u, itemId)) fail('already_owned', 409);
       rate(u, 'buy', 20, 60_000, now);
       post(tx, u, 'coins', -it.cost, 'purchase', `item:${itemId}`, now);
       u.inventory.push(itemId);
       tx.set(`shopStats/${itemId}`, { itemId, sold: ((s0 as { sold?: number } | null)?.sold ?? 0) + 1, at: now });
+      tx.create(`sales/${now.toString(36)}_${uid.slice(0, 8)}_${itemId}`, { itemId, uid, price: it.cost, rarity: it.rarity, at: now });
       putUser(tx, u, now);
       return u.coins;
     });

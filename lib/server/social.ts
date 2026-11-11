@@ -3,6 +3,7 @@ import type { Data } from './store';
 import { isoWeek } from '../progression';
 import { rankFor } from '../rivalrank';
 import { GAME_IDS } from '../game-types';
+import { BUILT_IN, cleanCatalogEdit, invalidateCatalog, loadCatalog, mergeItem, publicCatalog, type CatalogDoc } from './catalog';
 
 /**
  * Friends, notifications, reports, leaderboards and the admin back office.
@@ -500,6 +501,85 @@ export class Social {
     return (await this.store.get<Data>(`results/${contestId}`)) ?? fail('not_found', 404);
   }
 
+  // ------------------------------------------------------------ marketplace administration
+
+  /** Every item (built-in + admin-made) with its current admin changes and sales count. */
+  async adminCatalog(uid: string) {
+    this.admin(uid);
+    const ov = await loadCatalog(this.store, true);
+    const sold = new Map((await this.store.query<{ itemId: string; sold: number }>('shopStats', { orderBy: ['sold', 'desc'], limit: 2000 })).map((r) => [r.data.itemId, r.data.sold]));
+    const ids = new Set([...BUILT_IN.keys(), ...ov.keys()]);
+    ids.delete('none');
+    return [...ids].map((id) => {
+      const it = mergeItem(id, ov.get(id))!;
+      return { ...it, custom: !BUILT_IN.has(id), edited: ov.has(id), image: ov.get(id)?.image ?? null, sold: sold.get(id) ?? 0 };
+    });
+  }
+
+  /** Create or edit an item (validated; audited). Purchases read the change immediately. */
+  async adminCatalogSave(uid: string, input: Record<string, unknown>) {
+    this.admin(uid);
+    const now = this.now;
+    const id = String(input.id ?? '');
+    const existing = await this.store.get<CatalogDoc>(`catalog/${id}`);
+    let doc: CatalogDoc;
+    try {
+      doc = cleanCatalogEdit(input, uid, now, existing);
+    } catch (e) {
+      fail((e as { code?: string }).code ?? 'bad_item');
+    }
+    await this.store.run(async (tx) => {
+      tx.set(`catalog/${doc!.id}`, doc! as unknown as Data);
+      this.audit(tx, uid, existing ? 'catalog_edit' : 'catalog_create', doc!.id, { cost: doc!.cost ?? null, rarity: doc!.rarity ?? null, disabled: doc!.disabled ?? false });
+    });
+    invalidateCatalog();
+    return { id: doc!.id };
+  }
+
+  /** Remove an admin change (built-in items return to their defaults; admin items are retired). */
+  async adminCatalogRevert(uid: string, id: string) {
+    this.admin(uid);
+    await this.store.run(async (tx) => {
+      const cur = await tx.get<CatalogDoc>(`catalog/${id}`);
+      if (!cur) fail('not_found', 404);
+      if (cur!.custom) tx.set(`catalog/${id}`, { ...cur!, disabled: true, updatedAt: this.now, updatedBy: uid } as unknown as Data);
+      else tx.del(`catalog/${id}`);
+      this.audit(tx, uid, 'catalog_revert', id, {});
+    });
+    invalidateCatalog();
+  }
+
+  /** Upload item artwork (PNG/JPEG/WebP data URL, up to ~400 KB), served from /api/item-image/{id}. */
+  async adminCatalogImage(uid: string, id: string, dataUrl: string) {
+    this.admin(uid);
+    const m = /^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+    if (!m) fail('bad_image');
+    if (m![3].length > 560_000) fail('image_too_large');
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const cur = await tx.get<CatalogDoc>(`catalog/${id}`);
+      if (!cur && !BUILT_IN.has(id)) fail('not_found', 404);
+      tx.set(`catalogAssets/${id}`, { id, type: m![1], data: m![3], at: now });
+      tx.set(`catalog/${id}`, { ...(cur ?? { id, custom: false }), image: now, updatedAt: now, updatedBy: uid } as unknown as Data);
+      this.audit(tx, uid, 'catalog_image', id, { bytes: Math.round((m![3].length * 3) / 4) });
+    });
+    invalidateCatalog();
+  }
+
+  /** Purchases in a date range (newest first) with totals per item. */
+  async adminSales(uid: string, from: number, to: number) {
+    this.admin(uid);
+    const rows = (await this.store.query<{ itemId: string; uid: string; price: number; rarity: string; at: number }>('sales', { where: [['at', '>=', from], ['at', '<', to]], orderBy: ['at', 'desc'], limit: 2000 })).map((r) => r.data);
+    const byItem = new Map<string, { itemId: string; count: number; rc: number }>();
+    for (const r of rows) {
+      const x = byItem.get(r.itemId) ?? { itemId: r.itemId, count: 0, rc: 0 };
+      x.count += 1;
+      x.rc += r.price;
+      byItem.set(r.itemId, x);
+    }
+    return { rows: rows.slice(0, 200), totals: [...byItem.values()].sort((a, b) => b.rc - a.rc), count: rows.length, rc: rows.reduce((a, r) => a + r.price, 0) };
+  }
+
   async adminAudit(uid: string) {
     this.admin(uid);
     return (await this.store.query<Data>('audit', { orderBy: ['at', 'desc'], limit: 100 })).map((r) => r.data);
@@ -573,6 +653,23 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
     }
     case 'adminResult':
       return await so.adminResult(uid, s(args.contestId, 'contest', 80));
+    case 'adminCatalog':
+      return { rows: await so.adminCatalog(uid) };
+    case 'adminCatalogSave':
+      return await so.adminCatalogSave(uid, (args.item ?? {}) as Record<string, unknown>);
+    case 'adminCatalogRevert':
+      await so.adminCatalogRevert(uid, s(args.id, 'id', 48));
+      return { ok: true };
+    case 'adminCatalogImage':
+      await so.adminCatalogImage(uid, s(args.id, 'id', 48), typeof args.dataUrl === 'string' ? args.dataUrl : '');
+      return { ok: true };
+    case 'adminSales': {
+      const to = Number(args.to) || Date.now() + 1;
+      const from = Number(args.from) || to - 30 * 86_400_000;
+      return await so.adminSales(uid, from, to);
+    }
+    case 'catalog':
+      return { rows: publicCatalog(await loadCatalog(eng.store)) };
     case 'adminAudit':
       return { rows: await so.adminAudit(uid) };
     default:

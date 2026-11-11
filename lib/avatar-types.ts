@@ -63,6 +63,8 @@ export interface CosmeticItem {
   availableUntil?: string;
   /** Named collection the item belongs to (shop collections). */
   collection?: string;
+  /** Retired from the shop by an admin (owners keep it). */
+  disabled?: boolean;
 }
 
 export type ItemPattern = 'solid' | 'stripes' | 'camo' | 'circuit' | 'flames' | 'checker' | 'stars' | 'gradient' | 'denim' | 'carbon' | 'hex' | 'colorblock' | 'knit' | 'cracks';

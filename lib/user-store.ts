@@ -11,6 +11,7 @@ import { GAME_NAMES, type GameId, type MatchMode } from './game-types';
 import { itemsOn, withItem } from './avatar-slots';
 import type { DailyQuest } from './quests';
 import { ECONOMY } from './economy';
+import { applyCatalogChanges } from './cosmetics-catalog';
 import { levelFor as levelOf, rankFor, PLACEMENT_MATCHES, START_RATING } from './rivalrank';
 import type { AchievementDef, WeeklyDef } from './progression';
 import { SEASON_TIERS, type SeasonTierReward } from './season';
@@ -133,6 +134,8 @@ export interface UserState {
   settings: { publicProfile: boolean; showActivity: boolean };
   isAdmin: boolean;
   memberSince: number | null;
+  /** Bumps when admin marketplace changes are applied (re-renders the shop). */
+  catalogVersion: number;
 }
 
 export interface RankState {
@@ -211,6 +214,7 @@ function emptyState(phase: Phase): UserState {
     settings: { publicProfile: true, showActivity: true },
     isAdmin: false,
     memberSince: null,
+    catalogVersion: 0,
   };
 }
 
@@ -398,8 +402,23 @@ class UserStore {
   }
 
   /** Reload the player from the server. */
+  private catalogAt = 0;
+  /** Pull marketplace changes made in Admin (at most every 5 minutes, or when forced). */
+  async syncCatalog(force = false) {
+    if (this.state.guest || !this.session || (!force && Date.now() - this.catalogAt < 300_000)) return;
+    this.catalogAt = Date.now();
+    try {
+      const r = await this.call<{ rows: Parameters<typeof applyCatalogChanges>[0] }>('catalog');
+      applyCatalogChanges(r.rows);
+      this.set({ catalogVersion: this.state.catalogVersion + 1 });
+    } catch {
+      /* the built-in catalog still works */
+    }
+  }
+
   async refresh(opts: { refreshPayouts?: boolean } = {}) {
     if (!this.session) return;
+    void this.syncCatalog();
     try {
       const r = await this.call<MeResponse>('me', opts);
       if (r.status === 'needs_phone') return this.set({ phase: 'needs_phone', error: null });

@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { userStore, errorText } from '@/lib/user-store';
-import { Loader2, RefreshCw, Search, ShieldAlert, ScrollText, Users, Flag } from 'lucide-react';
+import { Loader2, RefreshCw, Search, ShieldAlert, ScrollText, Users, Flag, ShoppingBag, BarChart3, Download } from 'lucide-react';
+import CatalogAdmin, { SalesAdmin, downloadCsv } from '@/components/admin/CatalogAdmin';
 
 type Overview = {
   players: number;
@@ -29,7 +30,7 @@ type Rec = Record<string, unknown>;
  */
 export default function AdminView() {
   const [ov, setOv] = useState<Overview | null>(null);
-  const [tab, setTab] = useState<'players' | 'flags' | 'reports' | 'audit'>('players');
+  const [tab, setTab] = useState<'players' | 'flags' | 'reports' | 'items' | 'sales' | 'audit'>('players');
   const [err, setErr] = useState<string | null>(null);
   const loadOv = useCallback(async () => {
     try {
@@ -49,9 +50,16 @@ export default function AdminView() {
         <h2 className="text-xl font-black text-white flex items-center gap-2">
           <ShieldAlert className="w-5 h-5 text-[var(--ra-gold)]" /> Admin
         </h2>
-        <button onClick={loadOv} className="h-9 px-3 rounded-full bg-white/[0.06] text-white/80 text-xs font-black flex items-center gap-1.5">
-          <RefreshCw className="w-3.5 h-3.5" /> Refresh
-        </button>
+        <span className="flex gap-2">
+          {ov && (
+            <button onClick={() => downloadCsv(`rivalarcade-overview-${new Date(ov.generatedAt).toISOString().slice(0, 10)}.csv`, [{ ...ov, retentionPct: undefined, retentionD1: ov.retentionPct.d1, retentionD7: ov.retentionPct.d7, retentionD30: ov.retentionPct.d30, generatedAt: new Date(ov.generatedAt).toISOString() }])} className="h-9 px-3 rounded-full bg-white/[0.06] text-white/80 text-xs font-black flex items-center gap-1.5">
+              <Download className="w-3.5 h-3.5" /> CSV
+            </button>
+          )}
+          <button onClick={loadOv} className="h-9 px-3 rounded-full bg-white/[0.06] text-white/80 text-xs font-black flex items-center gap-1.5">
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </span>
       </div>
       {err && <p className="text-sm text-rose-300">{err}</p>}
       {!ov ? (
@@ -83,11 +91,13 @@ export default function AdminView() {
         </div>
       )}
 
-      <div className="flex gap-1.5">
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4">
         {(
           [
             ['players', 'Players', <Users key="u" className="w-3.5 h-3.5" />],
             ['flags', 'Flagged', <Flag key="f" className="w-3.5 h-3.5" />],
+            ['items', 'Items', <ShoppingBag key="i" className="w-3.5 h-3.5" />],
+            ['sales', 'Sales', <BarChart3 key="s" className="w-3.5 h-3.5" />],
             ['reports', 'Reports', <ShieldAlert key="r" className="w-3.5 h-3.5" />],
             ['audit', 'Audit log', <ScrollText key="a" className="w-3.5 h-3.5" />],
           ] as const
@@ -99,6 +109,8 @@ export default function AdminView() {
       </div>
       {tab === 'players' && <Players onChange={loadOv} />}
       {tab === 'flags' && <Flagged />}
+      {tab === 'items' && <CatalogAdmin />}
+      {tab === 'sales' && <SalesAdmin />}
       {tab === 'reports' && <Reports onChange={loadOv} />}
       {tab === 'audit' && <Audit />}
     </div>

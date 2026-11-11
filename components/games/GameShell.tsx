@@ -239,6 +239,10 @@ export default function GameShell(props: GameShellProps) {
   const muted = useMuted();
   const extras = useContext(MatchExtrasContext);
   const extrasRef = useLatest(extras);
+  // Live room: report the score as it changes (the room throttles what it sends).
+  useEffect(() => {
+    extrasRef.current?.onLiveScore?.(score);
+  }, [score, extrasRef]);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   // iPhone Safari can't hide its bars from a web page; installing to the Home Screen can.
   const [iosTip] = useState(() => isIOS() && !isStandalone());
@@ -295,6 +299,27 @@ export default function GameShell(props: GameShellProps) {
       </div>
 
       <PopupLayer ref={popupsRef} />
+
+      {/* Live room scoreboard */}
+      {extras?.liveBoard && (
+        <div className="absolute right-2 top-[calc(max(env(safe-area-inset-top),10px)+56px)] z-50 pointer-events-none rounded-xl bg-black/55 backdrop-blur px-2.5 py-1.5 min-w-[8.5rem]" data-testid="live-board">
+          <div className="text-[9px] font-black tracking-[0.2em] text-[var(--ra-gold)] mb-0.5">LIVE</div>
+          {[...extras.liveBoard]
+            .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+            .map((p, i) => (
+              <div key={p.uid} className={`flex items-center justify-between gap-3 text-xs tabular-nums ${p.you ? 'text-white font-black' : 'text-white/75'}`}>
+                <span className="truncate max-w-[6rem]">
+                  {i + 1}. {p.you ? 'You' : p.name}
+                  {!p.online && !p.finished && !p.you ? ' ⋯' : ''}
+                </span>
+                <span>
+                  {p.you ? score.toLocaleString() : p.score == null ? '—' : p.score.toLocaleString()}
+                  {p.finished ? ' ✓' : ''}
+                </span>
+              </div>
+            ))}
+        </div>
+      )}
 
       {/* HUD */}
       <div className="absolute top-0 inset-x-0 z-50 pointer-events-none px-3 pt-[max(env(safe-area-inset-top),10px)]">

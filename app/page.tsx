@@ -21,6 +21,7 @@ import FriendsView from '@/components/social/FriendsView';
 import AdminView from '@/components/admin/AdminView';
 import ProfileView from '@/components/profile/ProfileView';
 import ResultsView from '@/components/results/ResultsView';
+import LiveRoom, { LiveHub } from '@/components/live/LiveRoom';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
 type Tab = 'results' | 'leagues' | 'play' | 'rewards' | 'profile';
@@ -71,6 +72,19 @@ function App() {
   const rank = userState.rank;
   const tierIndex = Math.max(0, RANK_TIERS.findIndex((t) => t.id === rank.tier));
   const tier = RANK_TIERS[tierIndex];
+
+  // Live rooms: opened from the Play tab, a shared ?room=CODE link or a room invite notification.
+  const [roomCode, setRoomCode] = useState<string | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => setRoomCode(String((e as CustomEvent).detail ?? '').toUpperCase() || null);
+    window.addEventListener('ra:open-room', open);
+    const q = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
+    if (q && /^[A-HJ-NP-Z2-9]{6}$/.test(q)) {
+      window.history.replaceState(null, '', window.location.pathname);
+      window.dispatchEvent(new CustomEvent('ra:open-room', { detail: q }));
+    }
+    return () => window.removeEventListener('ra:open-room', open);
+  }, []);
 
   // Back from Stripe (deposit / ID check / payout setup): open the wallet and refresh.
   useEffect(() => {
@@ -156,7 +170,15 @@ function App() {
       </header>
 
       <main className="relative flex-1 w-full max-w-5xl mx-auto pt-2">
-        {tab === 'play' && <GameLibraryView />}
+        {tab === 'play' && (
+          <>
+            <div className="px-4 max-w-3xl mx-auto">
+              <LiveHub onOpen={setRoomCode} />
+            </div>
+            <GameLibraryView />
+          </>
+        )}
+        {roomCode && !userState.guest && <LiveRoom key={roomCode} code={roomCode} onClose={() => setRoomCode(null)} onSwitch={setRoomCode} />}
 
         {tab === 'results' && <ResultsView onPlay={() => go('play')} />}
 

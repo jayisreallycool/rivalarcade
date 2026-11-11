@@ -91,6 +91,8 @@ export interface GameModalProps {
   currency?: 'coins' | 'usd';
   /** Cup to play, or an already-joined contest to play now. */
   contestId?: string;
+  /** Live room: score hook + scoreboard merged into the match extras. */
+  live?: Pick<MatchExtras, 'onLiveScore' | 'liveBoard'>;
   onClose: () => void;
 }
 
@@ -107,7 +109,7 @@ type Phase = { k: 'entering' } | { k: 'error'; msg: string } | { k: 'play'; runT
 const kindOf = (mode: MatchMode) => (mode === 'duel' ? 'h2h' : mode === 'arena' ? 'arena' : 'cup');
 
 /** Runs one match against the game server: enter → play (server-timed, secret seed) → submit → results. */
-export default function GameModal({ gameId, mode, entry = 0, currency = 'coins', contestId: givenContest, onClose }: GameModalProps) {
+export default function GameModal({ gameId, mode, entry = 0, currency = 'coins', contestId: givenContest, live, onClose }: GameModalProps) {
   const userState = useUserStore();
   const [phase, setPhase] = useState<Phase>({ k: 'entering' });
   const [runKey, setRunKey] = useState(0);
@@ -255,6 +257,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, entry, currency]);
+  const matchExtras = useMemo(() => (live ? { ...extras, ...live } : extras), [extras, live]);
 
   const Game3D = GAMES_3D[gameId];
   const closeBtn = (
@@ -346,7 +349,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
         </div>
       ) : (
         <GameErrorBoundary key={`b${runKey}`} onRetry={() => setRunKey((k) => k + 1)} onClose={leave}>
-          <MatchExtrasContext.Provider value={extras}>
+          <MatchExtrasContext.Provider value={matchExtras}>
             <Game3D
               key={runKey}
               avatar={userState.avatar}

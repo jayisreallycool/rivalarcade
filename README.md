@@ -31,7 +31,7 @@ Signed-in mode needs the Firebase web config (built in) and a service account (b
 |---|---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | yes (signed-in mode) | Service-account JSON (raw or base64). Never commit it. |
 | `ADMIN_UIDS` | for admin | Comma-separated Firebase uids allowed into the Admin screen. Checked server-side on every admin call. |
-| `CRON_SECRET` | yes | Authorizes the daily `/api/cron` sweep (cups, expired matches). |
+| `CRON_SECRET` | yes | Authorizes the daily `/api/cron` sweep and the detailed `/api/health` diagnostics (`x-health-key` header). Cups and expired matches also rotate lazily on traffic. |
 | `NEXT_PUBLIC_SITE_URL` | optional | Canonical URL for SEO (defaults to rivalarcade.vercel.app). |
 | `NEXT_PUBLIC_FIRESTORE_DATABASE_ID` | optional | Defaults to `rivalarcade`. |
 | `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` + `NEXT_PUBLIC_APP_CHECK=1` | optional | Firebase App Check (leave unenforced until verified). |
@@ -42,7 +42,7 @@ Real-money play is switched off in code (`cashMode()` returns `off` outside test
 ## Testing
 
 ```sh
-npm run test:unit                      # 16 unit + 33 game-server checks (economy, ranks, friends, admin…)
+npm run test:unit                      # 16 unit + 38 game-server checks (economy, ranks, friends, admin…)
 npm run build && npx next start -p 3000
 APP_URL=http://localhost:3000 node tests/e2e-guest.cjs
 # Signed-in end-to-end against a local test backend:
@@ -50,7 +50,17 @@ RA_TEST_BACKEND=memory NEXT_PUBLIC_RA_TEST_AUTH=1 CASH_MODE=test npm run build &
 APP_URL=http://localhost:3000 node tests/e2e-auth.cjs
 ```
 
-`/api/health` reports sign-in, database and payment status (no secrets).
+`/api/health` publicly reports only whether sign-in, the database and the admin SDK are ready, plus the cash mode. Detailed diagnostics (`?selftest=1`) need the `x-health-key: $CRON_SECRET` header. Health checks never change Firebase settings.
+
+## Deploying rules
+
+Firestore and Storage rules live in the repo (`firestore.rules`, `storage.rules`, `firebase.json` targets the `rivalarcade` database). Deploy them with the Firebase CLI:
+
+```sh
+firebase deploy --only firestore:rules,storage --project rivalarcadedev
+```
+
+Storage is deny-all (item artwork is stored in Firestore and served by `/api/item-image/{id}`).
 
 ## Systems
 
@@ -70,7 +80,17 @@ APP_URL=http://localhost:3000 node tests/e2e-auth.cjs
 
 **Leaderboards** — season rating, all-time peak, wins, win streak, XP, this week, this month, friends, and per-game ratings, with a podium. Built only from settled results; banned players never appear.
 
-**Admin** (`ADMIN_UIDS`) — real metrics (players, DAU/WAU/MAU, retention, matches, RC earned/spent/circulating, cosmetics sold, reports), player search and detail, suspend/restore, RC adjustments (reason required, ledger + audit entry), report resolution, audit log.
+**Competitive integrity** — every run is issued a server token and seed, timed on the server and judged against per-game score/rate limits; impossible runs are rejected. Settlement writes an immutable `results/{contestId}` record. Automatic flags: pair farming (6+ matches between two players a day), repeated rejected runs (3+/day), rapid rating gain (+250/day). Flagged players land in the Admin moderation queue; a hold hides them from leaderboards. Every signed-in call is rate-limited per player (240/min).
+
+**Friend challenges** — challenge a friend from their profile or the friends list; they accept or decline from Results/Friends.
+
+**Live rooms** — 2–4 players, private (friends + invited) or open; join by 6-letter code, share link (`/?room=CODE`) or invite notification. Ready-up lobby, host start, synchronized 5-second server countdown, live scoreboard in game (display scores clamped by the server; official results from the judged runs), early settlement when everyone finishes, rematch, friends of the host can spectate. Polling-based (≈1 s), so it works on Vercel without websockets.
+
+**Marketplace admin** — create items (variants of built-in 3D models with uploaded artwork), edit name/price/rarity/collection/sale window, disable or revert items; the server prices every purchase from this catalog and records each sale. Sales report by date range with CSV export.
+
+**Privacy** — players can download their data (JSON) and delete their account (removes ledger, history, friends on both sides, notifications, public profile, username/phone index and the Firebase Auth user).
+
+**Admin** (`ADMIN_UIDS`) — moderation queue (flag/clear/hold/release, audited), result lookup,  real metrics (players, DAU/WAU/MAU, retention, matches, RC earned/spent/circulating, cosmetics sold, reports), player search and detail, suspend/restore, RC adjustments (reason required, ledger + audit entry), report resolution, audit log.
 
 ## Data (Firestore)
 
@@ -82,6 +102,9 @@ users/{uid}/friends/{otherUid}    pending_out | pending_in | friends | blocked
 users/{uid}/notifications/{id}    inbox
 users/{uid}/meta/reports          daily report counter
 public/{uid}                      public profile + leaderboard fields
+results/{contestId}               immutable settled result (create-only)
+rooms/{code}, rooms/{code}/live/{uid}   live rooms + live scores
+catalog/{itemId}, catalogAssets/{id}, sales/{id}   marketplace CMS + sales
 contests/{id}, contests/{id}/entries/{uid}, runs/{token}
 shopStats/{itemId}, reports/{id}, audit/{id}, support/{id}
 ```
@@ -92,9 +115,10 @@ New fields are added lazily and older accounts are upgraded on first load (lifet
 
 - Email/password sign-up, password recovery and email verification aren't enabled (sign-in is phone + Google). Adding them means turning on the Email provider in Firebase.
 - No direct messaging, teams/clans or activity feed yet.
-- Tournaments are score-attack cups (one run each, top 7 paid); bracket formats (single/double elimination, round robin) aren't built.
-- Private/invite-only competitions and creating custom competitions aren't built.
-- Cosmetics are defined in code (`lib/cosmetics-catalog.ts`), so admins can't create or reprice items from the dashboard.
-- Notifications are in-app (polled every 60 s); there are no push notifications.
+- Tournaments are score-attack cups (one run each, top 7 paid); bracket formats (single/double elimination, round robin, teams) aren't built.
+- Anti-cheat validates runs by time, score caps and rate; there's no deterministic input-replay verification yet.
+- New marketplace items reuse an existing 3D model with new artwork/colour; brand-new 3D models still ship in code.
+- Notifications are in-app (polled); there are no push or email notifications.
+- Live rooms poll about once a second rather than using websockets.
 - Leaderboards scan the top 200 by each field — fine at current scale; add aggregated boards past ~50k players.
 - Player retention in Admin is "seen again N+ days after sign-up", from last-seen times — not a full cohort table.

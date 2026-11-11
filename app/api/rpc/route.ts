@@ -4,6 +4,7 @@ import { gameDispatch, int, str } from '@/lib/server/dispatch';
 import { caller, cashMode, clock, engine, errorResponse, geo, json, siteOrigin, stripe, testBackend, vetPhone } from '@/lib/server/backend';
 
 const CALLS = new Map<string, number[]>();
+let lastSweep = 0;
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,6 +34,13 @@ export async function POST(req: Request) {
       recent.push(t);
       CALLS.set(uid, recent);
       if (CALLS.size > 5000) CALLS.clear();
+    }
+
+    // Keep cups rotating and expired matches settled without waiting for the daily cron:
+    // the first cups/history call each minute (per server instance) runs the sweep.
+    if ((fn === 'cups' || fn === 'history') && Date.now() - lastSweep > 60_000) {
+      lastSweep = Date.now();
+      await Promise.race([eng.tick(), new Promise((r) => setTimeout(r, 8000))]).catch((e) => console.error('[sweep]', e));
     }
 
     switch (fn) {

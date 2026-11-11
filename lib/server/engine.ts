@@ -201,6 +201,30 @@ export interface UserDoc {
   updatedAt: number;
 }
 
+export interface RoomDoc {
+  code: string;
+  host: string;
+  gameId: string;
+  size: number;
+  private: boolean;
+  status: 'lobby' | 'playing';
+  startAt: number | null;
+  contestId: string | null;
+  rematch: string | null;
+  invited?: string[];
+  createdAt: number;
+  closesAt: number;
+  players: { uid: string; username: string; avatar: AvatarConfig | null; ready: boolean }[];
+}
+
+/** 6-character room code without look-alike characters. */
+function roomCode() {
+  const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for (let i = 0; i < 6; i++) s += A[Math.floor(Math.random() * A.length)];
+  return s;
+}
+
 export interface ContestDoc {
   id: string;
   kind: ContestKind;
@@ -231,6 +255,8 @@ export interface ContestDoc {
   /** Friend challenge: the one player allowed to join (never in public matchmaking). */
   invite?: string | null;
   challenger?: string | null;
+  /** Live room that started this contest (synchronized start). */
+  live?: string | null;
 }
 
 export interface EntryDoc {
@@ -861,6 +887,197 @@ export class Engine {
     await this.settle(contestId).catch(() => {});
   }
 
+  // ------------------------------------------------------------ live rooms
+  //
+  // A live room is a lobby (rooms/{code}) where 2–4 players ready up; the host starts it and the
+  // server creates a private contest with one start time for everyone (5 s countdown). Each player's
+  // live score is published to rooms/{code}/live/{uid} about once a second for the scoreboard and
+  // spectators; the official result still comes from the server-judged run, settled like any match.
+
+  async createRoom(uid: string, gameId: string, size: number, isPrivate: boolean) {
+    if (!GAME_RULES[gameId]) fail('unknown_game');
+    if (!Number.isInteger(size) || size < 2 || size > 4) fail('bad_size');
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      rate(u, 'room', 20, 3_600_000, now);
+      const code = roomCode();
+      const room: RoomDoc = {
+        code, host: uid, gameId, size, private: isPrivate, status: 'lobby', startAt: null, contestId: null, rematch: null, createdAt: now, closesAt: now + 30 * 60_000,
+        players: [{ uid, username: u.username!, avatar: u.avatar, ready: true }],
+      };
+      tx.create(`rooms/${code}`, room as unknown as Data);
+      putUser(tx, u, now);
+      return room;
+    });
+  }
+
+  async joinRoom(uid: string, code: string) {
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const [u0, r0] = await tx.getAll([P.user(uid), `rooms/${code}`]);
+      const u = player(u0 as UserDoc | null);
+      const r = r0 as RoomDoc | null;
+      if (!r || r.closesAt < now) fail('room_not_found', 404);
+      if (r!.players.some((p) => p.uid === uid)) return r!;
+      if (r!.status !== 'lobby') fail('room_started', 409);
+      if (r!.players.length >= r!.size) fail('room_full', 409);
+      if (r!.private) {
+        const rel = await tx.get<{ status: string }>(`users/${r!.host}/friends/${uid}`);
+        const invited = (r!.invited ?? []).includes(uid);
+        if (rel?.status !== 'friends' && !invited) fail('room_private', 403);
+      }
+      const host = await tx.get<UserDoc>(P.user(r!.host));
+      if (host && host.devices.some((d) => u.devices.includes(d))) fail('same_device', 403);
+      r!.players = [...r!.players, { uid, username: u.username!, avatar: u.avatar, ready: false }];
+      tx.set(`rooms/${code}`, r! as unknown as Data);
+      return r!;
+    });
+  }
+
+  async leaveRoom(uid: string, code: string) {
+    await this.store.run(async (tx) => {
+      const r = await tx.get<RoomDoc>(`rooms/${code}`);
+      if (!r || r.status !== 'lobby' || !r.players.some((p) => p.uid === uid)) return;
+      r.players = r.players.filter((p) => p.uid !== uid);
+      if (!r.players.length) r.closesAt = this.now;
+      else if (r.host === uid) r.host = r.players[0].uid;
+      tx.set(`rooms/${code}`, r as unknown as Data);
+    });
+  }
+
+  async readyRoom(uid: string, code: string, ready: boolean) {
+    await this.store.run(async (tx) => {
+      const r = await tx.get<RoomDoc>(`rooms/${code}`);
+      if (!r || r.status !== 'lobby') fail('room_started', 409);
+      const p = r!.players.find((x) => x.uid === uid) ?? fail('not_in_room', 403);
+      p.ready = ready;
+      tx.set(`rooms/${code}`, r! as unknown as Data);
+    });
+  }
+
+  /** Invite friends (notification with the room code). */
+  async inviteToRoom(uid: string, code: string, friendUid: string) {
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const [r0, rel, u0] = await tx.getAll([`rooms/${code}`, `users/${uid}/friends/${friendUid}`, P.user(uid)]);
+      const r = r0 as RoomDoc | null;
+      if (!r || r.status !== 'lobby' || !r.players.some((p) => p.uid === uid)) fail('room_not_found', 404);
+      if (rel?.status !== 'friends') fail('not_friends', 403);
+      r!.invited = [...new Set([...(r!.invited ?? []), friendUid])];
+      tx.set(`rooms/${code}`, r! as unknown as Data);
+      notify(tx, friendUid, { type: 'room', title: `${(u0 as UserDoc).username} invited you to a live match`, body: `${(GAME_NAMES as Record<string, string>)[r!.gameId] ?? r!.gameId} · room ${code}`, ref: code }, now, `room_${code}_${friendUid}`);
+    });
+  }
+
+  /** Host starts: everyone must be ready; one private contest, one start time. */
+  async startRoom(uid: string, code: string) {
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const r = await tx.get<RoomDoc>(`rooms/${code}`);
+      if (!r || r.status !== 'lobby') fail('room_started', 409);
+      if (r!.host !== uid) fail('host_only', 403);
+      if (r!.players.length < 2) fail('need_players', 409);
+      if (!r!.players.every((p) => p.ready || p.uid === uid)) fail('not_all_ready', 409);
+      const users = (await tx.getAll<UserDoc>(r!.players.map((p) => P.user(p.uid)))).map((x) => player(x));
+      const n = users.length;
+      const kind: ContestKind = n === 2 ? 'h2h' : 'arena';
+      const startAt = now + 5_000;
+      const c: ContestDoc = {
+        id: uuid(), kind, gameId: r!.gameId, currency: 'coins', entry: 0, size: n, rakeBps: 0, payoutBps: payoutBps(kind),
+        status: 'open', openKey: null, activeCloses: startAt + 20 * 60_000, title: `Live room ${code}`, badge: null, description: null, templateId: null, prizeItem: null,
+        freePool: 0, startsAt: startAt, closesAt: startAt + 20 * 60_000, createdAt: now, settledAt: null, count: 0, players: [], devices: [], live: code,
+      };
+      tx.create(P.seed(c.id), { seed: newSeed() });
+      users.forEach((u, i) => {
+        this.addEntry(tx, u, c, now, i === 0);
+        putUser(tx, u, now);
+      });
+      r!.status = 'playing';
+      r!.startAt = startAt;
+      r!.contestId = c.id;
+      r!.closesAt = startAt + 20 * 60_000;
+      tx.set(`rooms/${code}`, r! as unknown as Data);
+      return r!;
+    });
+  }
+
+  /**
+   * Heartbeat from a player (≈1/s): publishes their live score for the scoreboard. The live score
+   * is display-only and clamped to what the game allows; official results come from the judged run.
+   */
+  async roomPulse(uid: string, code: string, score: number | null, finished: boolean) {
+    const now = this.now;
+    const r = await this.store.get<RoomDoc>(`rooms/${code}`);
+    if (!r) fail('room_not_found', 404);
+    if (!r!.players.some((p) => p.uid === uid)) fail('not_in_room', 403);
+    const rules = GAME_RULES[r!.gameId];
+    const elapsed = r!.startAt ? Math.max(0, (now - r!.startAt) / 1000) : 0;
+    const cap = Math.min(rules.maxScore, Math.max(5, elapsed * rules.maxPointsPerSec));
+    const live = typeof score === 'number' && Number.isFinite(score) ? Math.max(0, Math.min(Math.round(score), Math.round(cap))) : null;
+    await this.store.run(async (tx) => {
+      const prev = await tx.get<{ score: number | null; finished: boolean }>(`rooms/${code}/live/${uid}`);
+      tx.set(`rooms/${code}/live/${uid}`, { uid, at: now, score: live ?? prev?.score ?? null, finished: finished || prev?.finished === true });
+    });
+    return this.roomState(uid, code);
+  }
+
+  /** Room + live scoreboard; anyone with the code can watch a public room, friends of the host a private one. */
+  async roomState(uid: string, code: string) {
+    const now = this.now;
+    const r = await this.store.get<RoomDoc>(`rooms/${code}`);
+    if (!r) fail('room_not_found', 404);
+    const member = r!.players.some((p) => p.uid === uid);
+    if (!member && r!.private) {
+      const rel = await this.store.get<{ status: string }>(`users/${r!.host}/friends/${uid}`);
+      if (rel?.status !== 'friends') fail('room_private', 403);
+    }
+    const live = (await this.store.query<{ uid: string; at: number; score: number | null; finished: boolean }>(`rooms/${code}/live`, { limit: 10 })).map((x) => x.data);
+    let result: { uid: string; score: number | null; rank: number | null }[] | null = null;
+    if (r!.contestId) {
+      const c = await this.store.get<ContestDoc>(P.contest(r!.contestId));
+      if (c && c.status === 'open' && c.closesAt <= now) await this.settle(c.id).catch(() => {});
+      const entries = (await this.store.query<EntryDoc>(`contests/${r!.contestId}/entries`, { limit: 10 })).map((x) => x.data);
+      // Everyone done → settle now rather than waiting for the close.
+      if (c && c.status === 'open' && entries.length && entries.every((e) => e.finishedAt)) await this.settle(c.id).catch(() => {});
+      const settled = (await this.store.get<ContestDoc>(P.contest(r!.contestId)))?.status === 'settled';
+      const fresh = settled ? (await this.store.query<EntryDoc>(`contests/${r!.contestId}/entries`, { limit: 10 })).map((x) => x.data) : entries;
+      if (settled) result = fresh.map((e) => ({ uid: e.uid, score: e.score, rank: e.rank }));
+      for (const e of fresh) {
+        const l = live.find((x) => x.uid === e.uid);
+        if (l && e.finishedAt) l.finished = true;
+        if (l && e.score != null && e.finishedAt) l.score = e.score;
+      }
+    }
+    return {
+      ...r!,
+      invited: undefined,
+      now,
+      member,
+      players: r!.players.map((p) => {
+        const l = live.find((x) => x.uid === p.uid);
+        return { ...p, score: l?.score ?? null, finished: l?.finished ?? false, online: !!l && now - l.at < 6_000 };
+      }),
+      result,
+    };
+  }
+
+  /** Rematch: a new room with the same game and size; the old room points to it. */
+  async rematchRoom(uid: string, code: string) {
+    const r = await this.store.get<RoomDoc>(`rooms/${code}`);
+    if (!r || !r.players.some((p) => p.uid === uid)) fail('room_not_found', 404);
+    if (r!.rematch) return this.joinRoom(uid, r!.rematch);
+    const next = await this.createRoom(uid, r!.gameId, r!.size, r!.private);
+    await this.store.run(async (tx) => {
+      const [c0, n0] = await tx.getAll([`rooms/${code}`, `rooms/${next.code}`]);
+      const cur = c0 as RoomDoc | null;
+      const nx = n0 as RoomDoc | null;
+      if (cur && !cur.rematch) tx.set(`rooms/${code}`, { ...cur, rematch: next.code } as unknown as Data);
+      if (nx) tx.set(`rooms/${next.code}`, { ...nx, invited: r!.players.map((p) => p.uid) } as unknown as Data);
+    });
+    return next;
+  }
+
   private checkCash(u: UserDoc, opts: { region?: string | null; country?: string | null; cashEnabled?: boolean }, now: number) {
     if (!opts.cashEnabled) fail('cash_disabled', 403);
     if (!u.dob || ageOn(u.dob, now) < CONFIG.minCashAge) fail('underage', 403);
@@ -920,6 +1137,7 @@ export class Engine {
       if (!c || !e) fail('not_entered', 404);
       if (e!.startedAt) fail('already_played', 409);
       if (c!.status === 'settled' || c!.status === 'cancelled' || c!.closesAt <= now) fail('contest_closed', 409);
+      if (c!.live && c!.startsAt > now + 1500) fail('not_started', 409);
       const seed = Number(s0?.seed);
       tx.merge(P.entry(contestId, uid), { startedAt: now, runToken: token });
       tx.create(P.run(token), { token, uid, gameId: c!.gameId, mode: c!.kind, contestId, seed, startedAt: now, finishedAt: null, score: null, flagged: null } satisfies RunDoc as unknown as Data);

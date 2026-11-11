@@ -249,6 +249,45 @@ async function finishWith(page, score, waitMs = 2500) {
     await b.click('[data-testid=results-continue]');
   }, b);
 
+  await step('live room: A creates a private room and invites B; B joins, readies; synchronized start; live board; both settled; rematch', async () => {
+    await a.click('nav button:has-text("Play")');
+    await a.selectOption('[data-testid=room-game]', 'canopy-swing');
+    await a.click('[data-testid=room-create]');
+    await a.waitForSelector('[data-testid=live-room] >> [data-testid=room-code]');
+    const code = (await a.textContent('[data-testid=room-code]')).trim();
+    expect(/^[A-Z0-9]{6}$/.test(code), `bad code ${code}`);
+    await a.click('[data-testid=room-invite]');
+    await a.click(`[data-testid="invite-${B.name}"]`);
+    const notes = await rpc(b, 'notifications', {});
+    expect((notes.rows || []).some((n) => n.type === 'room' && n.ref === code), 'no room invite notification');
+    await b.click('nav button:has-text("Play")');
+    await b.fill('[data-testid=room-code-input]', code);
+    await b.click('[data-testid=room-join]');
+    await b.waitForSelector('[data-testid=room-ready]');
+    await b.click('[data-testid=room-ready]');
+    await a.waitForSelector('[data-testid=room-start]:not([disabled])', { timeout: 10000 });
+    await a.screenshot({ path: `${OUT}/09f-live-lobby.png` });
+    await a.click('[data-testid=room-start]');
+    await b.waitForSelector('[data-testid=room-countdown]', { timeout: 10000 });
+    await a.waitForSelector('text=TAP TO PLAY', { timeout: 30000 });
+    await b.waitForSelector('text=TAP TO PLAY', { timeout: 30000 });
+    await a.click('text=TAP TO PLAY');
+    await b.click('text=TAP TO PLAY');
+    await a.waitForSelector('[data-testid=live-board]', { timeout: 10000 });
+    await a.screenshot({ path: `${OUT}/09g-live-board.png` });
+    await finishWith(a, 5);
+    await finishWith(b, 3, 500);
+    await a.click('[data-testid=results-continue]').catch(() => {});
+    await b.click('[data-testid=results-continue]').catch(() => {});
+    await a.waitForSelector('[data-testid=room-result]', { timeout: 30000 });
+    await b.waitForSelector('[data-testid=room-result]', { timeout: 30000 });
+    await a.screenshot({ path: `${OUT}/09h-live-result.png` });
+    await a.click('[data-testid=room-rematch]');
+    await a.waitForFunction((old) => document.querySelector('[data-testid=room-code]')?.textContent?.trim() !== old, code, { timeout: 10000 });
+    await a.click('[data-testid=room-close]');
+    await b.click('[data-testid=room-close]');
+  }, b);
+
   await step('joined-but-unplayed 1v1 can be resumed from Results', async () => {
     const j = await rpc(b, 'joinContest', { kind: 'h2h', gameId: 'brick-blitz', currency: 'coins', entry: 0 });
     expect(j.contestId, 'join failed');

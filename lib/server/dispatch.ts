@@ -17,6 +17,12 @@ export interface DispatchOpts {
 }
 
 /** Every game call the app makes (shared by the server API and the on-device guest mode). Undefined = not a game call. */
+const roomCodeArg = (v: unknown) => {
+  const c = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  if (!/^[A-HJ-NP-Z2-9]{6}$/.test(c)) throw new AppError('bad_code', 400);
+  return c;
+};
+
 export async function gameDispatch(eng: Engine, uid: string, fn: string, args: Record<string, unknown>, opts: DispatchOpts): Promise<unknown> {
   switch (fn) {
       case 'completeProfile':
@@ -68,6 +74,27 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
       case 'activateVip':
         await eng.activateVip(uid);
         return ({ ok: true });
+      case 'roomCreate':
+        return await eng.createRoom(uid, str(args.gameId, 'game', 40), Number(args.size), args.private === true);
+      case 'roomJoin':
+        return await eng.joinRoom(uid, roomCodeArg(args.code));
+      case 'roomLeave':
+        await eng.leaveRoom(uid, roomCodeArg(args.code));
+        return { ok: true };
+      case 'roomReady':
+        await eng.readyRoom(uid, roomCodeArg(args.code), args.ready !== false);
+        return { ok: true };
+      case 'roomInvite':
+        await eng.inviteToRoom(uid, roomCodeArg(args.code), str(args.uid, 'uid', 128));
+        return { ok: true };
+      case 'roomStart':
+        return await eng.startRoom(uid, roomCodeArg(args.code));
+      case 'roomPulse':
+        return await eng.roomPulse(uid, roomCodeArg(args.code), typeof args.score === 'number' ? args.score : null, args.finished === true);
+      case 'roomState':
+        return await eng.roomState(uid, roomCodeArg(args.code));
+      case 'roomRematch':
+        return await eng.rematchRoom(uid, roomCodeArg(args.code));
       case 'challengeFriend':
         return await eng.challengeFriend(uid, str(args.uid, 'uid', 128), str(args.gameId, 'game', 40));
       case 'challenges':

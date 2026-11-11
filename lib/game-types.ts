@@ -119,6 +119,10 @@ export interface GameProps {
  */
 export interface MatchExtras {
   mode: MatchMode;
+  /** Live room: called as your score changes (the room publishes it ~1/s). */
+  onLiveScore?: (score: number) => void;
+  /** Live room scoreboard shown over the game. */
+  liveBoard?: { uid: string; name: string; score: number | null; you: boolean; finished: boolean; online: boolean }[];
   /** Fired when the countdown hits GO (entry fees are charged here, not on open). */
   onStarted?: () => void;
   entry?: number;

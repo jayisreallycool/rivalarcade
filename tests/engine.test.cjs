@@ -439,6 +439,31 @@ async function play(uid, cid, score, secs = 61) {
   await rejects(eng.declineChallenge('p1', ch2), 'unknown_contest');
   ok('friend challenges: friends only, private, accept & settle, decline cancels');
 
+  // live rooms: lobby → ready → synchronized start → live scores → settled result → rematch
+  const room = await eng.createRoom('p1', 'neon-dash', 2, true);
+  assert.ok(/^[A-HJ-NP-Z2-9]{6}$/.test(room.code));
+  await rejects(eng.joinRoom('c', room.code), 'room_private');
+  await eng.joinRoom('p2', room.code);
+  await rejects(eng.startRoom('p2', room.code), 'host_only');
+  await rejects(eng.startRoom('p1', room.code), 'not_all_ready');
+  await eng.readyRoom('p2', room.code, true);
+  const started = await eng.startRoom('p1', room.code);
+  assert.ok(started.contestId && started.startAt === t + 5000);
+  await rejects(eng.startContestRun('p1', started.contestId), 'not_started');
+  t += 6000;
+  const live1 = await eng.roomPulse('p1', room.code, 999999, false);
+  assert.ok(live1.players.find((x) => x.uid === 'p1').score < 999999, 'live score clamped to what is possible');
+  await play('p1', started.contestId, 25, 30);
+  await play('p2', started.contestId, 12, 30);
+  const fin = await eng.roomState('lg', room.code).catch((e) => e.code);
+  assert.strictEqual(fin, 'room_private', 'non-friends cannot spectate a private room');
+  const roomDone = await eng.roomState('p2', room.code);
+  assert.ok(roomDone.result && roomDone.result.find((x) => x.uid === 'p1').rank === 1);
+  const re = await eng.rematchRoom('p2', room.code);
+  const re2 = await eng.rematchRoom('p1', room.code);
+  assert.strictEqual(re2.code, re.code, 'both players land in the same rematch room');
+  ok('live rooms: private lobby, ready check, synchronized start, clamped live scores, settled result, rematch');
+
   // private profile: friends-only details
   await eng.setSettings('p2', { publicProfile: false, showActivity: true });
   assert.strictEqual((await so.profile('lg', 'p2')).private, true);

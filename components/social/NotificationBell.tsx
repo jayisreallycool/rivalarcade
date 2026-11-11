@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { userStore, useUserStore } from '@/lib/user-store';
-import { Bell, Swords, UserPlus, TrendingUp, Award, X, Loader2 } from 'lucide-react';
+import { Bell, Swords, UserPlus, TrendingUp, Award, X, Loader2, Radio } from 'lucide-react';
 
 interface Note {
   id: string;
@@ -11,6 +11,7 @@ interface Note {
   body: string;
   at: number;
   read: boolean;
+  ref?: string;
 }
 const ICON: Record<string, React.ReactNode> = {
   match: <Swords className="w-4 h-4 text-cyan-300" />,
@@ -18,6 +19,7 @@ const ICON: Record<string, React.ReactNode> = {
   rank: <TrendingUp className="w-4 h-4 text-[var(--ra-gold)]" />,
   level: <Award className="w-4 h-4 text-pink-300" />,
   challenge: <Swords className="w-4 h-4 text-[var(--ra-gold)]" />,
+  room: <Radio className="w-4 h-4 text-rose-400" />,
 };
 const ago = (t: number, now: number) => {
   const m = Math.max(1, Math.round((now - t) / 60000));
@@ -100,6 +102,18 @@ export default function NotificationBell() {
                     <span className="block text-sm font-black text-white">{n.title}</span>
                     <span className="block text-xs text-white/55">{n.body}</span>
                   </span>
+                  {n.type === 'room' && n.ref && (
+                    <button
+                      onClick={() => {
+                        setOpen(false);
+                        window.dispatchEvent(new CustomEvent('ra:open-room', { detail: n.ref }));
+                      }}
+                      className="self-center h-7 px-3 rounded-full ra-gold-btn text-[11px] font-black shrink-0"
+                      data-testid="note-join-room"
+                    >
+                      Join
+                    </button>
+                  )}
                   <span className="text-[10px] text-white/35 shrink-0">{ago(n.at, now)}</span>
                   {!n.read && <span className="w-2 h-2 rounded-full bg-[var(--ra-gold)] mt-1.5 shrink-0" aria-label="unread" />}
                 </div>

@@ -222,9 +222,37 @@ async function finishWith(page, score, waitMs = 2500) {
     await b.screenshot({ path: `${OUT}/09c-friends-board.png`, fullPage: true });
   }, b);
 
+  await step('friend challenge: A taps B, challenges to a game and plays; B sees it in Results, accepts, plays; both settled', async () => {
+    await a.reload();
+    await a.click('nav button:has-text("Profile")');
+    await a.click('[data-testid=seg-friends]');
+    await a.click(`[data-testid="challenge-${B.name}"]`);
+    await a.waitForSelector('[data-testid=player-sheet] >> [data-testid=player-stats]');
+    await a.screenshot({ path: `${OUT}/09d-player-sheet.png` });
+    await a.click('[data-testid=challenge-btn]');
+    await a.click('[data-testid=challenge-canopy-swing]');
+    await a.waitForSelector('text=TAP TO PLAY', { timeout: 30000 });
+    await a.click('text=TAP TO PLAY');
+    await finishWith(a, 6);
+    await a.waitForSelector('[data-testid=waiting-opponent]');
+    await a.click('[data-testid=results-continue]').catch(() => {});
+    await b.click('nav button:has-text("Results")');
+    await b.reload();
+    await b.click('nav button:has-text("Results")');
+    await b.waitForSelector('[data-testid=challenge-row]', { timeout: 30000 });
+    await b.screenshot({ path: `${OUT}/09e-challenge-inbox.png` });
+    await b.click('[data-testid=challenge-accept]');
+    await b.waitForSelector('text=TAP TO PLAY', { timeout: 30000 });
+    await b.click('text=TAP TO PLAY');
+    await finishWith(b, 2);
+    await b.waitForSelector('text=DEFEAT', { timeout: 15000 });
+    await b.click('[data-testid=results-continue]');
+  }, b);
+
   await step('joined-but-unplayed 1v1 can be resumed from Results', async () => {
     const j = await rpc(b, 'joinContest', { kind: 'h2h', gameId: 'brick-blitz', currency: 'coins', entry: 0 });
     expect(j.contestId, 'join failed');
+    await b.click('nav button:has-text("Play")');
     await b.click('nav button:has-text("Results")');
     await b.waitForSelector('text=PLAY NOW');
     await b.click('[data-testid=result-row]:has-text("PLAY NOW")');

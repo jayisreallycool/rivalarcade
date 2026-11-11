@@ -414,6 +414,31 @@ async function play(uid, cid, score, secs = 61) {
   await so.requestFriend('p1', 'p2');
   ok('friends: search, request, accept, friends board, block, unblock');
 
+  // friend challenges: only friends, private (not matchmade), accept → settles, decline → cancelled
+  await so.respondFriend('p2', 'p1', true);
+  await rejects(eng.challengeFriend('p1', 'lg', 'dunk-rush'), 'not_friends');
+  await rejects(eng.challengeFriend('p1', 'p2', 'nope'), 'unknown_game');
+  const { contestId: ch1 } = await eng.challengeFriend('p1', 'p2', 'neon-dash');
+  // a stranger looking for a public 1v1 in the same game is never put into the private challenge
+  const { contestId: pub } = await eng.joinContest('c', 'h2h', 'neon-dash', 'coins', 0);
+  assert.notStrictEqual(pub, ch1);
+  await rejects(eng.acceptChallenge('c', ch1), 'unknown_contest');
+  const inbox2 = await eng.challenges('p2');
+  assert.ok(inbox2.length === 1 && inbox2[0].contestId === ch1 && inbox2[0].fromName === 'PairOne');
+  assert.ok((await so.notifications('p2')).rows.some((n) => n.type === 'challenge'));
+  await eng.acceptChallenge('p2', ch1);
+  assert.strictEqual((await eng.challenges('p2')).length, 0);
+  await play('p1', ch1, 30, 30);
+  await play('p2', ch1, 10, 30);
+  const chm = await eng.match('p1', ch1);
+  assert.strictEqual(chm.status, 'settled');
+  assert.strictEqual(chm.rank, 1);
+  const { contestId: ch2 } = await eng.challengeFriend('p2', 'p1', 'gem-surge');
+  await eng.declineChallenge('p1', ch2);
+  assert.strictEqual((await eng.match('p2', ch2)).status, 'cancelled');
+  await rejects(eng.declineChallenge('p1', ch2), 'unknown_contest');
+  ok('friend challenges: friends only, private, accept & settle, decline cancels');
+
   // private profile: friends-only details
   await eng.setSettings('p2', { publicProfile: false, showActivity: true });
   assert.strictEqual((await so.profile('lg', 'p2')).private, true);

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { timeAgo, useUserStore, userStore, usd, type ServerMatch } from '@/lib/user-store';
+import ChallengeInbox from '@/components/social/ChallengeInbox';
 import GameModal from '@/components/games/GameModal';
 import { MODE_LABEL } from '@/lib/game-types';
 import GameArt from '@/components/games/GameArt';
@@ -39,6 +40,7 @@ export default function ResultsView({ onPlay }: { onPlay: () => void }) {
       <h1 className="text-3xl text-white mb-3" style={{ fontFamily: "'Lilita One', system-ui" }}>
         Results
       </h1>
+      <ChallengeInbox />
 
       <div className="grid grid-cols-3 gap-2 mb-4">
         {[

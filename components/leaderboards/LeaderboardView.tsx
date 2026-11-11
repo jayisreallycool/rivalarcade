@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import AvatarView from '@/components/avatar/AvatarView';
-import { RankBadge, RankPill } from '@/components/brand/RankBadge';
+import PlayerSheet from '@/components/social/PlayerSheet';
+import { RankPill } from '@/components/brand/RankBadge';
 import { GAME_IDS, GAME_NAMES, type GameId } from '@/lib/game-types';
-import { seasonLabel } from '@/lib/rivalrank';
 import { Loader2, Crown, Users } from 'lucide-react';
 import type { AvatarConfig } from '@/lib/avatar-types';
 
@@ -42,6 +42,7 @@ export default function LeaderboardView() {
   const [game, setGame] = useState<GameId | ''>('');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const key = game ? `game:${game}` : board;
   const meta = game ? { unit: `${GAME_NAMES[game]} rating` } : BOARDS.find((b) => b.id === board)!;
 
@@ -58,39 +59,12 @@ export default function LeaderboardView() {
   }, [key, s.guest]);
 
   const me = s.session?.uid;
-  const r = s.rank;
-  const total = s.stats.wins + s.stats.losses;
   const podium = (rows ?? []).slice(0, 3);
   const rest = (rows ?? []).slice(3);
   const fmt = (v: number) => (meta.unit.includes('rating') ? v.toLocaleString() : v.toLocaleString());
 
   return (
     <div className="w-full max-w-3xl mx-auto p-4 space-y-4" data-testid="rankings">
-      {/* Your RivalRank */}
-      <div className="ra-panel rounded-2xl p-4 flex items-center gap-4" data-testid="my-rank">
-        <RankBadge tier={r.tier} size={56} />
-        <div className="flex-1 min-w-0">
-          <div className="text-[10px] font-black tracking-[0.22em] text-white/45">RIVALRANK · {r.season ? seasonLabel(r.season).toUpperCase() : 'SEASON'}</div>
-          <div className="text-xl font-black text-white">{r.placed ? r.tierName : `Placement ${5 - r.placementLeft}/5`}</div>
-          <div className="text-xs text-white/55 tabular-nums">
-            {r.rating} rating · peak {r.peak} · {total > 0 ? `${Math.round((s.stats.wins / total) * 100)}% wins` : 'no rated matches yet'}
-          </div>
-          {r.next && (
-            <div className="mt-2">
-              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                <div className="h-full rounded-full bg-[var(--ra-gold)]" style={{ width: `${Math.round(r.progress * 100)}%` }} />
-              </div>
-              <div className="mt-1 text-[10px] text-white/45">
-                {r.nextAt! - r.rating} to {r.next}
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="text-2xl font-black ra-gold-text tabular-nums" data-testid="my-place">
-          {rows?.find((x) => x.uid === me) ? `#${rows.find((x) => x.uid === me)!.place}` : '—'}
-        </div>
-      </div>
-
       {/* Board picker */}
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4">
         {BOARDS.filter((b) => !b.signedIn || !s.guest).map((b) => (
@@ -123,6 +97,17 @@ export default function LeaderboardView() {
         </select>
       </label>
 
+      {rows && rows.length > 0 && (
+        <p className="text-xs text-white/55" data-testid="my-place">
+          {rows.find((x) => x.uid === me) ? (
+            <>
+              You’re <b className="ra-gold-text text-sm">#{rows.find((x) => x.uid === me)!.place}</b> on this board.
+            </>
+          ) : (
+            'You’re not on this board yet.'
+          )}
+        </p>
+      )}
       {rows === null ? (
         <div className="py-10 flex justify-center">
           <Loader2 className="w-6 h-6 text-white/40 animate-spin" />
@@ -139,7 +124,7 @@ export default function LeaderboardView() {
               const h = i === 0 ? 'pt-6 pb-4' : 'pt-4 pb-3';
               const metal = i === 0 ? '#e9b949' : i === 1 ? '#cfd6e0' : '#c98a52';
               return (
-                <div key={p.uid} className={`relative rounded-2xl ${h} px-2 text-center ra-panel`} style={{ boxShadow: `inset 0 2px 0 ${metal}` }}>
+                <button key={p.uid} onClick={() => !s.guest && setOpen(p.uid)} className={`relative rounded-2xl ${h} px-2 text-center ra-panel`} style={{ boxShadow: `inset 0 2px 0 ${metal}` }} data-testid={`podium-${p.place}`}>
                   {i === 0 && <Crown className="absolute -top-4 left-1/2 -translate-x-1/2 w-7 h-7 text-[var(--ra-gold)] fill-[var(--ra-gold)]" />}
                   <div className="mx-auto w-fit">
                     <AvatarView avatar={p.avatar} size={i === 0 ? 64 : 52} />
@@ -152,7 +137,7 @@ export default function LeaderboardView() {
                     {fmt(p.value)}
                   </div>
                   <div className="text-[10px] text-white/40">{meta.unit}</div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -168,7 +153,7 @@ export default function LeaderboardView() {
               {rest.map((p) => {
                 const t = p.wins + p.losses;
                 return (
-                  <div key={p.uid} className={`grid grid-cols-[2rem_1fr_4.5rem_3.5rem] gap-2 items-center px-3 py-2 border-b border-white/[0.04] ${p.uid === me ? 'bg-[var(--ra-gold)]/10' : ''}`} data-testid="rank-row">
+                  <button key={p.uid} onClick={() => !s.guest && setOpen(p.uid)} className={`w-full text-left grid grid-cols-[2rem_1fr_4.5rem_3.5rem] gap-2 items-center px-3 py-2 border-b border-white/[0.04] hover:bg-white/[0.03] ${p.uid === me ? 'bg-[var(--ra-gold)]/10' : ''}`} data-testid="rank-row">
                     <span className="text-sm font-black text-white/50 tabular-nums">{p.place}</span>
                     <span className="flex items-center gap-2 min-w-0">
                       <AvatarView avatar={p.avatar} size={32} />
@@ -182,13 +167,14 @@ export default function LeaderboardView() {
                     </span>
                     <span className="text-right text-sm font-black text-white tabular-nums">{fmt(p.value)}</span>
                     <span className="text-right text-xs text-white/55 tabular-nums">{t ? `${Math.round((p.wins / t) * 100)}%` : '—'}</span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
           )}
         </>
       )}
+      {open && <PlayerSheet uid={open} onClose={() => setOpen(null)} />}
       <p className="text-[11px] text-white/35 text-center">RivalRank uses Elo from rated 1v1 results. Ranks reset halfway toward 1200 each quarter. Boards show verified results only.</p>
     </div>
   );

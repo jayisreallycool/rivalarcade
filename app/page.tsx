@@ -5,7 +5,8 @@ import { SEASON_TIERS, useUserStore, userStore, usd } from '@/lib/user-store';
 import AuthGate from '@/components/auth/AuthGate';
 import { SplashGate, SplashMarkup } from '@/components/SplashScreen';
 import WalletView from '@/components/wallet/WalletView';
-import { leagueFor, LEAGUES } from '@/lib/game-types';
+import { RANK_TIERS, seasonLabel } from '@/lib/rivalrank';
+import { RankBadge } from '@/components/brand/RankBadge';
 import { sound } from '@/lib/sound';
 import GameLibraryView from '@/components/games/GameLibraryView';
 import TournamentView from '@/components/tournaments/TournamentView';
@@ -20,31 +21,11 @@ import FriendsView from '@/components/social/FriendsView';
 import AdminView from '@/components/admin/AdminView';
 import ProfileView from '@/components/profile/ProfileView';
 import ResultsView from '@/components/results/ResultsView';
-import AvatarView from '@/components/avatar/AvatarView';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
 type Tab = 'results' | 'leagues' | 'play' | 'rewards' | 'profile';
 
 const DISPLAY = { fontFamily: "'Lilita One', system-ui, sans-serif" };
-
-/** Gold crown with a soft highlight (header badge). */
-function CrownBadge() {
-  return (
-    <svg viewBox="0 0 48 40" className="w-11 h-9 drop-shadow-[0_2px_6px_rgba(250,204,21,0.35)]" aria-hidden>
-      <defs>
-        <linearGradient id="hdr-crown" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fde68a" />
-          <stop offset="1" stopColor="#f59e0b" />
-        </linearGradient>
-      </defs>
-      <path d="M4 14 L14 22 L24 4 L34 22 L44 14 L40 34 H8 Z" fill="url(#hdr-crown)" stroke="#92400e" strokeWidth="2" strokeLinejoin="round" />
-      <rect x="8" y="31" width="32" height="6" rx="2" fill="#f59e0b" stroke="#92400e" strokeWidth="2" />
-      <circle cx="24" cy="4" r="3" fill="#fef3c7" />
-      <circle cx="4" cy="14" r="2.6" fill="#fef3c7" />
-      <circle cx="44" cy="14" r="2.6" fill="#fef3c7" />
-    </svg>
-  );
-}
 
 function Segments<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string }[] }) {
   return (
@@ -87,7 +68,9 @@ function App() {
   const [rewardSeg, setRewardSeg] = useState<'shop' | 'challenges' | 'season'>('shop');
   const userState = useUserStore();
   const crowns = userState.stats.crowns ?? 0;
-  const league = leagueFor(crowns);
+  const rank = userState.rank;
+  const tierIndex = Math.max(0, RANK_TIERS.findIndex((t) => t.id === rank.tier));
+  const tier = RANK_TIERS[tierIndex];
 
   // Back from Stripe (deposit / ID check / payout setup): open the wallet and refresh.
   useEffect(() => {
@@ -129,13 +112,13 @@ function App() {
 
       {/* Header: crown progress + coin balance */}
       <header className="sticky top-0 z-40 h-16 px-4 pt-[env(safe-area-inset-top)] flex items-center justify-between bg-[var(--ra-ink)]/75 backdrop-blur-xl border-b border-white/[0.06]">
-        <button onClick={() => go('leagues')} className="flex items-center gap-2 min-w-0" aria-label={`${league.name} league, ${crowns} crowns`} data-testid="hdr-crowns">
-          <CrownBadge />
-          <span className="relative w-16 sm:w-40 h-3.5 rounded-full bg-black/50 ring-1 ring-white/10 overflow-hidden">
-            <span className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-sky-500 to-cyan-300 shadow-[0_0_10px_rgba(56,189,248,0.6)]" style={{ width: `${Math.max(6, Math.round(league.progress * 100))}%` }} />
+        <button onClick={() => go('leagues')} className="flex items-center gap-2 min-w-0" aria-label={`RivalRank ${rank.placed ? rank.tierName : 'placement'}, rating ${rank.rating}`} data-testid="hdr-rank">
+          <RankBadge tier={rank.tier} size={36} />
+          <span className="relative w-14 sm:w-40 h-3 rounded-full bg-black/50 ring-1 ring-white/10 overflow-hidden">
+            <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(6, Math.round((rank.placed ? rank.progress : (5 - rank.placementLeft) / 5) * 100))}%`, background: tier.color }} />
           </span>
-          <span className="text-xl font-black text-white tabular-nums" suppressHydrationWarning>
-            {crowns}
+          <span className="text-base font-black text-white tabular-nums" suppressHydrationWarning>
+            {rank.rating}
           </span>
         </button>
         <div className="flex items-center gap-2">
@@ -179,32 +162,32 @@ function App() {
 
         {tab === 'leagues' && (
           <div className="px-4 max-w-3xl mx-auto">
-            <div className="relative overflow-hidden rounded-3xl p-4 mb-4 ring-1 ring-white/10" style={{ background: `radial-gradient(120% 120% at 0% 0%, ${league.color}40, #12121b 60%)` }} data-testid="league-card">
+            <div className="relative overflow-hidden rounded-3xl p-4 mb-4 ring-1 ring-white/10" style={{ background: `radial-gradient(120% 120% at 0% 0%, ${tier.color}33, #101014 60%)` }} data-testid="rank-card">
               <div className="flex items-center gap-3">
-                <div className="w-16 h-16 rounded-2xl bg-black/40 flex items-center justify-center ring-1 ring-white/10">
-                  <AvatarView avatar={userState.avatar} size={70} animate={false} />
-                </div>
+                <RankBadge tier={rank.tier} size={64} />
                 <div className="flex-1 min-w-0">
-                  <div className="text-2xl leading-none" style={{ ...DISPLAY, color: league.color }} data-testid="league-name">
-                    {league.name.toUpperCase()} LEAGUE
+                  <div className="text-[10px] font-black tracking-[0.22em] text-white/45">RIVALRANK{rank.season ? ` · ${seasonLabel(rank.season).toUpperCase()}` : ''}</div>
+                  <div className="text-2xl leading-none mt-0.5" style={{ ...DISPLAY, color: tier.color }} data-testid="rank-name">
+                    {rank.placed ? rank.tierName.toUpperCase() : `PLACEMENT ${5 - rank.placementLeft}/5`}
                   </div>
                   <div className="mt-2 h-2.5 rounded-full bg-black/40 overflow-hidden">
-                    <div className="h-full rounded-full" style={{ width: `${Math.round(league.progress * 100)}%`, background: league.color }} />
+                    <div className="h-full rounded-full" style={{ width: `${Math.round((rank.placed ? rank.progress : (5 - rank.placementLeft) / 5) * 100)}%`, background: tier.color }} />
                   </div>
-                  <div className="mt-1 text-[11px] font-bold text-white/55" suppressHydrationWarning>
-                    {crowns} crowns{league.next ? ` · ${league.next.crowns - crowns} to ${league.next.name}` : ' · top league'}
+                  <div className="mt-1 text-[11px] font-bold text-white/55 tabular-nums" suppressHydrationWarning>
+                    {rank.placed ? `${rank.rating} rating${rank.next ? ` · ${rank.nextAt! - rank.rating} to ${rank.next}` : ' · top rank'}` : `${rank.placementLeft} rated 1v1${rank.placementLeft === 1 ? '' : 's'} to your first rank`}
+                    {` · ${crowns} crowns`}
                   </div>
                 </div>
               </div>
-              <div className="mt-3 flex gap-1">
-                {LEAGUES.map((l, i) => (
-                  <div key={l.name} className="flex-1 text-center">
-                    <div className={`h-1.5 rounded-full ${i <= league.index ? '' : 'opacity-25'}`} style={{ background: l.color }} />
-                    <div className={`mt-1 text-[9px] font-black ${i === league.index ? 'text-white' : 'text-white/35'}`}>{l.name.toUpperCase()}</div>
+              <div className="mt-3 flex gap-0.5">
+                {RANK_TIERS.map((t, i) => (
+                  <div key={t.id} className="flex-1 text-center min-w-0">
+                    <div className={`h-1.5 rounded-full ${i <= tierIndex ? '' : 'opacity-25'}`} style={{ background: t.color }} />
+                    <div className={`mt-1 text-[8px] font-black truncate ${i === tierIndex ? 'text-white' : 'text-white/35'}`}>{t.name.toUpperCase()}</div>
                   </div>
                 ))}
               </div>
-              <p className="mt-3 text-[11px] text-white/50">Earn crowns against real players: win 1v1s (+1), place 1st/2nd in Live Arenas (+2/+1), and finish top 3 in cups (+3/+2/+1).</p>
+              <p className="mt-3 text-[11px] text-white/50">Your rank moves with rated 1v1 results (Elo): beat stronger players to climb faster. Crowns count your podium finishes across 1v1s, arenas and cups.</p>
             </div>
             <Segments
               value={leagueSeg}

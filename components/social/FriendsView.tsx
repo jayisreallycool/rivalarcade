@@ -5,7 +5,9 @@ import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import AvatarView from '@/components/avatar/AvatarView';
 import { RankPill } from '@/components/brand/RankBadge';
 import { Empty } from '@/components/leaderboards/LeaderboardView';
-import { Search, UserPlus, Check, X, Loader2, Ban, Flag, UserMinus } from 'lucide-react';
+import { Search, UserPlus, Check, X, Loader2, Ban, Flag, UserMinus, Swords } from 'lucide-react';
+import PlayerSheet from '@/components/social/PlayerSheet';
+import ChallengeInbox from '@/components/social/ChallengeInbox';
 import type { AvatarConfig } from '@/lib/avatar-types';
 
 interface Player {
@@ -37,6 +39,7 @@ export default function FriendsView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [reporting, setReporting] = useState<Player | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const flash = (m: string) => {
     setToast(m);
     setTimeout(() => setToast(null), 2500);
@@ -50,7 +53,16 @@ export default function FriendsView() {
     }
   }, []);
   useEffect(() => {
-    if (!s.guest) void load();
+    if (s.guest) return;
+    void load();
+    // Keep requests and online dots fresh while the screen is open.
+    const t = setInterval(() => document.visibilityState === 'visible' && void load(), 20_000);
+    const onShow = () => document.visibilityState === 'visible' && void load();
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onShow);
+    };
   }, [s.guest, load]);
   useEffect(() => {
     if (q.trim().length < 2 || s.guest) return setFound([]);
@@ -87,12 +99,12 @@ export default function FriendsView() {
         <AvatarView avatar={p.avatar} size={40} />
         {p.online && <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#16161c]" aria-label="online" />}
       </div>
-      <div className="flex-1 min-w-0">
+      <button onClick={() => setOpen(p.uid)} className="flex-1 min-w-0 text-left" data-testid={`open-${p.username}`}>
         <div className="text-sm font-black text-white truncate">{p.username}</div>
         <div className="flex items-center gap-2 text-[11px] text-white/45">
           <RankPill tier={p.tier} className="!text-[10px]" /> Lv {p.level} · {p.wins}W {p.losses}L
         </div>
-      </div>
+      </button>
       <div className="flex items-center gap-1.5">{children}</div>
     </div>
   );
@@ -109,6 +121,16 @@ export default function FriendsView() {
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[80] ra-gold-btn font-black px-4 py-2 rounded-full text-sm" role="status">
           {toast}
         </div>
+      )}
+      <ChallengeInbox />
+      {open && (
+        <PlayerSheet
+          uid={open}
+          onClose={() => {
+            setOpen(null);
+            void load();
+          }}
+        />
       )}
       <div className="ra-panel rounded-2xl p-3">
         <label className="flex items-center gap-2">
@@ -162,6 +184,7 @@ export default function FriendsView() {
                 .sort((a, b) => Number(b.online) - Number(a.online))
                 .map((p) => (
                   <Row key={p.uid} p={p}>
+                    <Btn id={`challenge-${p.username}`} gold label="1v1" icon={<Swords className="w-4 h-4" />} onClick={() => setOpen(p.uid)} />
                     <Btn id={`report-${p.username}`} label="Report" icon={<Flag className="w-4 h-4" />} onClick={() => setReporting(p)} />
                     <Btn id={`remove-${p.username}`} label="Remove friend" icon={<UserMinus className="w-4 h-4" />} onClick={() => act(`remove-${p.username}`, 'friendRemove', { uid: p.uid }, 'Friend removed')} />
                     <Btn id={`block-${p.username}`} label="Block" icon={<Ban className="w-4 h-4" />} onClick={() => act(`block-${p.username}`, 'block', { uid: p.uid }, `${p.username} blocked`)} />

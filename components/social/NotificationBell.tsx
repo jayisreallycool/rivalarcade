@@ -17,6 +17,7 @@ const ICON: Record<string, React.ReactNode> = {
   friend: <UserPlus className="w-4 h-4 text-emerald-300" />,
   rank: <TrendingUp className="w-4 h-4 text-[var(--ra-gold)]" />,
   level: <Award className="w-4 h-4 text-pink-300" />,
+  challenge: <Swords className="w-4 h-4 text-[var(--ra-gold)]" />,
 };
 const ago = (t: number, now: number) => {
   const m = Math.max(1, Math.round((now - t) / 60000));

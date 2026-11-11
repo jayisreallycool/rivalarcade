@@ -68,6 +68,15 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
       case 'activateVip':
         await eng.activateVip(uid);
         return ({ ok: true });
+      case 'challengeFriend':
+        return await eng.challengeFriend(uid, str(args.uid, 'uid', 128), str(args.gameId, 'game', 40));
+      case 'challenges':
+        return { rows: await eng.challenges(uid) };
+      case 'acceptChallenge':
+        return await eng.acceptChallenge(uid, str(args.contestId, 'contest', 80));
+      case 'declineChallenge':
+        await eng.declineChallenge(uid, str(args.contestId, 'contest', 80));
+        return { ok: true };
       case 'setSettings':
         await eng.setSettings(uid, { publicProfile: args.publicProfile !== false, showActivity: args.showActivity !== false });
         return { ok: true };

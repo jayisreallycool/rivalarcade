@@ -219,6 +219,9 @@ export interface ContestDoc {
   count: number;
   players: string[];
   devices: string[];
+  /** Friend challenge: the one player allowed to join (never in public matchmaking). */
+  invite?: string | null;
+  challenger?: string | null;
 }
 
 export interface EntryDoc {
@@ -755,6 +758,77 @@ export class Engine {
       putUser(tx, u, now);
       return { contestId: c.id };
     });
+  }
+
+  /**
+   * Challenge a friend to a free Rival Coin 1v1 in one game. Only friends, never from a shared
+   * device; the challenge isn't in public matchmaking and only the invited friend can join.
+   * Unanswered challenges close after CONFIG.contestHours like any 1v1 (nothing is staked).
+   */
+  async challengeFriend(uid: string, friendUid: string, gameId: string) {
+    if (!GAME_RULES[gameId]) fail('unknown_game');
+    if (uid === friendUid) fail('cannot_challenge_self');
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const [u0, f0, rel, back] = await tx.getAll([P.user(uid), P.user(friendUid), `users/${uid}/friends/${friendUid}`, `users/${friendUid}/friends/${uid}`]);
+      const u = player(u0 as UserDoc | null);
+      const f = f0 as UserDoc | null;
+      if (!f?.username || f.banned) fail('not_found', 404);
+      if (rel?.status !== 'friends' || back?.status !== 'friends') fail('not_friends', 403);
+      if (f!.devices.some((d) => u.devices.includes(d))) fail('same_device', 403);
+      rate(u, 'challenge', 20, 3_600_000, now);
+      const c: ContestDoc = {
+        id: uuid(), kind: 'h2h', gameId, currency: 'coins', entry: 0, size: 2, rakeBps: 0, payoutBps: payoutBps('h2h'),
+        status: 'open', openKey: null, activeCloses: now + CONFIG.contestHours * 3_600_000, title: `Challenge from ${u.username}`, badge: null, description: null, templateId: null, prizeItem: null,
+        freePool: 0, startsAt: now, closesAt: now + CONFIG.contestHours * 3_600_000, createdAt: now, settledAt: null, count: 0, players: [], devices: [], invite: friendUid, challenger: uid,
+      };
+      tx.create(P.seed(c.id), { seed: newSeed() });
+      this.addEntry(tx, u, c, now, true);
+      putUser(tx, u, now);
+      notify(tx, friendUid, { type: 'challenge', title: `${u.username} challenged you`, body: `${(GAME_NAMES as Record<string, string>)[gameId] ?? gameId} · free 1v1 · open for ${CONFIG.contestHours}h`, ref: c.id }, now, `ch_${c.id}`);
+      return { contestId: c.id };
+    });
+  }
+
+  /** Challenges waiting for this player (still open, not yet joined). */
+  async challenges(uid: string) {
+    const now = this.now;
+    const rows = await this.store.query<ContestDoc>('contests', { where: [['invite', '==', uid]], limit: 30 });
+    const open = rows.map((r) => r.data).filter((c) => c.status === 'open' && c.closesAt > now && !c.players.includes(uid));
+    const names = await Promise.all(open.map((c) => this.store.get<ReturnType<typeof publicView>>(P.pub(c.challenger ?? ''))));
+    return open
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((c, i) => ({ contestId: c.id, gameId: c.gameId, from: c.challenger, fromName: names[i]?.username ?? 'A friend', fromAvatar: names[i]?.avatar ?? null, closesAt: c.closesAt, at: c.createdAt }));
+  }
+
+  async acceptChallenge(uid: string, contestId: string) {
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const [u0, c0] = await tx.getAll([P.user(uid), P.contest(contestId)]);
+      const u = player(u0 as UserDoc | null);
+      const c = c0 as ContestDoc | null;
+      if (!c || c.invite !== uid) fail('unknown_contest', 404);
+      if (c!.players.includes(uid)) return { contestId };
+      if (c!.status !== 'open' || c!.closesAt <= now + 60_000) fail('contest_closed', 409);
+      this.addEntry(tx, u, c!, now, false);
+      putUser(tx, u, now);
+      notify(tx, c!.challenger!, { type: 'challenge', title: `${u.username} accepted your challenge`, body: 'The match settles when you’ve both played.', ref: c!.id }, now, `cha_${c!.id}`);
+      return { contestId };
+    });
+  }
+
+  /** Decline: the challenge closes now and the challenger's match is cancelled (nothing was staked). */
+  async declineChallenge(uid: string, contestId: string) {
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const [u0, c0] = await tx.getAll([P.user(uid), P.contest(contestId)]);
+      const u = player(u0 as UserDoc | null);
+      const c = c0 as ContestDoc | null;
+      if (!c || c.invite !== uid || c.players.includes(uid) || c.status !== 'open') fail('unknown_contest', 404);
+      tx.set(P.contest(c!.id), { ...c!, closesAt: now, activeCloses: now, openKey: null } as unknown as Data);
+      notify(tx, c!.challenger!, { type: 'challenge', title: `${u.username} declined your challenge`, body: 'Try another game or another time.', ref: c!.id }, now, `chd_${c!.id}`);
+    });
+    await this.settle(contestId).catch(() => {});
   }
 
   private checkCash(u: UserDoc, opts: { region?: string | null; country?: string | null; cashEnabled?: boolean }, now: number) {

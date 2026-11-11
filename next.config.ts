@@ -57,6 +57,7 @@ const nextConfig: NextConfig = {
         ],
       },
       { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }, { key: 'Service-Worker-Allowed', value: '/' }] },
     ];
   },
   // Firebase's sign-in pages, served from this site's own address (see SAME_SITE_AUTH_HOSTS).

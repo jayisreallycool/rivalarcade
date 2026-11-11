@@ -22,6 +22,7 @@ import AdminView from '@/components/admin/AdminView';
 import ProfileView from '@/components/profile/ProfileView';
 import ResultsView from '@/components/results/ResultsView';
 import LiveRoom, { LiveHub } from '@/components/live/LiveRoom';
+import { syncPush } from '@/lib/client/push';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
 type Tab = 'results' | 'leagues' | 'play' | 'rewards' | 'profile';
@@ -78,13 +79,43 @@ function App() {
   useEffect(() => {
     const open = (e: Event) => setRoomCode(String((e as CustomEvent).detail ?? '').toUpperCase() || null);
     window.addEventListener('ra:open-room', open);
+    // Tapped a device notification: ?open=results|friends, or ?room=CODE.
+    const route = (url: string) => {
+      const p = new URL(url, window.location.origin).searchParams;
+      const room = p.get('room')?.toUpperCase();
+      if (room && /^[A-HJ-NP-Z2-9]{6}$/.test(room)) window.dispatchEvent(new CustomEvent('ra:open-room', { detail: room }));
+      const o = p.get('open');
+      if (o === 'results') setTab('results');
+      if (o === 'friends') {
+        setTab('profile');
+        setProfileSeg('friends');
+      }
+    };
+    const fromWorker = (e: MessageEvent) => {
+      if (e.data?.type === 'ra-open' && typeof e.data.url === 'string') route(e.data.url);
+    };
+    navigator.serviceWorker?.addEventListener('message', fromWorker);
+    const first = new URLSearchParams(window.location.search).get('open');
+    if (first) {
+      window.history.replaceState(null, '', window.location.pathname);
+      queueMicrotask(() => route(`/?open=${first}`));
+    }
     const q = new URLSearchParams(window.location.search).get('room')?.toUpperCase();
     if (q && /^[A-HJ-NP-Z2-9]{6}$/.test(q)) {
       window.history.replaceState(null, '', window.location.pathname);
       window.dispatchEvent(new CustomEvent('ra:open-room', { detail: q }));
     }
-    return () => window.removeEventListener('ra:open-room', open);
+    return () => {
+      window.removeEventListener('ra:open-room', open);
+      navigator.serviceWorker?.removeEventListener('message', fromWorker);
+    };
   }, []);
+
+  // Keep this device's push subscription registered (never prompts).
+  const signedIn = !userState.guest && !!userState.session?.uid;
+  useEffect(() => {
+    if (signedIn) void syncPush();
+  }, [signedIn]);
 
   // Back from Stripe (deposit / ID check / payout setup): open the wallet and refresh.
   useEffect(() => {

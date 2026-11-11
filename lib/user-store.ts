@@ -538,6 +538,17 @@ class UserStore {
 
   async signOut() {
     this.deviceSent = '';
+    // Stop this device getting the signed-out player's notifications (best effort, never blocks).
+    try {
+      const reg = typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/') : undefined;
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        await Promise.race([this.call('pushUnsubscribe', { endpoint: sub.endpoint }), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
+        await sub.unsubscribe().catch(() => {});
+      }
+    } catch {
+      /* not supported */
+    }
     await signOut();
   }
 

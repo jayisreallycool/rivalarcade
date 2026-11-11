@@ -1,4 +1,5 @@
 import { engine, errorResponse, json } from '@/lib/server/backend';
+import { flushPush, webPushSender } from '@/lib/server/push';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,7 +9,11 @@ export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) return json({ error: 'unauthorized' }, 401);
   try {
-    return json({ settled: await engine().tick() });
+    const eng = engine();
+    const settled = await eng.tick();
+    // Send anything still queued (e.g. results settled by this sweep).
+    const push = await flushPush(eng.store, await webPushSender()).catch(() => null);
+    return json({ settled, push });
   } catch (e) {
     return errorResponse(e);
   }

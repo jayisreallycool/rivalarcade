@@ -16,7 +16,7 @@ async function step(name, fn, page) {
     console.log(`  ✓ ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   } catch (e) {
     failures++;
-    console.log(`  ✗ ${name}\n      ${e.message.split('\n')[0]}`);
+    console.log(`  ✗ ${name}\n      ${e.message.split('\n').slice(0, process.env.E2E_VERBOSE ? 14 : 1).join('\n      ')}`);
     if (page) await page.screenshot({ path: `${OUT}/fail-${name.replace(/\W+/g, '_').slice(0, 60)}.png` }).catch(() => {});
   }
 }
@@ -256,10 +256,19 @@ async function finishWith(page, score, waitMs = 2500) {
     await a.waitForSelector('[data-testid=live-room] >> [data-testid=room-code]');
     const code = (await a.textContent('[data-testid=room-code]')).trim();
     expect(/^[A-Z0-9]{6}$/.test(code), `bad code ${code}`);
+    const endpoint = `https://fcm.googleapis.com/fcm/send/e2e-${Date.now()}`;
+    const subd = await rpc(b, 'pushSubscribe', { subscription: { endpoint, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } } });
+    expect(subd.ok, `push subscribe failed: ${JSON.stringify(subd)}`);
     await a.click('[data-testid=room-invite]');
     await a.click(`[data-testid="invite-${B.name}"]`);
     const notes = await rpc(b, 'notifications', {});
     expect((notes.rows || []).some((n) => n.type === 'room' && n.ref === code), 'no room invite notification');
+    let pushed = null;
+    for (let i = 0; i < 20 && !pushed; i++) {
+      await b.waitForTimeout(250);
+      pushed = ((await rpc(b, 'pushDebug', {})).sent || []).find((x) => x.endpoint === endpoint && x.url === `/?room=${code}`);
+    }
+    expect(pushed, 'room invite was not pushed to B’s device');
     await b.click('nav button:has-text("Play")');
     await b.fill('[data-testid=room-code-input]', code);
     await b.click('[data-testid=room-join]');
@@ -414,6 +423,7 @@ async function finishWith(page, score, waitMs = 2500) {
   await step('sign out returns to the sign-in screen', async () => {
     await b.click('nav button:has-text("Profile")');
     await b.click('[data-testid=seg-profile]');
+    await b.waitForSelector('[data-testid=push-settings]', { timeout: 10000 });
     await b.click('[data-testid=signout]');
     await b.click('[data-testid=confirm-signout]');
     await b.waitForSelector('[data-testid=phone-input]');

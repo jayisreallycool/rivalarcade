@@ -36,13 +36,15 @@ Signed-in mode needs the Firebase web config (built in) and a service account (b
 | `NEXT_PUBLIC_FIRESTORE_DATABASE_ID` | optional | Defaults to `rivalarcade`. |
 | `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` + `NEXT_PUBLIC_APP_CHECK=1` | optional | Firebase App Check (leave unenforced until verified). |
 | `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | optional | Blocks VoIP numbers at sign-up. |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` | for device notifications | Web Push keys. Generate once with `npx web-push generate-vapid-keys`; keep the private key secret. Without them the app works and notifications stay in-app. |
+| `VAPID_SUBJECT_EMAIL` | optional | Contact address sent to push services (defaults to support@rivalarcade.app). |
 
 Real-money play is switched off in code (`cashMode()` returns `off` outside tests). Stripe variables are unused in production.
 
 ## Testing
 
 ```sh
-npm run test:unit                      # 16 unit + 38 game-server checks (economy, ranks, friends, admin…)
+npm run test:unit                      # 16 unit + 39 game-server checks (economy, ranks, friends, admin…)
 npm run build && npx next start -p 3000
 APP_URL=http://localhost:3000 node tests/e2e-guest.cjs
 # Signed-in end-to-end against a local test backend:
@@ -77,6 +79,7 @@ Storage is deny-all (item artwork is stored in Firestore and served by `/api/ite
 **Social** — player search, friend requests, accept/decline, remove, block (blocks hide you from searches and requests), private profiles, friends leaderboard, reports (rate-limited) → admin review.
 
 **Notifications** — server-stored inbox: match results, friend requests, level-ups, rank changes; read/unread, clear.
+Device notifications (Web Push, `public/sw.js`): players turn them on in Profile or from the inbox; challenges, accepted challenges, live-room invites, friend requests and 1v1/arena results are pushed (cups, level-ups and rank changes stay in-app). Pushes are queued in `pushOutbox` in the same transaction as the notification and sent right after the request (and by the cron as a backstop); dead subscriptions are removed; signing out unsubscribes the device. Tapping opens the room, Results or Friends. iPhone/iPad need the app added to the Home Screen (iOS 16.4+). The service worker has no fetch handler, so it never affects page loads or sign-in.
 
 **Leaderboards** — season rating, all-time peak, wins, win streak, XP, this week, this month, friends, and per-game ratings, with a podium. Built only from settled results; banned players never appear.
 
@@ -104,6 +107,7 @@ users/{uid}/meta/reports          daily report counter
 public/{uid}                      public profile + leaderboard fields
 results/{contestId}               immutable settled result (create-only)
 rooms/{code}, rooms/{code}/live/{uid}   live rooms + live scores
+users/{uid}/push/{id}, pushOutbox/{id}   push subscriptions + queued pushes
 catalog/{itemId}, catalogAssets/{id}, sales/{id}   marketplace CMS + sales
 contests/{id}, contests/{id}/entries/{uid}, runs/{token}
 shopStats/{itemId}, reports/{id}, audit/{id}, support/{id}
@@ -118,7 +122,7 @@ New fields are added lazily and older accounts are upgraded on first load (lifet
 - Tournaments are score-attack cups (one run each, top 7 paid); bracket formats (single/double elimination, round robin, teams) aren't built.
 - Anti-cheat validates runs by time, score caps and rate; there's no deterministic input-replay verification yet.
 - New marketplace items reuse an existing 3D model with new artwork/colour; brand-new 3D models still ship in code.
-- Notifications are in-app (polled); there are no push or email notifications.
+- No email notifications (device push + in-app only).
 - Live rooms poll about once a second rather than using websockets.
 - Leaderboards scan the top 200 by each field — fine at current scale; add aggregated boards past ~50k players.
 - Player retention in Admin is "seen again N+ days after sign-up", from last-seen times — not a full cohort table.

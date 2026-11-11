@@ -424,9 +424,18 @@ function setRating(u: UserDoc, rating: number, now: number) {
 }
 
 /** In-app notification (users/{uid}/notifications). */
-export function notify(tx: Tx, uid: string, n: { type: string; title: string; body: string; ref?: string }, now: number, id?: string) {
+/** Set when a push was queued, so the request that queued it flushes the outbox afterwards. */
+export const pushQueue = { pending: false };
+
+export function notify(tx: Tx, uid: string, n: { type: string; title: string; body: string; ref?: string; push?: boolean }, now: number, id?: string) {
   const nid = id ?? `${now.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-  tx.set(`users/${uid}/notifications/${nid}`, { id: nid, ...n, ref: n.ref ?? '', at: now, read: false });
+  const { push, ...note } = n;
+  tx.set(`users/${uid}/notifications/${nid}`, { id: nid, ...note, ref: note.ref ?? '', at: now, read: false });
+  // Time-sensitive ones also go to the player's devices (sent after the transaction commits).
+  if (push) {
+    tx.set(`pushOutbox/${uid}__${nid}`, { uid, type: note.type, title: note.title, body: note.body, ref: note.ref ?? '', at: now });
+    pushQueue.pending = true;
+  }
 }
 
 export function putUser(tx: Tx, u: UserDoc, now: number) {
@@ -841,7 +850,7 @@ export class Engine {
       tx.create(P.seed(c.id), { seed: newSeed() });
       this.addEntry(tx, u, c, now, true);
       putUser(tx, u, now);
-      notify(tx, friendUid, { type: 'challenge', title: `${u.username} challenged you`, body: `${(GAME_NAMES as Record<string, string>)[gameId] ?? gameId} · free 1v1 · open for ${CONFIG.contestHours}h`, ref: c.id }, now, `ch_${c.id}`);
+      notify(tx, friendUid, { type: 'challenge', title: `${u.username} challenged you`, body: `${(GAME_NAMES as Record<string, string>)[gameId] ?? gameId} · free 1v1 · open for ${CONFIG.contestHours}h`, ref: c.id, push: true }, now, `ch_${c.id}`);
       return { contestId: c.id };
     });
   }
@@ -868,7 +877,7 @@ export class Engine {
       if (c!.status !== 'open' || c!.closesAt <= now + 60_000) fail('contest_closed', 409);
       this.addEntry(tx, u, c!, now, false);
       putUser(tx, u, now);
-      notify(tx, c!.challenger!, { type: 'challenge', title: `${u.username} accepted your challenge`, body: 'The match settles when you’ve both played.', ref: c!.id }, now, `cha_${c!.id}`);
+      notify(tx, c!.challenger!, { type: 'challenge', title: `${u.username} accepted your challenge`, body: 'The match settles when you’ve both played.', ref: c!.id, push: true }, now, `cha_${c!.id}`);
       return { contestId };
     });
   }
@@ -966,7 +975,7 @@ export class Engine {
       if (rel?.status !== 'friends') fail('not_friends', 403);
       r!.invited = [...new Set([...(r!.invited ?? []), friendUid])];
       tx.set(`rooms/${code}`, r! as unknown as Data);
-      notify(tx, friendUid, { type: 'room', title: `${(u0 as UserDoc).username} invited you to a live match`, body: `${(GAME_NAMES as Record<string, string>)[r!.gameId] ?? r!.gameId} · room ${code}`, ref: code }, now, `room_${code}_${friendUid}`);
+      notify(tx, friendUid, { type: 'room', title: `${(u0 as UserDoc).username} invited you to a live match`, body: `${(GAME_NAMES as Record<string, string>)[r!.gameId] ?? r!.gameId} · room ${code}`, ref: code, push: true }, now, `room_${code}_${friendUid}`);
     });
   }
 
@@ -1300,7 +1309,7 @@ export class Engine {
         }
         const levelAfter = levelFor(u.xp).level;
         const result = tie ? 'Tie' : won ? 'Victory' : c.kind === 'h2h' ? 'Defeat' : `#${e.rank} of ${n}`;
-        notify(tx, u.uid, { type: 'match', title: `${result} · ${(GAME_NAMES as Record<string, string>)[c.gameId] ?? 'Match'}`, body: e.payout > 0 ? `+${e.payout.toLocaleString()} ${c.currency === 'usd' ? 'cents' : 'RC'}${e.ratingDelta ? ` · rating ${e.ratingDelta > 0 ? '+' : ''}${e.ratingDelta}` : ''}` : e.ratingDelta ? `Rating ${e.ratingDelta > 0 ? '+' : ''}${e.ratingDelta}` : 'Match settled', ref: c.id }, now, `m_${c.id}`);
+        notify(tx, u.uid, { type: 'match', title: `${result} · ${(GAME_NAMES as Record<string, string>)[c.gameId] ?? 'Match'}`, body: e.payout > 0 ? `+${e.payout.toLocaleString()} ${c.currency === 'usd' ? 'cents' : 'RC'}${e.ratingDelta ? ` · rating ${e.ratingDelta > 0 ? '+' : ''}${e.ratingDelta}` : ''}` : e.ratingDelta ? `Rating ${e.ratingDelta > 0 ? '+' : ''}${e.ratingDelta}` : 'Match settled', ref: c.id, push: c.kind !== 'cup' && !c.live }, now, `m_${c.id}`);
         if (levelAfter > levelBefore) notify(tx, u.uid, { type: 'level', title: `Level ${levelAfter}!`, body: 'You levelled up. Keep climbing.' }, now, `lvl_${levelAfter}`);
         const tierAfter = rankFor(u.rating, u.ratedMatches ?? u.matches).tier;
         if (c.kind === 'h2h' && tierAfter.id !== tierBefore.id) notify(tx, u.uid, { type: 'rank', title: `RivalRank: ${tierAfter.name}`, body: tierAfter.min > tierBefore.min ? 'Promoted. Nice work.' : 'Demoted — win it back.' }, now, `rank_${now}`);

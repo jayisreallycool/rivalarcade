@@ -131,7 +131,7 @@ export class Social {
       if (mine?.status === 'pending_in') return this.accept(tx, me as UserDoc, them as UserDoc, now);
       tx.set(F(uid, other), { uid: other, status: 'pending_out', at: now });
       tx.set(F(other, uid), { uid, status: 'pending_in', at: now });
-      notify(tx, other, { type: 'friend', title: 'Friend request', body: `${me!.username} wants to be friends.`, ref: uid }, now, `fr_${uid}`);
+      notify(tx, other, { type: 'friend', title: 'Friend request', body: `${me!.username} wants to be friends.`, ref: uid, push: true }, now, `fr_${uid}`);
       return { status: 'pending_out' as FriendStatus };
     });
   }
@@ -143,7 +143,7 @@ export class Social {
     them.friendsCount = (them.friendsCount ?? 0) + 1;
     putUser(tx, me, now);
     putUser(tx, them, now);
-    notify(tx, them.uid, { type: 'friend', title: 'Friend request accepted', body: `${me.username} is now your friend.`, ref: me.uid }, now, `fa_${me.uid}`);
+    notify(tx, them.uid, { type: 'friend', title: 'Friend request accepted', body: `${me.username} is now your friend.`, ref: me.uid, push: true }, now, `fa_${me.uid}`);
     return { status: 'friends' as FriendStatus };
   }
 
@@ -312,7 +312,7 @@ export class Social {
     if (!u) fail('not_found', 404);
     if (!u!.username || confirmUsername.trim().toLowerCase() !== u!.username.toLowerCase()) fail('confirm_username');
     const friends = (await this.store.query<FriendDoc>(`users/${uid}/friends`, { limit: 1000 })).map((r) => r.data);
-    const subs = ['ledger', 'matches', 'notifications', 'friends', 'meta'];
+    const subs = ['ledger', 'matches', 'notifications', 'friends', 'meta', 'push'];
     const docs: string[] = [];
     for (const c of subs) {
       const rows = await this.store.query<Data>(`users/${uid}/${c}`, { limit: 5000 });

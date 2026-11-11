@@ -1,9 +1,26 @@
 import { Social, isAdmin, socialDispatch } from '@/lib/server/social';
-import { AppError, CONFIG } from '@/lib/server/engine';
+import { after } from 'next/server';
+import { AppError, CONFIG, notify, pushQueue } from '@/lib/server/engine';
+import { deviceCount, flushPush, pushConfigured, subscribe, unsubscribe, vapidPublicKey, webPushSender, type Sender } from '@/lib/server/push';
+import type { Store } from '@/lib/server/store';
 import { gameDispatch, int, str } from '@/lib/server/dispatch';
 import { caller, cashMode, clock, engine, errorResponse, geo, json, siteOrigin, stripe, testBackend, vetPhone } from '@/lib/server/backend';
 
 const CALLS = new Map<string, number[]>();
+const PUSH_TESTS = new Map<string, number>();
+const g = globalThis as unknown as { __raPushSent?: { uid: string; endpoint: string; title: string; body: string; url: string }[] };
+
+/** Test backend: record pushes instead of sending them. */
+const testSender: Sender = async (sub, p) => {
+  (g.__raPushSent ??= []).push({ uid: sub.id, endpoint: sub.endpoint, title: p.title, body: p.body, url: p.url });
+};
+async function sendQueuedPushes(store: Store) {
+  try {
+    await flushPush(store, testBackend() ? testSender : await webPushSender());
+  } catch (e) {
+    console.error('[push flush]', e);
+  }
+}
 let lastSweep = 0;
 
 export const runtime = 'nodejs';
@@ -43,7 +60,33 @@ export async function POST(req: Request) {
       await Promise.race([eng.tick(), new Promise((r) => setTimeout(r, 8000))]).catch((e) => console.error('[sweep]', e));
     }
 
+    // Anything this call queued for players' devices goes out once the response is sent.
+    after(() => {
+      if (!pushQueue.pending) return;
+      pushQueue.pending = false;
+      return sendQueuedPushes(eng.store);
+    });
+
     switch (fn) {
+      case 'pushStatus':
+        return json({ configured: pushConfigured() || testBackend(), publicKey: vapidPublicKey() || (testBackend() ? 'test' : ''), devices: await deviceCount(eng.store, uid) });
+      case 'pushSubscribe':
+        return json(await subscribe(eng.store, uid, args.subscription, req.headers.get('user-agent') ?? '', Date.now()));
+      case 'pushUnsubscribe':
+        return json(await unsubscribe(eng.store, uid, args.endpoint));
+      case 'pushTest': {
+        const last = PUSH_TESTS.get(uid) ?? 0;
+        if (Date.now() - last < 20_000) throw new AppError('rate_limited', 429);
+        PUSH_TESTS.set(uid, Date.now());
+        const now = Date.now();
+        await eng.store.run(async (tx) => notify(tx, uid, { type: 'test', title: 'Notifications are on', body: 'You’ll hear about challenges, invites and results here.', push: true }, now, `pushtest_${now}`));
+        pushQueue.pending = false;
+        await sendQueuedPushes(eng.store);
+        return json({ ok: true });
+      }
+      case 'pushDebug':
+        if (!testBackend()) break;
+        return json({ sent: g.__raPushSent ?? [] });
       case 'me': {
         if (!who.phone) return json({ status: 'needs_phone' });
         await eng.ensureUser(uid, who.phone, who.email, vetPhone);

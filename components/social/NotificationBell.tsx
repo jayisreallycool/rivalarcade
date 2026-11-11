@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { userStore, useUserStore } from '@/lib/user-store';
+import PushToggle from './PushToggle';
 import { Bell, Swords, UserPlus, TrendingUp, Award, X, Loader2, Radio } from 'lucide-react';
 
 interface Note {
@@ -88,6 +89,7 @@ export default function NotificationBell() {
                 </button>
               </span>
             </div>
+            <PushToggle compact />
             {!data ? (
               <div className="py-8 flex justify-center">
                 <Loader2 className="w-5 h-5 text-white/40 animate-spin" />

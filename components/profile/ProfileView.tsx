@@ -1,5 +1,6 @@
 'use client';
 
+import PushToggle from '@/components/social/PushToggle';
 import React, { useState, useEffect } from 'react';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import Avatar3DView from '@/components/avatar/Avatar3DView';
@@ -412,6 +413,8 @@ export default function ProfileView() {
               </button>
             )}
           </div>
+
+          {!userState.guest && <PushToggle />}
 
           {!userState.guest && (
             <div className="pt-4 border-t border-white/[0.06] space-y-2" data-testid="privacy-settings">

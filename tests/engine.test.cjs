@@ -573,6 +573,40 @@ async function play(uid, cid, score, secs = 61) {
   await signup('new1', '+15550000901', 'Leaver'); // name and phone are free again
   ok('data export; account deletion removes profile, history, friendships, name & phone, and the sign-in');
 
+  // device push: queued with the notification, sent after commit, dead devices dropped
+  {
+    const PUSH = require('../.test-build/server/push');
+    const { notify } = require('../.test-build/server/engine');
+    const sub = (n) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/dev${n}xxxxxxxxxxxx`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
+    const earlier = await PUSH.flushPush(store, null, 500); // matches, challenges, invites, friend requests from the tests above
+    assert.ok(earlier.queued > 0, 'earlier flows queued pushes');
+    assert.ok(![...store.docs.keys()].some((k) => k.startsWith('pushOutbox/') && k.includes('lvl_')), 'level-ups stay in-app');
+    assert.throws(() => PUSH.cleanSubscription({ ...sub(1), endpoint: 'https://evil.example.com/x' }), /bad_subscription/);
+    assert.throws(() => PUSH.cleanSubscription({ ...sub(1), endpoint: 'http://fcm.googleapis.com/x' }), /bad_subscription/);
+    await PUSH.subscribe(store, 'p1', sub(1), 'test', t);
+    await PUSH.subscribe(store, 'p1', sub(2), 'test', t);
+    await PUSH.subscribe(store, 'p1', sub(1), 'test', t + 1); // same device again: no duplicate
+    assert.strictEqual(await PUSH.deviceCount(store, 'p1'), 2);
+    await store.run(async (tx) => {
+      notify(tx, 'p1', { type: 'room', title: 'Invite', body: 'room ABCDEF', ref: 'ABCDEF', push: true }, t, 'n_push');
+      notify(tx, 'p1', { type: 'level', title: 'Level up', body: 'quiet' }, t, 'n_quiet');
+    });
+    assert.strictEqual((await store.get('users/p1/notifications/n_push')).push, undefined);
+    const sent = [];
+    const r1 = await PUSH.flushPush(store, async (s, p) => {
+      sent.push([s.endpoint, p]);
+      if (s.endpoint.includes('dev2')) return 'gone';
+    });
+    assert.strictEqual(r1.queued, 1, 'only push-marked notifications are queued');
+    assert.strictEqual(sent.length, 2);
+    assert.strictEqual(sent[0][1].url, '/?room=ABCDEF');
+    assert.strictEqual(await PUSH.deviceCount(store, 'p1'), 1, 'unsubscribed device removed');
+    assert.strictEqual((await PUSH.flushPush(store, async () => {})).queued, 0, 'outbox drained, nothing sent twice');
+    await PUSH.unsubscribe(store, 'p1', sub(1).endpoint);
+    assert.strictEqual(await PUSH.deviceCount(store, 'p1'), 0);
+    ok('device push: queued in the same transaction, sent once, dead devices removed, push hosts only');
+  }
+
   // ledger is complete: balance = sum of entries
   for (const uid of ['a', 'b', 'c', 'd', 'g']) {
     const u = await store.get(`users/${uid}`);

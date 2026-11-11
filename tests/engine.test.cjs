@@ -499,6 +499,26 @@ async function play(uid, cid, score, secs = 61) {
   assert.ok(!(await eng.leaderboard()).some((p) => p.uid === 'd'));
   ok('leaderboard is public-safe and drops banned players');
 
+  // privacy: export everything, then delete the account (name, phone and friendships released)
+  await signup('del1', '+15550000901', 'Leaver');
+  await so.requestFriend('del1', 'p1');
+  await so.respondFriend('p1', 'del1', true);
+  const before1 = (await eng.me('p1')).friendsCount;
+  const dump = await so.exportData('del1');
+  assert.ok(dump.account.username === 'Leaver' && dump.transactions.length >= 1 && dump.friends.length === 1 && !('devices' in dump.account));
+  await rejects(so.deleteAccount('del1', 'nope', async () => {}), 'confirm_username');
+  let authDeleted = false;
+  await so.deleteAccount('del1', 'leaver', async () => {
+    authDeleted = true;
+  });
+  assert.ok(authDeleted);
+  assert.strictEqual(await store.get('public/del1'), null);
+  assert.ok(![...store.docs.keys()].some((k) => k.startsWith('users/del1/')), 'subcollections removed');
+  assert.strictEqual((await eng.me('p1')).friendsCount, before1 - 1);
+  assert.strictEqual(await store.get('users/p1/friends/del1'), null);
+  await signup('new1', '+15550000901', 'Leaver'); // name and phone are free again
+  ok('data export; account deletion removes profile, history, friendships, name & phone, and the sign-in');
+
   // ledger is complete: balance = sum of entries
   for (const uid of ['a', 'b', 'c', 'd', 'g']) {
     const u = await store.get(`users/${uid}`);

@@ -248,6 +248,7 @@ export function errorText(e: unknown): string {
     quest_not_complete: 'Finish the quest first.',
     already_claimed: 'Already claimed.',
     sign_in_required: 'Sign in to use this.',
+    confirm_username: 'That doesn’t match your username — nothing was deleted.',
     forbidden: 'You don’t have access to that.',
     not_found: 'Player not found.',
     already_friends: 'You’re already friends.',

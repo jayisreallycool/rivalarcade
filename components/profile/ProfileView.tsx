@@ -431,6 +431,43 @@ export default function ProfileView() {
                 </label>
               ))}
               {userState.memberSince && <p className="text-[11px] text-white/35">Member since {new Date(userState.memberSince).toLocaleDateString()} · Player ID {userState.session?.uid.slice(0, 10)}</p>}
+              <div className="flex flex-wrap gap-2 pt-2" data-testid="data-controls">
+                <button
+                  onClick={async () => {
+                    try {
+                      const data = await userStore.social('exportData');
+                      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `rivalarcade-data-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(url), 5000);
+                    } catch (e) {
+                      window.alert(errorText(e));
+                    }
+                  }}
+                  className="h-9 px-3 rounded-full bg-white/[0.06] text-white/80 text-xs font-black"
+                  data-testid="export-data"
+                >
+                  Download my data
+                </button>
+                <button
+                  onClick={async () => {
+                    const typed = window.prompt(`This permanently deletes your account, Rival Coins, items, friends and history. Type your username (${userState.username}) to confirm:`);
+                    if (!typed) return;
+                    try {
+                      await userStore.social('deleteAccount', { confirm: typed });
+                      await userStore.signOut();
+                    } catch (e) {
+                      window.alert(errorText(e));
+                    }
+                  }}
+                  className="h-9 px-3 rounded-full bg-rose-500/15 text-rose-200 text-xs font-black"
+                  data-testid="delete-account"
+                >
+                  Delete account
+                </button>
+              </div>
             </div>
           )}
 

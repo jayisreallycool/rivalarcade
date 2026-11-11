@@ -142,6 +142,16 @@ export async function POST(req: Request) {
         }
       }
 
+      case 'deleteAccount': {
+        const confirm = typeof args.confirm === 'string' ? args.confirm : '';
+        await new Social(eng).deleteAccount(uid, confirm, async (id) => {
+          if (testBackend()) return;
+          const { adminAuth } = await import('@/lib/server/firestore-store');
+          await adminAuth().deleteUser(id);
+        });
+        return json({ ok: true });
+      }
+
       // ------------------------------------------------------------- local test runs only
       case '__test': {
         if (!testBackend()) throw new AppError('unknown_fn', 404);

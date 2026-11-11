@@ -280,6 +280,67 @@ export class Social {
     return take(rows).map((r, i) => ({ ...r, value: Number((rows[i] as Record<string, unknown>)[field] ?? 0) }));
   }
 
+  // ------------------------------------------------------------ privacy: export & delete
+
+  /** Everything stored about the player, as JSON (GDPR/CCPA-style access request). */
+  async exportData(uid: string) {
+    const u = await this.store.get<UserDoc>(P.user(uid));
+    if (!u) fail('not_found', 404);
+    const sub = async (c: string, n = 5000) => (await this.store.query<Data>(`users/${uid}/${c}`, { orderBy: ['at', 'desc'], limit: n })).map((r) => r.data);
+    const { rate: _rate, devices: _dev, ...account } = u!;
+    void _rate;
+    void _dev;
+    return {
+      exportedAt: new Date(this.now).toISOString(),
+      account,
+      transactions: await sub('ledger'),
+      matches: await sub('matches'),
+      friends: await sub('friends', 1000),
+      notifications: await sub('notifications', 200),
+      reportsFiled: (await this.store.query<Data>('reports', { where: [['reporter', '==', uid]], limit: 500 })).map((r) => r.data),
+    };
+  }
+
+  /**
+   * Delete the account. Removes the profile, public card, friends (both sides), notifications,
+   * match list, ledger and name/phone reservations, then the Firebase sign-in itself. Settled
+   * result records keep only the score and an anonymous id so other players' results stay valid.
+   */
+  async deleteAccount(uid: string, confirmUsername: string, deleteAuth: (uid: string) => Promise<void>) {
+    const u = await this.store.get<UserDoc>(P.user(uid));
+    if (!u) fail('not_found', 404);
+    if (!u!.username || confirmUsername.trim().toLowerCase() !== u!.username.toLowerCase()) fail('confirm_username');
+    const friends = (await this.store.query<FriendDoc>(`users/${uid}/friends`, { limit: 1000 })).map((r) => r.data);
+    const subs = ['ledger', 'matches', 'notifications', 'friends', 'meta'];
+    const docs: string[] = [];
+    for (const c of subs) {
+      const rows = await this.store.query<Data>(`users/${uid}/${c}`, { limit: 5000 });
+      for (const r of rows) docs.push(`users/${uid}/${c}/${r.id}`);
+    }
+    // Delete in chunks (Firestore transactions are limited to 500 writes).
+    for (let i = 0; i < docs.length; i += 400) {
+      const chunk = docs.slice(i, i + 400);
+      await this.store.run(async (tx) => {
+        for (const d of chunk) tx.del(d);
+      });
+    }
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const others = await tx.getAll<UserDoc>(friends.filter((f) => f.status === 'friends').map((f) => P.user(f.uid)));
+      for (const o of others) {
+        if (!o) continue;
+        o.friendsCount = Math.max(0, (o.friendsCount ?? 1) - 1);
+        putUser(tx, o, now);
+      }
+      for (const f of friends) tx.del(F(f.uid, uid));
+      if (u!.usernameLower) tx.del(`usernames/${u!.usernameLower}`);
+      if (u!.phone) tx.del(`phones/${u!.phone}`);
+      tx.del(P.pub(uid));
+      tx.set(P.user(uid), { uid, deleted: true, deletedAt: now });
+    });
+    await deleteAuth(uid);
+  }
+
   // ------------------------------------------------------------ admin (role-checked on every call)
 
   private admin(uid: string) {
@@ -483,6 +544,8 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
     case 'board':
       return { rows: await so.leaderboard(uid, s(args.board, 'board', 40)) };
     // admin
+    case 'exportData':
+      return await so.exportData(uid);
     case 'adminOverview':
       return await so.adminOverview(uid);
     case 'adminSearch':

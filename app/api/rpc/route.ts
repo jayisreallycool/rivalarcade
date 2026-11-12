@@ -60,6 +60,9 @@ export async function POST(req: Request) {
       await Promise.race([eng.tick(), new Promise((r) => setTimeout(r, 8000))]).catch((e) => console.error('[sweep]', e));
     }
 
+    // Presence: every signed-in call keeps the player "online" (after the response; at most one read per 2 min).
+    after(() => new Social(eng).touch(uid).catch(() => {}));
+
     // Anything this call queued for players' devices goes out once the response is sent.
     after(() => {
       if (!pushQueue.pending) return;
@@ -104,7 +107,6 @@ export async function POST(req: Request) {
           }
         }
         const cashAllowed = cash !== 'off' && !!where.country && CONFIG.allowedCountries.includes(where.country) && !!where.region && !CONFIG.blockedRegions.includes(where.region);
-        await new Social(eng).touch(uid).catch(() => {});
         return json({
           status: me?.username ? 'ready' : 'needs_profile',
           me: me ? { ...me, isAdmin: isAdmin(uid) } : me,

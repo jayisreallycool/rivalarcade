@@ -1,3 +1,4 @@
+import type { Store } from './store';
 import { fail, notify, P, publicView, putUser, type Engine, type UserDoc } from './engine';
 import type { Data } from './store';
 import { isoWeek } from '../progression';
@@ -25,6 +26,17 @@ interface FriendDoc {
 }
 const F = (uid: string, other: string) => `users/${uid}/friends/${other}`;
 const ONLINE_MS = 5 * 60_000;
+const TOUCHED = new Map<string, number>();
+/** Players counted as online right now: seen in the last 4 minutes (active players check in every ≤2). */
+export const ONLINE_NOW_MS = 4 * 60_000;
+let onlineCache: { at: number; n: number } | null = null;
+/** Signed-in players online now (cached 20 s per server instance; one count query, no documents read). */
+export async function playersOnline(store: Store, now: number) {
+  if (onlineCache && now - onlineCache.at < 20_000) return onlineCache.n;
+  const n = await store.count('public', [['lastSeen', '>=', now - ONLINE_NOW_MS]]);
+  onlineCache = { at: now, n };
+  return n;
+}
 export const REPORT_REASONS = ['cheating', 'harassment', 'exploit', 'spam', 'suspicious_result', 'other'] as const;
 
 /** Admins are listed by Firebase uid in the ADMIN_UIDS env var (server only). */
@@ -62,6 +74,10 @@ export class Social {
   /** Marks the player as seen (at most every 2 minutes, so it's cheap). */
   async touch(uid: string) {
     const now = this.now;
+    const last = TOUCHED.get(uid) ?? 0;
+    if (now - last < 110_000) return; // this server instance touched them recently: no read at all
+    TOUCHED.set(uid, now);
+    if (TOUCHED.size > 20_000) TOUCHED.clear();
     const u = await this.store.get<UserDoc>(P.user(uid));
     if (!u || !u.username || now - (u.lastSeen ?? 0) < 120_000) return;
     await this.store.run(async (tx) => {

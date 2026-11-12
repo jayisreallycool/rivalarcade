@@ -74,6 +74,11 @@ export class FirestoreStore implements Store {
     const s = await buildQuery(this.fs, collection, q).get();
     return s.docs.map((d) => ({ id: d.id, path: d.ref.path, data: d.data() as T }));
   }
+  async count(collection: string, where: QueryOpts['where']) {
+    let ref: Query = this.fs.collection(collection);
+    for (const [f, op, v] of where ?? []) ref = ref.where(f, op, v);
+    return (await ref.count().get()).data().count;
+  }
   run<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     return this.fs.runTransaction(async (t: Transaction) => {
       const tx: Tx = {

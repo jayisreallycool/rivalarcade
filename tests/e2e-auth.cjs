@@ -261,8 +261,12 @@ async function finishWith(page, score, waitMs = 2500) {
     expect(subd.ok, `push subscribe failed: ${JSON.stringify(subd)}`);
     await a.click('[data-testid=room-invite]');
     await a.click(`[data-testid="invite-${B.name}"]`);
-    const notes = await rpc(b, 'notifications', {});
-    expect((notes.rows || []).some((n) => n.type === 'room' && n.ref === code), 'no room invite notification');
+    let invited = false;
+    for (let i = 0; i < 20 && !invited; i++) {
+      invited = ((await rpc(b, 'notifications', {})).rows || []).some((n) => n.type === 'room' && n.ref === code);
+      if (!invited) await b.waitForTimeout(250);
+    }
+    expect(invited, 'no room invite notification');
     let pushed = null;
     for (let i = 0; i < 20 && !pushed; i++) {
       await b.waitForTimeout(250);
@@ -304,6 +308,10 @@ async function finishWith(page, score, waitMs = 2500) {
     await a.waitForSelector('[data-testid=winners-ticker]', { timeout: 15000 });
     const tick = await a.textContent('[data-testid=winners-ticker]');
     expect(tick.includes(B.name) && /Live room/.test(tick) && /Canopy Swing/.test(tick) && /prize/.test(tick), `ticker missing the win: ${tick.slice(0, 200)}`);
+    const onl = await a.textContent('[data-testid=players-online]');
+    expect(Number((onl.match(/([\d,]+)\s*players? online/) || [])[1]?.replace(/,/g, '')) >= 2, `online counter should count both players: ${onl}`);
+    const onlColor = await a.$eval('[data-testid=players-online]', (el) => getComputedStyle(el).color);
+    expect(/rgb\(239, 68, 68\)|oklch\(0\.637 0\.237 25/.test(onlColor), `online counter is not red: ${onlColor}`);
     const color = await a.$eval('[data-testid=winners-ticker]', (el) => getComputedStyle(el).color);
     expect(/rgb\(239, 68, 68\)|oklch\(0\.637 0\.237 25/.test(color), `ticker text is not red: ${color}`);
     await a.waitForSelector('[data-testid=lobby]', { timeout: 20000 }).catch(() => {});

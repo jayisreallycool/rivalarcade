@@ -37,6 +37,8 @@ export interface Store {
   run<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   get<T = Data>(path: string): Promise<T | null>;
   query<T = Data>(collection: string, q: QueryOpts): Promise<Row<T>[]>;
+  /** How many documents match (no documents are read). */
+  count(collection: string, where: QueryOpts['where']): Promise<number>;
 }
 
 export class StoreError extends Error {}
@@ -99,6 +101,9 @@ export class MemoryStore implements Store {
   }
   async query<T>(collection: string, q: QueryOpts) {
     return this.doQuery<T>(collection, q);
+  }
+  async count(collection: string, where: QueryOpts['where']) {
+    return this.doQuery(collection, { where, limit: Number.MAX_SAFE_INTEGER }).length;
   }
 
   async run<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {

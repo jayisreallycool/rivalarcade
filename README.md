@@ -44,7 +44,7 @@ Real-money play is switched off in code (`cashMode()` returns `off` outside test
 ## Testing
 
 ```sh
-npm run test:unit                      # 16 unit + 42 game-server checks (economy, ranks, friends, admin…)
+npm run test:unit                      # 16 unit + 43 game-server checks (economy, ranks, friends, admin…)
 npm run build && npx next start -p 3000
 APP_URL=http://localhost:3000 node tests/e2e-guest.cjs
 # Signed-in end-to-end against a local test backend:
@@ -84,6 +84,8 @@ Device notifications (Web Push, `public/sw.js`): players turn them on in Profile
 **Leaderboards** — season rating, all-time peak, wins, win streak, XP, this week, this month, friends, and per-game ratings, with a podium. Built only from settled results; banned players never appear.
 
 **Competitive integrity** — every run is issued a server token and seed, timed on the server and judged against per-game score/rate limits; impossible runs are rejected. Settlement writes an immutable `results/{contestId}` record. Automatic flags: pair farming (6+ matches between two players a day), repeated rejected runs (3+/day), rapid rating gain (+250/day). Flagged players land in the Admin moderation queue; a hold hides them from leaderboards. Every signed-in call is rate-limited per player (240/min).
+
+**Players online** — red counter pinned at the left of the strip under the header: signed-in players seen in the last 4 minutes. Every signed-in call refreshes presence (after the response, at most one read per player per 2 minutes); the number is one Firestore count query cached 20 s, returned with the ticker from `GET /api/announcements`.
 
 **Winners ticker** — every outright win (1v1, arena, cup, live room, challenge) is announced in a red ticker scrolling right to left under the header: player, game type, game, score and the prize actually paid. Public `GET /api/announcements` (latest 20, cached 15 s, works for guests). Players under review or on hold and players with a private profile are never announced.
 

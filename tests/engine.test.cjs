@@ -601,6 +601,24 @@ async function play(uid, cid, score, secs = 61) {
     ok('change phone number: same account, old number released, other players’ numbers refused, player notified');
   }
 
+  // players online: a count of players seen in the last 4 minutes (count query, cached 20 s)
+  {
+    const { playersOnline, ONLINE_NOW_MS } = require('../.test-build/server/social');
+    const now = Date.now() + 10 * 60_000; // nobody touched in the future window yet
+    const pubs = await store.query('public', { limit: 1000 });
+    const expect = pubs.filter((r) => (r.data.lastSeen ?? 0) >= now - ONLINE_NOW_MS).length;
+    assert.strictEqual(await store.count('public', [['lastSeen', '>=', now - ONLINE_NOW_MS]]), expect, 'count matches');
+    await store.run(async (tx) => {
+      for (const id of ['p1', 'p2']) tx.merge(`public/${id}`, { lastSeen: now - 1000 });
+    });
+    const n = await playersOnline(store, now);
+    assert.strictEqual(n, expect + 2 - pubs.filter((r) => ['p1', 'p2'].includes(r.id) && (r.data.lastSeen ?? 0) >= now - ONLINE_NOW_MS).length, 'recently seen players are online');
+    await store.run(async (tx) => tx.merge('public/p3', { lastSeen: now - 1000 }));
+    assert.strictEqual(await playersOnline(store, now + 5000), n, 'cached for 20 s');
+    assert.ok((await playersOnline(store, now + 21_000)) >= n, 'refreshes after the cache window');
+    ok('players online: counts players seen in the last 4 minutes, cached briefly');
+  }
+
   // winners ticker: outright winners with a prize are announced (newest first), with score and prize
   {
     const { recentAnnouncements } = require('../.test-build/server/engine');

@@ -284,8 +284,8 @@ async function finishWith(page, score, waitMs = 2500) {
     await b.click('text=TAP TO PLAY');
     await a.waitForSelector('[data-testid=live-board]', { timeout: 10000 });
     await a.screenshot({ path: `${OUT}/09g-live-board.png` });
-    await finishWith(a, 5);
-    await finishWith(b, 3, 500);
+    await finishWith(a, 3);
+    await finishWith(b, 5, 500);
     await a.click('[data-testid=results-continue]').catch(() => {});
     await b.click('[data-testid=results-continue]').catch(() => {});
     await a.waitForSelector('[data-testid=room-result]', { timeout: 30000 });
@@ -295,6 +295,20 @@ async function finishWith(page, score, waitMs = 2500) {
     await a.waitForFunction((old) => document.querySelector('[data-testid=room-code]')?.textContent?.trim() !== old, code, { timeout: 10000 });
     await a.click('[data-testid=room-close]');
     await b.click('[data-testid=room-close]');
+    // B's win (5 vs 3) is announced in the red winners ticker; A is under review (the anti-cheat
+    // step above), so A's wins are never put on the public ticker
+    const api = await a.evaluate(() => fetch('/api/announcements').then((r) => r.json()));
+    expect((api.rows || []).some((w) => w.username === B.name && w.type === 'Live room' && w.score === 5), `win not announced: ${JSON.stringify(api).slice(0, 300)}`);
+    expect(!(api.rows || []).some((w) => w.username === A.name), 'a player under review was announced');
+    await a.reload();
+    await a.waitForSelector('[data-testid=winners-ticker]', { timeout: 15000 });
+    const tick = await a.textContent('[data-testid=winners-ticker]');
+    expect(tick.includes(B.name) && /Live room/.test(tick) && /Canopy Swing/.test(tick) && /prize/.test(tick), `ticker missing the win: ${tick.slice(0, 200)}`);
+    const color = await a.$eval('[data-testid=winners-ticker]', (el) => getComputedStyle(el).color);
+    expect(/rgb\(239, 68, 68\)|oklch\(0\.637 0\.237 25/.test(color), `ticker text is not red: ${color}`);
+    await a.waitForSelector('[data-testid=lobby]', { timeout: 20000 }).catch(() => {});
+    await a.waitForTimeout(2500);
+    await a.screenshot({ path: `${OUT}/09i-winners-ticker.png` });
   }, b);
 
   await step('joined-but-unplayed 1v1 can be resumed from Results', async () => {

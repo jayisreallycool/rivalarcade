@@ -23,6 +23,7 @@ import ProfileView from '@/components/profile/ProfileView';
 import ResultsView from '@/components/results/ResultsView';
 import LiveRoom, { LiveHub } from '@/components/live/LiveRoom';
 import { syncPush } from '@/lib/client/push';
+import WinnersTicker from '@/components/ticker/WinnersTicker';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
 type Tab = 'results' | 'leagues' | 'play' | 'rewards' | 'profile';
@@ -199,6 +200,7 @@ function App() {
           <NotificationBell />
         </div>
       </header>
+      <WinnersTicker />
 
       <main className="relative flex-1 w-full max-w-5xl mx-auto pt-2">
         {tab === 'play' && (

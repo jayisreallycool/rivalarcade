@@ -573,6 +573,22 @@ async function play(uid, cid, score, secs = 61) {
   await signup('new1', '+15550000901', 'Leaver'); // name and phone are free again
   ok('data export; account deletion removes profile, history, friendships, name & phone, and the sign-in');
 
+  // winners ticker: outright winners with a prize are announced (newest first), with score and prize
+  {
+    const { recentAnnouncements } = require('../.test-build/server/engine');
+    const anns = await recentAnnouncements(store, 50);
+    assert.ok(anns.length > 0, 'wins were announced');
+    assert.ok(anns.every((a, i) => i === 0 || anns[i - 1].at >= a.at), 'newest first');
+    assert.ok(anns.every((a) => a.username && a.gameId && a.score > 0 && a.prize >= 0 && ['1v1', 'Arena', 'Cup', 'Live room', 'Challenge'].includes(a.type)), 'player, game type, game, score and prize');
+    const resultsWon = [...store.docs.keys()].filter((k) => /^results\/[^/]+$/.test(k)).length;
+    assert.ok(anns.length <= resultsWon, 'at most one announcement per settled contest');
+    for (const a of anns) {
+      const u = (await store.query('users', { where: [['username', '==', a.username]], limit: 1 }))[0]?.data;
+      assert.ok(!u || (!u.hold && u.settings?.publicProfile !== false), 'held or private players are never announced');
+    }
+    ok('winners ticker: one announcement per outright win, newest first, never held/private players');
+  }
+
   // device push: queued with the notification, sent after commit, dead devices dropped
   {
     const PUSH = require('../.test-build/server/push');

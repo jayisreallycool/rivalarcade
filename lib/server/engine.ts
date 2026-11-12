@@ -424,6 +424,26 @@ function setRating(u: UserDoc, rating: number, now: number) {
 }
 
 /** In-app notification (users/{uid}/notifications). */
+/** A public winners-ticker entry, written once when a contest settles. */
+export type Announcement = {
+  id: string;
+  at: number;
+  username: string;
+  gameId: ContestDoc['gameId'];
+  type: '1v1' | 'Arena' | 'Cup' | 'Live room' | 'Challenge';
+  players: number;
+  score: number;
+  prize: number;
+  currency: string;
+  item: string | null;
+};
+
+/** Latest wins for the ticker (newest first). */
+export async function recentAnnouncements(store: Store, limit = 20) {
+  const rows = await store.query<Announcement>('announcements', { orderBy: ['at', 'desc'], limit });
+  return rows.map((r) => r.data);
+}
+
 /** Set when a push was queued, so the request that queued it flushes the outbox afterwards. */
 export const pushQueue = { pending: false };
 
@@ -1320,6 +1340,24 @@ export class Engine {
         tx.merge(P.entry(c.id, e.uid), { rank: e.rank, payout: e.payout, ratingDelta: e.ratingDelta, score: e.score });
         tx.merge(P.match(e.uid, c.id), { status: 'settled', rank: e.rank, payout: e.payout, ratingDelta: e.ratingDelta, crowns, score: e.score, size: n, opponents, prizeItem, at: now });
         putUser(tx, u, now);
+      }
+      // Winners ticker: the outright winner, if they scored and haven't hidden their profile (prize as actually paid).
+      const top = !tie ? entries.find((e) => e.rank === 1 && entries.filter((o) => o.rank === 1).length === 1) : undefined;
+      const wu = top ? byId.get(top.uid) : undefined;
+      if (top && wu && (top.score ?? 0) > 0 && !top.flagged && !wu.hold && !wu.flagged && wu.settings?.publicProfile !== false) {
+        const ann: Announcement = {
+          id: c.id,
+          at: now,
+          username: top.username,
+          gameId: c.gameId,
+          type: c.live ? 'Live room' : c.invite ? 'Challenge' : c.kind === 'h2h' ? '1v1' : c.kind === 'arena' ? 'Arena' : 'Cup',
+          players: n,
+          score: top.score ?? 0,
+          prize: top.payout,
+          currency: c.currency,
+          item: c.prizeItem && wu.inventory.includes(c.prizeItem) ? c.prizeItem : null,
+        };
+        tx.create(`announcements/${c.id}`, ann);
       }
       tx.merge(P.contest(c.id), done);
       // Append-only result record: written once at settlement, never updated by any code path.

@@ -44,7 +44,7 @@ Real-money play is switched off in code (`cashMode()` returns `off` outside test
 ## Testing
 
 ```sh
-npm run test:unit                      # 16 unit + 39 game-server checks (economy, ranks, friends, admin…)
+npm run test:unit                      # 16 unit + 40 game-server checks (economy, ranks, friends, admin…)
 npm run build && npx next start -p 3000
 APP_URL=http://localhost:3000 node tests/e2e-guest.cjs
 # Signed-in end-to-end against a local test backend:
@@ -85,6 +85,8 @@ Device notifications (Web Push, `public/sw.js`): players turn them on in Profile
 
 **Competitive integrity** — every run is issued a server token and seed, timed on the server and judged against per-game score/rate limits; impossible runs are rejected. Settlement writes an immutable `results/{contestId}` record. Automatic flags: pair farming (6+ matches between two players a day), repeated rejected runs (3+/day), rapid rating gain (+250/day). Flagged players land in the Admin moderation queue; a hold hides them from leaderboards. Every signed-in call is rate-limited per player (240/min).
 
+**Winners ticker** — every outright win (1v1, arena, cup, live room, challenge) is announced in a red ticker scrolling right to left under the header: player, game type, game, score and the prize actually paid. Public `GET /api/announcements` (latest 20, cached 15 s, works for guests). Players under review or on hold and players with a private profile are never announced.
+
 **Friend challenges** — challenge a friend from their profile or the friends list; they accept or decline from Results/Friends.
 
 **Live rooms** — 2–4 players, private (friends + invited) or open; join by 6-letter code, share link (`/?room=CODE`) or invite notification. Ready-up lobby, host start, synchronized 5-second server countdown, live scoreboard in game (display scores clamped by the server; official results from the judged runs), early settlement when everyone finishes, rematch, friends of the host can spectate. Polling-based (≈1 s), so it works on Vercel without websockets.
@@ -108,6 +110,7 @@ public/{uid}                      public profile + leaderboard fields
 results/{contestId}               immutable settled result (create-only)
 rooms/{code}, rooms/{code}/live/{uid}   live rooms + live scores
 users/{uid}/push/{id}, pushOutbox/{id}   push subscriptions + queued pushes
+announcements/{contestId}         winners ticker (create-only)
 catalog/{itemId}, catalogAssets/{id}, sales/{id}   marketplace CMS + sales
 contests/{id}, contests/{id}/entries/{uid}, runs/{token}
 shopStats/{itemId}, reports/{id}, audit/{id}, support/{id}

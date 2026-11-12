@@ -124,6 +124,7 @@ export default function BeatTiles3DGame({ onFinish, seed, rival, match, onExit }
       let melody = 4;
       let speed = 0; // world units per second (0 until the first tap)
       let tiles = 0;
+      let perfectCount = 0;
       let perfectStreak = 0;
       let playing = false;
       let dead = false;
@@ -177,6 +178,7 @@ export default function BeatTiles3DGame({ onFinish, seed, rival, match, onExit }
         melody = 4;
         speed = 0;
         tiles = 0;
+        perfectCount = 0;
         perfectStreak = 0;
         dead = false;
         deadT = 0;
@@ -205,6 +207,13 @@ export default function BeatTiles3DGame({ onFinish, seed, rival, match, onExit }
         haptic('fail');
         engine.flash(0.5);
         popups.current?.banner(`${why} · ${tiles} TILES`, '#f87171');
+        // RHYTHM: share of taps that were PERFECT (30+ tiles): 60% +5, 80% +10
+        const rate = tiles ? perfectCount / tiles : 0;
+        if (tiles >= 30 && rate >= 0.6) {
+          const bonus = rate >= 0.8 ? 10 : 5;
+          book.record(award(bonus, {}), { [`Rhythm ${Math.round(rate * 100)}% perfect`]: bonus });
+          setTimeout(() => popups.current?.banner(`RHYTHM ${Math.round(rate * 100)}% +${bonus}`, '#f0abfc'), 700);
+        }
         pushHud({ score: book.score, tiles, perfect: 0 }, true);
         setPhase('over');
         setTimeout(() => onFinishRef.current(book.score, { maxCombo: perfectStreak, breakdown: book.breakdown() }), 1600);
@@ -238,12 +247,17 @@ export default function BeatTiles3DGame({ onFinish, seed, rival, match, onExit }
         const centre = r.y + TILE_H / 2;
         const inZone = centre < -VIEW_H / 2 + VIEW_H * ZONE;
         perfectStreak = inZone ? perfectStreak + 1 : 0;
+        if (inZone) perfectCount += 1;
         const a = award(inZone ? 2 : 1, { streak: perfectStreak });
         book.record(a, inZone ? { Tiles: 1, Perfects: a.total - 1 } : { Tiles: a.total });
         const p = engine.toScreen(tmp.set(laneX(lane), centre, 0));
         popups.current?.pop(inZone ? `PERFECT +${a.total}` : `+${a.total}`, p.x, p.y, inZone ? { color: '#f0abfc', size: 'sm' } : popStyle(a.total));
         particles.emit(tmp.set(laneX(lane), centre, 0.2), TILE_COLORS[lane], { count: inZone ? 14 : 6, speed: 3, life: 0.4, gravity: 0 });
-        if (tiles % 50 === 0) popups.current?.banner(`${tiles} TILES · FASTER!`, '#67e8f9');
+        if (tiles % 50 === 0) {
+          // SONG MILESTONE: every 50 tiles +5
+          book.record(award(5, {}), { 'Song milestones': 5 });
+          popups.current?.banner(`${tiles} TILES +5 · FASTER!`, '#67e8f9');
+        }
         pushHud({ score: book.score, tiles, bpm: Math.round((targetSpeed() / TILE_H) * 30), perfect: perfectStreak }, true);
       };
 
@@ -319,6 +333,8 @@ export default function BeatTiles3DGame({ onFinish, seed, rival, match, onExit }
           { label: 'Tile', value: '1' },
           { label: 'In the beat zone', value: '+1', tone: 'bonus' },
           { label: '5 perfects', value: '×2', tone: 'fire' },
+          { label: 'Every 50 tiles', value: '+5', tone: 'gold' },
+          { label: '60% / 80% perfect (30+ tiles)', value: '+5 / +10', tone: 'gold' },
         ],
         ends: 'Wrong tap or a missed tile ends it',
       }}
@@ -327,7 +343,7 @@ export default function BeatTiles3DGame({ onFinish, seed, rival, match, onExit }
         { icon: <Music className="w-6 h-6" />, label: 'Play the song' },
         { icon: <Gauge className="w-6 h-6" />, label: 'It speeds up' },
       ]}
-      scoring="Tiles roll down four lanes. Tap the lowest tile each time — every tap plays the next note of the song. Tap an empty lane, or let a tile slide off the bottom, and the run is over. The song speeds up as you go, and later rows bring DOUBLE tiles: tap both. Tile 1 · tap it inside the glowing beat zone near the bottom for a PERFECT +1 · 5 perfects in a row = ON FIRE ×2. Keyboard: D F J K. Same song for every player."
+      scoring="Tiles roll down four lanes. Tap the lowest tile each time — every tap plays the next note of the song. Tap an empty lane, or let a tile slide off the bottom, and the run is over. The song speeds up as you go, and later rows bring DOUBLE tiles: tap both. Tile 1 · tap it inside the glowing beat zone near the bottom for a PERFECT +1 · 5 perfects in a row = ON FIRE ×2 · every 50 tiles +5 · RHYTHM bonus at the end: 60% of your taps PERFECT +5, 80% +10 (30+ tiles). Keyboard: D F J K. Same song for every player."
     />
   );
 }

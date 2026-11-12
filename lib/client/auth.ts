@@ -98,6 +98,8 @@ function friendlyAuthMessage(e: unknown): string {
     'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.',
     'auth/quota-exceeded': 'Too many codes sent. Try again later.',
     'auth/credential-already-in-use': 'This phone number already has an account. Sign in with your phone number instead.',
+    'ra/same-number': 'That’s already your number.',
+    'auth/requires-recent-login': 'For your security, sign out and back in, then change your number.',
     'auth/account-exists-with-different-credential': 'This phone number already has an account.',
     'auth/provider-already-linked': 'A phone number is already on this account.',
     'auth/popup-closed-by-user': 'Google sign-in was closed.',
@@ -264,6 +266,44 @@ export async function confirmCode(code: string) {
   const cred = await confirmation.confirm(code);
   confirmation = null;
   await cred.user.getIdToken(true); // pick up the phone_number claim right away
+}
+
+// ------------------------------------------------------------------------- change phone number
+
+let changeVerificationId: string | null = null;
+const changePending = { phone: '' };
+
+/** Change number, step 1: text a code to the NEW number (sign-in itself is untouched). */
+export async function sendChangeCode(phone: string, containerId: string) {
+  if (TEST_AUTH) {
+    if (!/^\+1\d{10}$/.test(phone)) throw Object.assign(new Error(), { code: 'auth/invalid-phone-number' });
+    if (phone === testSession()?.phone) throw Object.assign(new Error(), { code: 'ra/same-number' });
+    changePending.phone = phone;
+    return;
+  }
+  const auth = await fb();
+  if (!auth.currentUser) throw Object.assign(new Error(), { code: 'auth/user-token-expired' });
+  if (auth.currentUser.phoneNumber === phone) throw Object.assign(new Error(), { code: 'ra/same-number' });
+  const v = await recaptcha(containerId);
+  const { PhoneAuthProvider } = await import('firebase/auth');
+  changeVerificationId = await new PhoneAuthProvider(auth).verifyPhoneNumber(phone, v);
+}
+
+/** Change number, step 2: confirm the code; the account keeps everything, only the number changes. */
+export async function confirmChangeCode(code: string) {
+  if (TEST_AUTH) {
+    if (code !== '123456') throw Object.assign(new Error(), { code: 'auth/invalid-verification-code' });
+    const cur = testSession();
+    if (!cur) throw Object.assign(new Error(), { code: 'auth/user-token-expired' });
+    setTestSession({ uid: cur.uid, phone: changePending.phone, provider: cur.provider === 'google' ? 'google' : 'test' });
+    return;
+  }
+  const auth = await fb();
+  if (!auth.currentUser || !changeVerificationId) throw Object.assign(new Error(), { code: 'auth/code-expired' });
+  const { PhoneAuthProvider, updatePhoneNumber } = await import('firebase/auth');
+  await updatePhoneNumber(auth.currentUser, PhoneAuthProvider.credential(changeVerificationId, code));
+  changeVerificationId = null;
+  await auth.currentUser.getIdToken(true); // the server moves the number on the next call
 }
 
 export async function signInWithGoogle() {

@@ -47,20 +47,20 @@ export interface GameRule {
 }
 /** Per-game limits used to reject impossible scores. Timed games run 60s. */
 export const GAME_RULES: Record<string, GameRule> = {
-  'dunk-rush': { timed: true, roundSeconds: 60, maxScore: 500, maxPointsPerSec: 9, maxDurationS: 600, baseline: 40 },
-  'neon-dash': { timed: true, roundSeconds: 60, maxScore: 600, maxPointsPerSec: 11, maxDurationS: 600, baseline: 70 },
+  'dunk-rush': { timed: true, roundSeconds: 60, maxScore: 700, maxPointsPerSec: 12, maxDurationS: 600, baseline: 40 },
+  'neon-dash': { timed: false, roundSeconds: 60, maxScore: 650, maxPointsPerSec: 12, maxDurationS: 600, baseline: 70 },
   'cyber-reflex': { timed: true, roundSeconds: 60, maxScore: 900, maxPointsPerSec: 16, maxDurationS: 600, baseline: 90 },
   // Ends on the clock (2 min + time gems) or when you run out of moves, so it isn't strictly timed.
   'gem-surge': { timed: false, roundSeconds: 0, maxScore: 6000, maxPointsPerSec: 40, maxDurationS: 900, baseline: 300 },
   'brick-blitz': { timed: false, roundSeconds: 0, maxScore: 7000, maxPointsPerSec: 11, maxDurationS: 3600, baseline: 220 },
   'canopy-swing': { timed: false, roundSeconds: 0, maxScore: 30000, maxPointsPerSec: 32, maxDurationS: 3600, baseline: 150 },
   // 3 rounds × 45 s, ends early on a knockout.
-  'fight-night': { timed: false, roundSeconds: 0, maxScore: 800, maxPointsPerSec: 8, maxDurationS: 900, baseline: 60 },
-  'sky-stack': { timed: false, roundSeconds: 0, maxScore: 1500, maxPointsPerSec: 6, maxDurationS: 1800, baseline: 30 },
-  'axe-spin': { timed: false, roundSeconds: 0, maxScore: 2500, maxPointsPerSec: 8, maxDurationS: 1800, baseline: 30 },
-  'beat-tiles': { timed: false, roundSeconds: 0, maxScore: 6000, maxPointsPerSec: 16, maxDurationS: 1800, baseline: 90 },
+  'fight-night': { timed: false, roundSeconds: 0, maxScore: 900, maxPointsPerSec: 9, maxDurationS: 900, baseline: 60 },
+  'sky-stack': { timed: false, roundSeconds: 0, maxScore: 1800, maxPointsPerSec: 7, maxDurationS: 1800, baseline: 30 },
+  'axe-spin': { timed: false, roundSeconds: 0, maxScore: 3200, maxPointsPerSec: 10, maxDurationS: 1800, baseline: 30 },
+  'beat-tiles': { timed: false, roundSeconds: 0, maxScore: 7000, maxPointsPerSec: 18, maxDurationS: 1800, baseline: 90 },
   'slice-storm': { timed: false, roundSeconds: 0, maxScore: 6000, maxPointsPerSec: 16, maxDurationS: 1800, baseline: 60 },
-  'prism-hop': { timed: false, roundSeconds: 0, maxScore: 1500, maxPointsPerSec: 5, maxDurationS: 1800, baseline: 12 },
+  'prism-hop': { timed: false, roundSeconds: 0, maxScore: 2500, maxPointsPerSec: 7, maxDurationS: 1800, baseline: 12 },
 };
 
 export interface CupTemplate {
@@ -194,6 +194,7 @@ export interface UserDoc {
   flagged?: boolean;
   /** Moderator hold: hidden from leaderboards until cleared. */
   hold?: boolean;
+  phoneChangedAt?: number;
   lastSeen?: number;
   rate: Record<string, number[]>;
   deposits: { at: number; cents: number }[];
@@ -623,7 +624,12 @@ export class Engine {
       if (owner && owner.uid !== uid) fail('phone_in_use', 409);
       if (u && u.phone === phone) return u;
       if (!u) u = newUser(uid, phone, email, now);
-      else if (u.phone) tx.del(`phones/${u.phone}`);
+      else if (u.phone) {
+        // number changed (verified by SMS on the new number): move it, keep the account, tell them
+        tx.del(`phones/${u.phone}`);
+        u.phoneChangedAt = now;
+        notify(tx, uid, { type: 'security', title: 'Phone number changed', body: `Your account now signs in with the number ending ${phone.slice(-4)}. Not you? Contact support.`, push: true }, now, `phone_${now}`);
+      }
       u.phone = phone;
       u.lineType = lineType;
       tx.set(`phones/${phone}`, { uid, at: now });

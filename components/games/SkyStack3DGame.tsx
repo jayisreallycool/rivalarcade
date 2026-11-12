@@ -245,7 +245,8 @@ export default function SkyStack3DGame({ onFinish, seed, rival, match, onExit }:
           finish();
           return;
         }
-        let perfect = Math.abs(off) <= PERFECT;
+        // the perfect window narrows as the tower grows (to 60% by 100 high)
+        let perfect = Math.abs(off) <= PERFECT * Math.max(0.6, 1 - level / 250);
         let placed: Slab;
         if (perfect) {
           streak += 1;
@@ -304,7 +305,11 @@ export default function SkyStack3DGame({ onFinish, seed, rival, match, onExit }:
         const p = engine.toScreen(tmp.set(placed.x, level * BLOCK_H + 0.4, placed.z));
         popups.current?.pop(`+${a.total}`, p.x + 40, p.y, popStyle(a.total, perfect ? 'bonus' : undefined));
         feel.kick(perfect ? 0.12 : 0.05);
-        if (level % 25 === 0) popups.current?.banner(`${level} HIGH!`, '#a5f3fc');
+        if (level % 25 === 0) {
+          // HEIGHT MILESTONE: every 25 slabs +5
+          book.record(award(5, {}), { 'Height milestones': 5 });
+          popups.current?.banner(`${level} HIGH! +5`, '#a5f3fc');
+        }
         pushHud({ score: book.score, height: level, perfect: streak }, true);
         spawnNext();
       };
@@ -399,6 +404,7 @@ export default function SkyStack3DGame({ onFinish, seed, rival, match, onExit }:
           { label: 'Perfect', value: '+1', tone: 'bonus' },
           { label: '3 perfects', value: 'grows back', tone: 'gold' },
           { label: '5 perfects', value: '×2', tone: 'fire' },
+          { label: 'Every 25 high', value: '+5', tone: 'gold' },
         ],
         ends: 'Miss the tower and it’s over',
       }}
@@ -407,7 +413,7 @@ export default function SkyStack3DGame({ onFinish, seed, rival, match, onExit }:
         { icon: <Crosshair className="w-6 h-6" />, label: 'Line it up' },
         { icon: <Layers className="w-6 h-6" />, label: 'Stack high' },
       ]}
-      scoring="Tap anywhere to drop the sliding slab onto the tower. Whatever hangs over the edge is sliced off, so the next slab is smaller. Land it almost exactly on the slab below for a PERFECT (+1) — three perfects in a row grow the slab back a little, five in a row is ON FIRE ×2. Slabs slide faster as the tower grows, and sometimes come from a surprise side. Miss the tower completely and the run is over. 1 point a slab. Same tower for every player."
+      scoring="Tap anywhere to drop the sliding slab onto the tower. Whatever hangs over the edge is sliced off, so the next slab is smaller. Land it almost exactly on the slab below for a PERFECT (+1; the window gets tighter as the tower grows) — three perfects in a row grow the slab back a little, five in a row is ON FIRE ×2. Slabs slide faster as the tower grows, and sometimes come from a surprise side. Every 25 slabs high is a HEIGHT MILESTONE worth +5. Miss the tower completely and the run is over. 1 point a slab. Same tower for every player."
     />
   );
 }

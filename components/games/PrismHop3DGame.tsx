@@ -37,7 +37,7 @@ interface Obstacle {
   kind: Kind;
   y: number;
   group: THREE.Group;
-  rings: { obj: THREE.Group; r: number; w: number; colors: number[] }[];
+  rings: { obj: THREE.Group; r: number; w: number; colors: number[]; shaved?: number }[];
   bar?: { obj: THREE.Group; v: number; colors: number[]; shift: number };
   star: THREE.Mesh | null;
   switcher: THREE.Group | null;
@@ -282,6 +282,18 @@ export default function PrismHop3DGame({ onFinish, seed, rival, match, onExit }:
                 die();
                 break;
               }
+              // CLOSE SHAVE: slipping through right at the edge of your colour (once per side of a ring)
+              const within = a % (Math.PI / 2);
+              const edge = Math.min(within, Math.PI / 2 - within);
+              const side = by > o.y ? 2 : 1;
+              if (edge < 0.17 && !((r.shaved ?? 0) & side)) {
+                r.shaved = (r.shaved ?? 0) | side;
+                const sa = award(1, {});
+                book.record(sa, { 'Close shaves': 1 });
+                const sp = engine.toScreen(tmp.set(0, by, 0));
+                popups.current?.pop('CLOSE SHAVE +1', sp.x - 50, sp.y, { color: '#a5f3fc', size: 'sm' });
+                pushHud({ score: book.score }, true);
+              }
             }
           }
           if (o.bar && Math.abs(by - o.y) < 0.15 + BALL_R) {
@@ -304,6 +316,11 @@ export default function PrismHop3DGame({ onFinish, seed, rival, match, onExit }:
             sound.playNote(79 + Math.min(streak, 8), 0.25, 0.09);
             haptic('score');
             o.star = null;
+            if (stars % 10 === 0) {
+              // CLIMB MILESTONE: every 10 stars +3
+              book.record(award(3, {}), { 'Climb milestones': 3 });
+              popups.current?.banner(`${stars} STARS +3`, '#fde047');
+            }
             pushHud({ score: book.score, height: stars }, true);
           }
           // ---- the colour switcher
@@ -367,6 +384,8 @@ export default function PrismHop3DGame({ onFinish, seed, rival, match, onExit }:
           { label: 'Star', value: '1' },
           { label: 'Rainbow orb', value: 'new colour', tone: 'bonus' },
           { label: '5 stars, no pause', value: '×2', tone: 'fire' },
+          { label: 'Close shave (edge of your colour)', value: '+1', tone: 'bonus' },
+          { label: 'Every 10 stars', value: '+3', tone: 'gold' },
         ],
         ends: 'Wrong colour or falling off ends it',
       }}
@@ -375,7 +394,7 @@ export default function PrismHop3DGame({ onFinish, seed, rival, match, onExit }:
         { icon: <Palette className="w-6 h-6" />, label: 'Match your colour' },
         { icon: <Star className="w-6 h-6" />, label: 'Grab the stars' },
       ]}
-      scoring="Tap to hop your ball upward. Spinning rings and sliding bars are made of four colours — you can only pass through the part that matches your ball. Touch another colour, or fall off the bottom of the screen, and it shatters. Rainbow orbs switch your colour. Grab the star inside each obstacle: star 1 · 5 stars without a pause = ON FIRE ×2. Rings spin faster, bars slide quicker and double rings appear as you climb. Same climb for every player."
+      scoring="Tap to hop your ball upward. Spinning rings and sliding bars are made of four colours — you can only pass through the part that matches your ball. Touch another colour, or fall off the bottom of the screen, and it shatters. Rainbow orbs switch your colour. Grab the star inside each obstacle: star 1 · 5 stars without a pause = ON FIRE ×2 · slip through a ring right at the edge of your colour for a CLOSE SHAVE +1 · every 10 stars +3. Rings spin faster, bars slide quicker and double rings appear as you climb. Same climb for every player."
     />
   );
 }

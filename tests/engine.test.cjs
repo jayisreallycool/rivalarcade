@@ -573,6 +573,34 @@ async function play(uid, cid, score, secs = 61) {
   await signup('new1', '+15550000901', 'Leaver'); // name and phone are free again
   ok('data export; account deletion removes profile, history, friendships, name & phone, and the sign-in');
 
+  // a Neon Dash run that crashes out early (all shields lost) is legitimate, not "too fast"
+  {
+    const { judgeRun } = require('../.test-build/server/engine');
+    assert.strictEqual(judgeRun('neon-dash', 12, 0, 15_000, 0), null, 'early crash-out accepted');
+    assert.ok(judgeRun('neon-dash', 400, 0, 15_000, 0), 'impossible rate still rejected');
+    assert.strictEqual(judgeRun('cyber-reflex', 20, 0, 15_000, 0), 'too_fast', 'fixed-clock games still need the full round');
+    ok('fair-play: early Neon Dash crash-outs accepted; impossible rates and short fixed-clock rounds rejected');
+  }
+
+  // change phone number: verified new number moves to the same account; in-use numbers refused
+  {
+    const u0 = await store.get('users/p2');
+    const oldPhone = u0.phone;
+    const newPhone = '+15559871234';
+    const otherPhone = (await store.get('users/p1')).phone;
+    await assert.rejects(eng.ensureUser('p2', otherPhone, null), /phone_in_use/, 'cannot take another player’s number');
+    const u1 = await eng.ensureUser('p2', newPhone, null);
+    assert.strictEqual(u1.phone, newPhone);
+    assert.strictEqual(u1.coins, u0.coins, 'coins kept');
+    assert.strictEqual(u1.username, u0.username, 'account kept');
+    assert.strictEqual((await store.get(`phones/${newPhone}`)).uid, 'p2', 'new number indexed');
+    assert.strictEqual(await store.get(`phones/${oldPhone}`), null, 'old number released');
+    const notes = await store.query('users/p2/notifications', { limit: 200 });
+    assert.ok(notes.some((n) => n.data.type === 'security' && n.data.body.includes('1234')), 'player is told');
+    await eng.ensureUser('p2', oldPhone, null); // put it back for the rest of the tests
+    ok('change phone number: same account, old number released, other players’ numbers refused, player notified');
+  }
+
   // winners ticker: outright winners with a prize are announced (newest first), with score and prize
   {
     const { recentAnnouncements } = require('../.test-build/server/engine');

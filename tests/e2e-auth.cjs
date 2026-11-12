@@ -434,6 +434,27 @@ async function finishWith(page, score, waitMs = 2500) {
     }
   }, b);
 
+  await step('change phone number: B verifies a new number by SMS code and keeps the same account', async () => {
+    const before = await me(b);
+    const digits = `555${String(Date.now()).slice(-7)}`;
+    await b.click('nav button:has-text("Profile")');
+    await b.click('[data-testid=seg-profile]');
+    await b.click('[data-testid=change-phone-open]');
+    await b.fill('[data-testid=new-phone-input]', digits);
+    await b.click('[data-testid=send-change-code]');
+    await b.fill('[data-testid=change-code-input]', '123456');
+    await b.waitForSelector('[data-testid=change-phone-done]', { timeout: 15000 });
+    await b.screenshot({ path: `${OUT}/12-phone-changed.png` });
+    await b.click('text=Done');
+    await b.reload();
+    await b.waitForSelector('[data-testid=lobby]', { timeout: 30000 });
+    const after = await me(b);
+    expect(after.phone === `+1${digits}`, `phone not changed: ${after.phone}`);
+    expect(after.username === before.username && after.coins === before.coins, 'account changed');
+    const notes = await rpc(b, 'notifications', {});
+    expect((notes.rows || []).some((n) => n.type === 'security'), 'no security notification');
+  }, b);
+
   await step('sign out returns to the sign-in screen', async () => {
     await b.click('nav button:has-text("Profile")');
     await b.click('[data-testid=seg-profile]');

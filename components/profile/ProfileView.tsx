@@ -1,5 +1,7 @@
 'use client';
 
+import ChangePhone from '@/components/profile/ChangePhone';
+import { InstallRow } from '@/components/pwa/InstallApp';
 import PushToggle from '@/components/social/PushToggle';
 import React, { useState, useEffect } from 'react';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
@@ -27,6 +29,7 @@ export default function ProfileView() {
   const [quality, setQuality] = useState<QualityChoice>(() => getQualityOverride() ?? 'auto');
   const [detectedTier] = useState<QualityTier>(() => detectDeviceTier());
   const [confirmReset, setConfirmReset] = useState(false);
+  const [changingPhone, setChangingPhone] = useState(false);
   const isMuted = useMuted();
 
   // Daily quest reset countdown; also rolls quests over at local midnight while open.
@@ -395,6 +398,12 @@ export default function ProfileView() {
             <div>
               <span className="text-sm font-bold text-white block">Account</span>
               <span className="text-[11px] text-slate-500">{userState.guest ? 'Guest mode — progress is saved on this device only.' : `Signed in with ${userState.account.phone ?? 'your phone'}. Your progress is saved to your account.`}</span>
+              {!userState.guest && (
+                <button onClick={() => setChangingPhone(true)} className="block mt-1 text-[11px] font-bold text-cyan-300" data-testid="change-phone-open">
+                  Change phone number
+                </button>
+              )}
+              {changingPhone && <ChangePhone current={userState.account.phone} onClose={() => setChangingPhone(false)} />}
             </div>
             {userState.guest ? (
               <span className="text-[11px] font-bold text-cyan-300" data-testid="guest-account">Guest</span>
@@ -414,6 +423,7 @@ export default function ProfileView() {
             )}
           </div>
 
+          <InstallRow />
           {!userState.guest && <PushToggle />}
 
           {!userState.guest && (

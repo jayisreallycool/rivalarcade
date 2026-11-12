@@ -24,6 +24,7 @@ import ResultsView from '@/components/results/ResultsView';
 import LiveRoom, { LiveHub } from '@/components/live/LiveRoom';
 import { syncPush } from '@/lib/client/push';
 import WinnersTicker from '@/components/ticker/WinnersTicker';
+import { InstallBanner, useServiceWorker } from '@/components/pwa/InstallApp';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
 type Tab = 'results' | 'leagues' | 'play' | 'rewards' | 'profile';
@@ -111,6 +112,8 @@ function App() {
       navigator.serviceWorker?.removeEventListener('message', fromWorker);
     };
   }, []);
+
+  useServiceWorker();
 
   // Keep this device's push subscription registered (never prompts).
   const signedIn = !userState.guest && !!userState.session?.uid;
@@ -206,6 +209,7 @@ function App() {
         {tab === 'play' && (
           <>
             <div className="px-4 max-w-3xl mx-auto">
+              <InstallBanner />
               <LiveHub onOpen={setRoomCode} />
             </div>
             <GameLibraryView />

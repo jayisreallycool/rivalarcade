@@ -386,8 +386,10 @@ export default function NeonDash3DGame({ avatar, onFinish, seed, rival, match, o
         s.playing = false;
         if (survived) {
           s.action = 'idle';
-          award({ 'Finished the run': PTS.jackpot });
-          popups.current?.banner(`FINISHED! +${PTS.jackpot}`, '#5fe8ff');
+          // FLAWLESS: finish with every shield +10 · one shield lost +4
+          const kept = s.shields === SHIELDS ? 10 : s.shields === SHIELDS - 1 ? 4 : 0;
+          award(kept ? { 'Finished the run': PTS.jackpot, [kept === 10 ? 'Flawless run' : 'Shields kept']: kept } : { 'Finished the run': PTS.jackpot });
+          popups.current?.banner(kept === 10 ? `FLAWLESS RUN! +${PTS.jackpot + kept}` : `FINISHED! +${PTS.jackpot + kept}`, kept === 10 ? '#fde047' : '#5fe8ff');
           sound.playWin();
           haptic('big');
           engine.flash(0.6);
@@ -653,6 +655,7 @@ export default function NeonDash3DGame({ avatar, onFinish, seed, rival, match, o
           { label: 'Close call', value: '+1', tone: 'bonus' },
           { label: 'Gold', value: '3', tone: 'gold' },
           { label: '5 clean', value: '×2', tone: 'fire' },
+          { label: 'Finish with every shield', value: '+10', tone: 'gold' },
         ],
         ends: '60s · 3 shields',
       }}
@@ -661,7 +664,7 @@ export default function NeonDash3DGame({ avatar, onFinish, seed, rival, match, o
         { icon: <ArrowUp className="w-6 h-6" />, label: 'Jump' },
         { icon: <ArrowDown className="w-6 h-6" />, label: 'Slide' },
       ]}
-      scoring="Swipe ← → to change lane, ↑ (or tap) to jump spikes, ↓ to slide under lasers. Every hazard you dodge and every crystal is 1 point · dodge at the very last moment for a CLOSE CALL +1 · gold crystal 3 · 5 clean in a row = ON FIRE ×2 · finish the run +5 · last 10s CLUTCH ×2. 3 shields; the road gets fast quickly. Same road for every player."
+      scoring="Swipe ← → to change lane, ↑ (or tap) to jump spikes, ↓ to slide under lasers. Every hazard you dodge and every crystal is 1 point · dodge at the very last moment for a CLOSE CALL +1 · gold crystal 3 · 5 clean in a row = ON FIRE ×2 · finish the run +5 · finish without losing a shield FLAWLESS +10 (one shield lost +4) · last 10s CLUTCH ×2. 3 shields; the road gets fast quickly. Same road for every player."
     >
       <div ref={flashRef} className="absolute inset-0 z-10 pointer-events-none opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(255,0,72,0.55) 100%)' }} />
     </GameShell>

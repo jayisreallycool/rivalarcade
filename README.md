@@ -44,7 +44,7 @@ Real-money play is switched off in code (`cashMode()` returns `off` outside test
 ## Testing
 
 ```sh
-npm run test:unit                      # 16 unit + 40 game-server checks (economy, ranks, friends, admin…)
+npm run test:unit                      # 16 unit + 42 game-server checks (economy, ranks, friends, admin…)
 npm run build && npx next start -p 3000
 APP_URL=http://localhost:3000 node tests/e2e-guest.cjs
 # Signed-in end-to-end against a local test backend:
@@ -86,6 +86,10 @@ Device notifications (Web Push, `public/sw.js`): players turn them on in Profile
 **Competitive integrity** — every run is issued a server token and seed, timed on the server and judged against per-game score/rate limits; impossible runs are rejected. Settlement writes an immutable `results/{contestId}` record. Automatic flags: pair farming (6+ matches between two players a day), repeated rejected runs (3+/day), rapid rating gain (+250/day). Flagged players land in the Admin moderation queue; a hold hides them from leaderboards. Every signed-in call is rate-limited per player (240/min).
 
 **Winners ticker** — every outright win (1v1, arena, cup, live room, challenge) is announced in a red ticker scrolling right to left under the header: player, game type, game, score and the prize actually paid. Public `GET /api/announcements` (latest 20, cached 15 s, works for guests). Players under review or on hold and players with a private profile are never announced.
+
+**Change phone number** — Profile → Change phone number: the new number is verified by SMS code (Firebase `updatePhoneNumber`); the server moves the phone index to the same account, refuses numbers owned by another player, and sends a security notification (push + inbox). Sign-in itself is unchanged.
+
+**Installable app** — web app manifest with shortcuts (Play, Results, Friends); an Install button (Chrome/Android/desktop) or Add-to-Home-Screen steps (iPhone) in Profile and a one-time Play-tab banner; `public/sw.js` shows `/offline.html` when a page load fails offline. The worker only handles same-site page loads outside `/__/` (Firebase sign-in) and `/api/`, always network-first, and caches nothing but the offline page.
 
 **Friend challenges** — challenge a friend from their profile or the friends list; they accept or decline from Results/Friends.
 

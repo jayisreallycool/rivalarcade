@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { userStore, useUserStore } from '@/lib/user-store';
 import PushToggle from './PushToggle';
-import { Bell, Swords, UserPlus, TrendingUp, Award, X, Loader2, Radio } from 'lucide-react';
+import { Bell, Swords, UserPlus, TrendingUp, Award, X, Loader2, Radio, ShieldAlert } from 'lucide-react';
 
 interface Note {
   id: string;
@@ -21,6 +21,7 @@ const ICON: Record<string, React.ReactNode> = {
   level: <Award className="w-4 h-4 text-pink-300" />,
   challenge: <Swords className="w-4 h-4 text-[var(--ra-gold)]" />,
   room: <Radio className="w-4 h-4 text-rose-400" />,
+  security: <ShieldAlert className="w-4 h-4 text-amber-300" />,
 };
 const ago = (t: number, now: number) => {
   const m = Math.max(1, Math.round((now - t) / 60000));

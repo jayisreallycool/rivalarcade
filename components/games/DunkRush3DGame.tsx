@@ -923,10 +923,15 @@ export default function DunkRush3DGame({ avatar, onFinish, seed, rival, match, o
         const swish = ball.rimHits === 0 && !ball.bank;
         // Swish 2 · bank shot or rim shot 1 · flame-ball swish 6.
         const kind = swish ? (ball.flame ? 'flame' : 'swish') : ball.bank ? 'bank' : 'rim';
-        const value = kind === 'flame' ? PTS_FLAME_SWISH : kind === 'swish' ? PTS_SWISH : PTS_OTHER;
+        const base = kind === 'flame' ? PTS_FLAME_SWISH : kind === 'swish' ? PTS_SWISH : PTS_OTHER;
         const label = kind === 'flame' ? 'Flame swishes' : kind === 'swish' ? 'Swishes' : kind === 'bank' ? 'Bank shots' : 'Rim shots';
+        // RANGE: a make from 3-point range +1, from deep +2 (released from that spot)
+        const range = ball.zone === 'deep' ? 2 : ball.zone === 'three' ? 1 : 0;
+        const value = base + range;
+        const parts: Record<string, number> = { [label]: base };
+        if (range) parts[ball.zone === 'deep' ? 'Deep 3s' : '3-pointers'] = range;
         const a = award(value, {});
-        st.book.record(a, { [label]: value });
+        st.book.record(a, parts);
         st.score = st.book.score;
         if (swish) st.swishes += 1;
         if (ball.bank) st.banks += 1;
@@ -943,6 +948,7 @@ export default function DunkRush3DGame({ avatar, onFinish, seed, rival, match, o
         launchFireworks(kind === 'flame' ? 6 : swish ? 3 : 2);
         const p = engine.toScreen(rimCenter);
         popups.current?.pop(`+${value}`, p.x, p.y - 30, popStyle(value, kind === 'flame' ? 'jackpot' : swish ? 'bonus' : undefined));
+        if (range) popups.current?.pop(ball.zone === 'deep' ? 'DEEP 3 +2' : '3-POINTER +1', p.x, p.y + 34, { color: ball.zone === 'deep' ? '#f472b6' : '#fbbf24', size: 'sm' });
         popups.current?.pop(kind === 'flame' ? '🔥 FLAME SWISH' : kind === 'swish' ? 'SWISH!' : kind === 'bank' ? 'BANK SHOT' : 'RIM SHOT', p.x, p.y + 10, {
           color: kind === 'flame' ? '#fb923c' : kind === 'swish' ? '#7dd3fc' : kind === 'bank' ? '#c4b5fd' : '#fde68a',
           size: kind === 'flame' ? 'md' : 'sm',
@@ -1243,6 +1249,7 @@ export default function DunkRush3DGame({ avatar, onFinish, seed, rival, match, o
           { label: 'Bank shot / rim shot', value: '1' },
           { label: '3 swishes in a row', value: '🔥 flame ball', tone: 'fire' },
           { label: 'Flame-ball swish', value: '6', tone: 'gold' },
+          { label: 'Make from 3-point / deep', value: '+1 / +2', tone: 'bonus' },
         ],
         ends: '60-second round on the shot clock · the buzzer ends it · the hoop starts moving',
       }}
@@ -1251,7 +1258,7 @@ export default function DunkRush3DGame({ avatar, onFinish, seed, rival, match, o
         { icon: <MoveHorizontal className="w-6 h-6" />, label: 'Slide to aim' },
         { icon: <Flame className="w-6 h-6" />, label: '3 swishes = flame ball' },
       ]}
-      scoring="Swish (nothing but net) 2 · Bank shot or rim shot 1 · Three swishes in a row light the FLAME BALL: a flaming swish is worth 6, and anything but a swish puts the flame out. Touch anywhere and drag up: the longer the pull the farther the shot — the meter on the right shows your power. Slide sideways to aim, and let go to shoot (pull back down to cancel). Shot spots move between close, mid-range, 3-point and deep, the aim help and arc preview fade, and the hoop starts gliding side to side as you score. The arena shot clock runs 60 seconds; the buzzer ends the round."
+      scoring="Swish (nothing but net) 2 · Bank shot or rim shot 1 · range bonus: +1 for a make from 3-point range, +2 from deep · Three swishes in a row light the FLAME BALL: a flaming swish is worth 6, and anything but a swish puts the flame out. Touch anywhere and drag up: the longer the pull the farther the shot — the meter on the right shows your power. Slide sideways to aim, and let go to shoot (pull back down to cancel). Shot spots move between close, mid-range, 3-point and deep, the aim help and arc preview fade, and the hoop starts gliding side to side as you score. The arena shot clock runs 60 seconds; the buzzer ends the round."
     />
   );
 }

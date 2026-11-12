@@ -342,6 +342,7 @@ export default function FightNight3DGame({ avatar, onFinish, seed, rival, match,
         combo: 0,
         bestCombo: 0,
         landed: 0,
+        roundHurt: false, // took a clean (unblocked) hit this round
       };
 
       const pushAll = (force = false) =>
@@ -406,6 +407,7 @@ export default function FightNight3DGame({ avatar, onFinish, seed, rival, match,
         if (how === 'ko-win') {
           banner = 'K.O.! VICTORY';
           addPoints({ 'Knockout win': 20 });
+          if (!s.roundHurt) addPoints({ 'Flawless rounds': 5 });
         } else if (how === 'ko-loss') {
           banner = 'KNOCKED OUT';
           color = '#f87171';
@@ -475,7 +477,11 @@ export default function FightNight3DGame({ avatar, onFinish, seed, rival, match,
           if (!guarded) parts[kind === 'jab' ? 'Jabs landed' : 'Haymakers landed'] = kind === 'jab' ? 1 : 3;
           if (counter) parts['Counters'] = 2;
           else if (punish) parts['Punishes'] = 1;
+          // COMBO: land 3, 5 and 8 clean punches in a row without being hit or blocked
+          const comboBonus = s.combo === 3 ? 1 : s.combo === 5 ? 2 : s.combo === 8 ? 3 : s.combo > 8 && s.combo % 3 === 2 ? 3 : 0;
+          if (comboBonus) parts['Combos'] = comboBonus;
           addPoints(parts, at, counter ? 'gold' : kind === 'hay' ? 'bonus' : undefined);
+          if (comboBonus) popups.current?.banner(`${s.combo}-HIT COMBO +${comboBonus}`, '#f472b6');
           if (counter) popups.current?.pop('COUNTER!', engine.toScreen(at).x, engine.toScreen(at).y + 30, { color: '#fbbf24', size: 'md' });
           else if (punish) popups.current?.pop('PUNISH', engine.toScreen(at).x, engine.toScreen(at).y + 30, { color: '#fda4af', size: 'sm' });
           sound.playPunch(kind === 'hay');
@@ -531,6 +537,7 @@ export default function FightNight3DGame({ avatar, onFinish, seed, rival, match,
           engine.flash(0.2);
           haptic('fail');
           s.combo = 0;
+          s.roundHurt = true;
           s.stamina = Math.max(0, s.stamina - (kind === 'hay' ? 12 : 5));
         }
         s.you -= dmg;
@@ -602,6 +609,11 @@ export default function FightNight3DGame({ avatar, onFinish, seed, rival, match,
           } else {
             s.clock -= dt;
             if (s.clock <= 0) {
+              if (!s.roundHurt) {
+                addPoints({ 'Flawless rounds': 5 });
+                popups.current?.banner(`FLAWLESS ROUND +5`, '#86efac');
+              }
+              s.roundHurt = false;
               if (s.round >= ROUNDS) finish('decision');
               else {
                 s.round += 1;
@@ -812,6 +824,8 @@ export default function FightNight3DGame({ avatar, onFinish, seed, rival, match,
           { label: 'Jab', value: '1' },
           { label: 'Haymaker', value: '3', tone: 'bonus' },
           { label: 'Counter', value: '+2', tone: 'gold' },
+          { label: '3 / 5 / 8-hit combo', value: '+1 / +2 / +3', tone: 'bonus' },
+          { label: 'Flawless round (no clean hit taken)', value: '+5', tone: 'gold' },
           { label: 'Slip', value: '+1', tone: 'bonus' },
           { label: 'KO win', value: '+20', tone: 'jackpot' },
         ],
@@ -822,7 +836,7 @@ export default function FightNight3DGame({ avatar, onFinish, seed, rival, match,
         { icon: <Zap className="w-6 h-6" />, label: 'Swipe ↑ = haymaker' },
         { icon: <Shield className="w-6 h-6" />, label: 'Read his glove' },
       ]}
-      scoring="Both fighters start at 100% health. Tap the left or right of the screen to jab with that hand; swipe up to throw a haymaker (heavy, costs stamina); swipe down to block; swipe left or right to slip. Punch the side he isn't guarding — a jab into his guard is blocked, a haymaker smashes through it. When his glove pulls back and glows he's winding up: slip or block it, or land a haymaker first for a COUNTER that stops his punch. Punch right after he misses for a PUNISH. Spamming drains your stamina, he covers up against flurries, and from round 2 he slips haymakers he sees coming. Jab 1 · haymaker 3 · counter +2 · punish +1 · slip +1 · KO win +20 · decision win +10 · +1 per 10% health left. Three rounds of 45 seconds; a knockout ends it early. Same opponent for every player."
+      scoring="Both fighters start at 100% health. Tap the left or right of the screen to jab with that hand; swipe up to throw a haymaker (heavy, costs stamina); swipe down to block; swipe left or right to slip. Punch the side he isn't guarding — a jab into his guard is blocked, a haymaker smashes through it. When his glove pulls back and glows he's winding up: slip or block it, or land a haymaker first for a COUNTER that stops his punch. Punch right after he misses for a PUNISH. Spamming drains your stamina, he covers up against flurries, and from round 2 he slips haymakers he sees coming. Jab 1 · haymaker 3 · counter +2 · punish +1 · slip +1 · COMBO: land 3, 5 or 8 clean punches in a row for +1, +2, +3 · FLAWLESS ROUND (no clean hit taken) +5 · KO win +20 · decision win +10 · +1 per 10% health left. Three rounds of 45 seconds; a knockout ends it early. Same opponent for every player."
     >
       <div ref={flashRef} className="absolute inset-0 z-10 pointer-events-none opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 40%, rgba(220,20,20,0.6) 100%)' }} />
       {phase !== 'ready' && (

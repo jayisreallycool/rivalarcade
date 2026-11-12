@@ -302,7 +302,14 @@ export default function AxeSpin3DGame({ onFinish, seed, rival, match, onExit }: 
       const smash = () => {
         // the log bursts into chunks and the stuck axes fly
         const bonus = lvl?.boss ? 5 : 3;
-        points(lvl?.boss ? { 'Boss logs': bonus } : { 'Logs smashed': bonus }, tmp.set(0, LOG_Y + 0.4, 0), 'gold');
+        const parts: Record<string, number> = lvl?.boss ? { 'Boss logs': bonus } : { 'Logs smashed': bonus };
+        // SPEED SMASH: every axe in within 0.7 s a throw · CLEAN SWEEP: every golden apple on the log
+        const fast = !!lvl && lt <= lvl.throws * 0.7 + 0.6;
+        const sweep = !!lvl && lvl.apples.length > 0 && apples.length === 0;
+        if (fast) parts['Speed smashes'] = 2;
+        if (sweep) parts['Clean sweeps'] = 2;
+        points(parts, tmp.set(0, LOG_Y + 0.4, 0), 'gold');
+        if (fast || sweep) popups.current?.banner([fast && 'SPEED SMASH +2', sweep && 'CLEAN SWEEP +2'].filter(Boolean).join(' · '), '#fde047');
         sound.playCombo(2);
         haptic('big');
         engine.flash(0.4);
@@ -480,6 +487,8 @@ export default function AxeSpin3DGame({ onFinish, seed, rival, match, onExit }: 
           { label: 'Axe', value: '1' },
           { label: 'Golden apple', value: '+2', tone: 'bonus' },
           { label: 'Log smashed', value: '+3', tone: 'gold' },
+          { label: 'Smash it fast (speed smash)', value: '+2', tone: 'bonus' },
+          { label: 'Every apple on a log', value: '+2', tone: 'bonus' },
           { label: 'Boss log', value: '+5', tone: 'jackpot' },
         ],
         ends: 'One clang and it’s over',
@@ -489,7 +498,7 @@ export default function AxeSpin3DGame({ onFinish, seed, rival, match, onExit }: 
         { icon: <Ban className="w-6 h-6" />, label: 'Miss the axes' },
         { icon: <Apple className="w-6 h-6" />, label: 'Hit the apples' },
       ]}
-      scoring="Tap anywhere to throw your axe into the spinning log. Every axe that sticks stays there, so gaps get tighter — hit another axe and yours bounces off: the run is over. Throw all of a log's axes to smash it and move to the next. Logs spin in patterns that get nastier (steady, swinging, surging, stop-and-go), later logs already have axes in them, and every 5th log is a BOSS. Axe 1 · golden apple +2 · log smashed +3 · boss log +5. Same logs for every player."
+      scoring="Tap anywhere to throw your axe into the spinning log. Every axe that sticks stays there, so gaps get tighter — hit another axe and yours bounces off: the run is over. Throw all of a log's axes to smash it and move to the next. Logs spin in patterns that get nastier (steady, swinging, surging, stop-and-go), later logs already have axes in them, and every 5th log is a BOSS. Axe 1 · golden apple +2 · log smashed +3 · boss log +5 · SPEED SMASH +2 (empty the log quickly — about 0.7 s an axe) · CLEAN SWEEP +2 (hit every golden apple on a log). Same logs for every player."
     />
   );
 }

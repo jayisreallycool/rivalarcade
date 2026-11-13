@@ -1,4 +1,7 @@
 import { AppError } from './engine';
+import { clientIp } from './backend';
+
+export { clientIp };
 
 /**
  * Admin access control. Applied by /api/rpc to every `admin*` call before it reaches the
@@ -87,9 +90,6 @@ function hit(map: Map<string, number[]>, key: string, max: number, now: number) 
   return true;
 }
 
-export function clientIp(req: Request) {
-  return req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
-}
 
 export interface AdminCaller {
   uid: string;

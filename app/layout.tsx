@@ -2,6 +2,7 @@ import type {Metadata, Viewport} from 'next';
 import '@fontsource/lilita-one/400.css';
 import '@fontsource-variable/nunito';
 import './globals.css';
+import { headers } from 'next/headers';
 import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
@@ -38,11 +39,15 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-export default function RootLayout({children}: {children: React.ReactNode}) {
+export default async function RootLayout({children}: {children: React.ReactNode}) {
+  // Reading the request makes every page render per request, so each gets middleware.ts's
+  // fresh CSP nonce (Next.js applies it to its own scripts).
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="en" className="dark bg-[#07070a] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black">
       <body suppressHydrationWarning className="min-h-screen bg-[#07070a] overflow-x-hidden font-sans">
         <script
+          nonce={nonce}
           type="application/ld+json"
           // Structured data for search engines (public facts only).
           dangerouslySetInnerHTML={{

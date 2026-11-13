@@ -5,11 +5,28 @@
  * exercised end to end without any cloud accounts.
  */
 import Stripe from 'stripe';
+import { timingSafeEqual } from 'crypto';
 import { AppError, Engine } from './engine';
 import { MemoryStore, type Store } from './store';
 import { FirestoreStore, adminAuth, firebaseConfigured } from './firestore-store';
 
-export const testBackend = () => process.env.RA_TEST_BACKEND === 'memory' && !process.env.VERCEL;
+// Server-only: refuse to load in a browser bundle (keeps keys and admin code off the client).
+if (typeof window !== 'undefined') throw new Error('lib/server is server-only');
+
+/** Local test runs only — never on Vercel, never when real Firebase credentials are present. */
+export const testBackend = () => process.env.RA_TEST_BACKEND === 'memory' && !process.env.VERCEL && !process.env.FIREBASE_SERVICE_ACCOUNT;
+
+/** Constant-time string comparison for secrets. */
+export function safeEqual(a: string, b: string) {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** The caller's IP as seen by Vercel's edge (x-real-ip is set by Vercel, not the client). */
+export function clientIp(req: Request) {
+  return req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+}
 
 const g = globalThis as unknown as { __raStore?: Store; __raEngine?: Engine; __raClock?: { offset: number } };
 
@@ -112,11 +129,12 @@ export function siteOrigin(req: Request) {
 }
 
 export function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 }
 
 export function errorResponse(e: unknown) {
   if (e instanceof AppError) return json({ error: e.code }, e.status);
+  if (e instanceof SyntaxError) return json({ error: 'bad_request' }, 400);
   const msg = e instanceof Error ? e.message : String(e);
   if (/already exists|ALREADY_EXISTS/i.test(msg)) return json({ error: 'duplicate' }, 409);
   console.error('[api]', e);

@@ -577,6 +577,11 @@ export class Social {
     const m = /^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
     if (!m) fail('bad_image');
     if (m![3].length > 560_000) fail('image_too_large');
+    // The bytes must really be the declared format (no HTML/SVG disguised as an image).
+    const head = Buffer.from(m![3].slice(0, 24), 'base64');
+    const real =
+      m![1] === 'image/png' ? head.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) : m![1] === 'image/jpeg' ? head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff : head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP';
+    if (!real) fail('bad_image');
     const now = this.now;
     await this.store.run(async (tx) => {
       const cur = await tx.get<CatalogDoc>(`catalog/${id}`);

@@ -3,10 +3,8 @@ import { notFound } from 'next/navigation';
 import InfoShell from '@/components/info/InfoShell';
 import { INFO_PAGES } from '@/lib/info-pages';
 
-export const dynamicParams = false;
-export function generateStaticParams() {
-  return INFO_PAGES.map((p) => ({ slug: p.slug }));
-}
+// Rendered per request so each load gets middleware.ts's CSP nonce.
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;

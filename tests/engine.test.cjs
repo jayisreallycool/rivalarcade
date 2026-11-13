@@ -609,6 +609,16 @@ async function play(uid, cid, score, secs = 61) {
   const small = await so.claimGuestProgress('gsmall', { coins: 1200, inventory: [], xp: 50 });
   assert.deepStrictEqual(small, { coins: 200, items: 0, xp: 50 }, 'the guest welcome bonus is not paid twice');
   await rejects(so.claimGuestProgress('p1', { coins: 3000, inventory: [], xp: 0 }), 'claim_window_closed');
+  // hardening: uploads must really be images; test sign-in can't switch on next to real credentials
+  const svgAsPng = 'data:image/png;base64,' + Buffer.from('<svg onload="alert(1)"></svg>').toString('base64');
+  await rejects(so.adminCatalogImage('lg', gCheap[0], svgAsPng), 'bad_image');
+  const realPng = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64');
+  await so.adminCatalogImage('lg', gCheap[0], realPng);
+  const BK = require('../.test-build/server/backend');
+  process.env.FIREBASE_SERVICE_ACCOUNT = '{}';
+  assert.strictEqual(BK.testBackend(), false, 'test backend refuses to run beside real credentials');
+  delete process.env.FIREBASE_SERVICE_ACCOUNT;
+  assert.ok(BK.safeEqual('Bearer abc', 'Bearer abc') && !BK.safeEqual('Bearer abd', 'Bearer abc') && !BK.safeEqual('x', 'Bearer abc'));
   ok('guest progress carries to a new account once, capped at 5,000 RC + 2,000 XP, only within a day');
 
   delete process.env.ADMIN_UIDS;

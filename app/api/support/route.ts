@@ -1,4 +1,4 @@
-import { engine, errorResponse, json } from '@/lib/server/backend';
+import { clientIp, engine, errorResponse, json } from '@/lib/server/backend';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,8 +8,9 @@ const hits = new Map<string, number[]>();
 /** Public contact form → a support ticket in the database (rate-limited per IP, spam-trapped). */
 export async function POST(req: Request) {
   try {
-    const ip = (req.headers.get('x-forwarded-for') ?? 'local').split(',')[0].trim();
+    const ip = clientIp(req) ?? 'local';
     const now = Date.now();
+    if (hits.size > 5000) hits.clear();
     const list = (hits.get(ip) ?? []).filter((t) => t > now - 3_600_000);
     if (list.length >= 5) return json({ error: 'rate_limited' }, 429);
     const raw = await req.text();

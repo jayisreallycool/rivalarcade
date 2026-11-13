@@ -34,9 +34,14 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: Request) {
   try {
+    if (!(req.headers.get('content-type') ?? '').includes('application/json')) throw new AppError('bad_request', 415);
     const raw = await req.text();
-    if (raw.length > 16_000) throw new AppError('too_large', 413);
-    const { fn, args = {} } = JSON.parse(raw || '{}') as { fn: string; args?: Record<string, unknown> };
+    // Small bodies only — except an admin artwork upload (a ~500 KB image).
+    if (raw.length > 800_000 || (raw.length > 16_000 && !raw.startsWith('{"fn":"adminCatalogImage"'))) throw new AppError('too_large', 413);
+    const body = JSON.parse(raw || '{}') as { fn?: unknown; args?: unknown };
+    const fn = typeof body.fn === 'string' && /^[A-Za-z_]{1,40}$/.test(body.fn) ? body.fn : '';
+    const args = (body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? body.args : {}) as Record<string, unknown>;
+    if (!fn) throw new AppError('unknown_fn', 404);
     const who = await caller(req);
     const eng = engine();
     const where = geo(req);

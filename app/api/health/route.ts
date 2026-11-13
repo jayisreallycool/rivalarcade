@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
-import { timingSafeEqual } from 'crypto';
 import { adminAuth, firestoreDb, serviceAccountInfo } from '@/lib/server/firestore-store';
 import { cashMode } from '@/lib/server/backend';
 import { checkFirebaseSetup } from '@/lib/server/firebase-setup';
 import { signInSelfTest } from '@/lib/server/selftest';
-import { siteOrigin } from '@/lib/server/backend';
+import { safeEqual, siteOrigin } from '@/lib/server/backend';
 
 let lastSelfTest = 0;
 
@@ -15,12 +14,13 @@ const CLIENT_PROJECT = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'rivalarca
 
 const withTimeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]);
 
-/** Detailed diagnostics need the CRON_SECRET (header x-health-key, or ?key= for a browser). */
+/**
+ * Detailed diagnostics need the CRON_SECRET in the x-health-key header. (Not a ?key= URL
+ * parameter: URLs end up in logs, browser history and Referer headers.)
+ */
 function authorized(req: Request) {
   const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const given = req.headers.get('x-health-key') ?? new URL(req.url).searchParams.get('key') ?? '';
-  return given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+  return !!secret && safeEqual(req.headers.get('x-health-key') ?? '', secret);
 }
 
 /**

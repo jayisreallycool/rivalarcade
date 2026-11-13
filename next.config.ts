@@ -26,37 +26,25 @@ const nextConfig: NextConfig = {
   },
   output: 'standalone',
   poweredByHeader: false,
-  // Genkit (and its OpenTelemetry tracing) runs as plain Node modules on the server.
-  serverExternalPackages: ['genkit', '@genkit-ai/googleai', '@genkit-ai/core', '@opentelemetry/sdk-node'],
   async headers() {
-    const csp = [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://www.google.com https://www.recaptcha.net",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' data: https://fonts.gstatic.com",
-      "img-src 'self' data: blob: https:",
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.google.com https://*.firebaseapp.com",
-      "frame-src https://*.firebaseapp.com https://www.google.com https://www.recaptcha.net https://accounts.google.com",
-      "worker-src 'self' blob:",
-      "object-src 'none'",
-      "base-uri 'self'",
-      "form-action 'self' https://checkout.stripe.com",
-      "frame-ancestors 'none'",
-    ].join('; ');
+    // Pages get a strict, per-request nonce CSP from middleware.ts. Everything else (API JSON,
+    // images, files) gets a lock-down policy: nothing in it may run or be framed.
+    const lockdown = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+    const common = [
+      { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'X-Frame-Options', value: 'DENY' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(self), usb=(), serial=()' },
+      // Keeps other sites' windows from scripting ours; popups stay allowed for Google sign-in.
+      { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+      { key: 'X-Permitted-Cross-Domain-Policies', value: 'none' },
+    ];
     return [
-      {
-        // Not on /__/… — those are Firebase's own sign-in pages, proxied below, with their own rules.
-        source: '/((?!__/).*)',
-        headers: [
-          { key: 'Content-Security-Policy', value: csp },
-          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(self)' },
-        ],
-      },
-      { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+      // Not on /__/… — those are Firebase's own sign-in pages, proxied below, with their own rules.
+      { source: '/((?!__/).*)', headers: common },
+      { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'no-store' }, { key: 'Content-Security-Policy', value: lockdown }] },
+      { source: '/items/:path*', headers: [{ key: 'Content-Security-Policy', value: lockdown }] },
       // Admin console: never indexed, cached or embedded.
       { source: '/admin', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }, { key: 'Cache-Control', value: 'no-store' }] },
       { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }, { key: 'Service-Worker-Allowed', value: '/' }] },

@@ -753,7 +753,10 @@ class UserStore {
 
   async openUrl(fn: 'deposit' | 'kycStart' | 'payoutsOnboard', args: Record<string, unknown> = {}) {
     const { url } = await this.call<{ url: string }>(fn, args);
-    window.location.assign(url);
+    // Only ever leave the app for Stripe's own pages.
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || !/(^|\.)stripe\.com$/.test(u.hostname)) throw new ApiError('bad_redirect', 400);
+    window.location.assign(u.href);
   }
   async withdraw(cents: number) {
     await this.call('withdraw', { cents });

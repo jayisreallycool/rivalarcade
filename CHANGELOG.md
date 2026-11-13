@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-11-13 — Security hardening
+
+- **Strict CSP with per-request nonces** (`middleware.ts`): only scripts Next.js stamps with that load's nonce (and what they load, e.g. Firebase sign-in, reCAPTCHA) can run. Injected `<script>` tags, inline handlers like `onerror=` and `javascript:` URLs are blocked on desktop and mobile; `'unsafe-eval'` is gone outside local dev; `base-uri 'none'`, `upgrade-insecure-requests`. Every page now renders per request so it gets a fresh nonce.
+- API responses, item images and files get a lock-down CSP (`default-src 'none'`); new `Cross-Origin-Opener-Policy`, wider `Permissions-Policy`.
+- `/api/rpc`: JSON content-type required, function names validated, body capped at 16 KB (admin artwork uploads up to 800 KB — this also fixes uploads larger than 16 KB failing); malformed JSON is a 400, not a 500.
+- Admin artwork must really be PNG/JPEG/WebP (file signature checked), so nothing can be disguised as an image.
+- Secrets compared in constant time (cron, health); the health key is header-only (`x-health-key`), never a URL parameter that would land in logs.
+- Local test sign-in can never switch on next to real Firebase credentials (in addition to never on Vercel); server code throws if ever bundled for the browser.
+- Push notifications only open pages on this site; the app only redirects to `https://*.stripe.com`.
+- Real client IPs from Vercel's `x-real-ip` for rate limits.
+- Removed the unused public Gemini demo endpoint (`/api/ai/hello`) and Genkit — it could be used to run up AI costs. Dependency fixes: 75 → 10 known advisories (the rest are build-time PostCSS inside Next.js and a `uuid` edge case we don't use).
+- Checked: no secrets in the repo or its full git history; `.env*` is git-ignored; only public `NEXT_PUBLIC_*` values reach the browser; Firestore rules allow players to read only their own data and nothing can write from a browser.
+
 ## 2026-11-13 — Play as guest (no sign-in needed)
 
 - **"Play as guest"** on the sign-in screen: practice, quests, the shop, wardrobe and season pass run on the device straight away. 1v1s, arenas, cups, leaderboards and friends still need an account.

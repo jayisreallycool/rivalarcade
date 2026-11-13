@@ -1,0 +1,53 @@
+import { NextResponse, type NextRequest } from 'next/server';
+
+/**
+ * Strict Content-Security-Policy with a fresh nonce on every page load.
+ *
+ * Only scripts that carry this request's nonce (Next.js adds it to its own) — and scripts those
+ * load ('strict-dynamic': Firebase sign-in, reCAPTCHA) — may run. Injected <script> tags, inline
+ * event handlers (onerror=…) and javascript: URLs are blocked, so even if text from a player ever
+ * slipped into the page unescaped, it could not run code. Older browsers that don't understand
+ * nonces fall back to the https: allowlist.
+ */
+export function middleware(req: NextRequest) {
+  const nonce = btoa(crypto.randomUUID());
+  const dev = process.env.NODE_ENV !== 'production';
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https: 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' data: blob:",
+    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.google.com https://*.firebaseapp.com https://www.recaptcha.net",
+    "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://www.recaptcha.net https://accounts.google.com",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self' https://checkout.stripe.com",
+    "frame-ancestors 'none'",
+    ...(dev ? [] : ['upgrade-insecure-requests']),
+  ].join('; ');
+
+  // Next.js reads the nonce from the request's CSP header and stamps it on its scripts.
+  const headers = new Headers(req.headers);
+  headers.set('x-nonce', nonce);
+  headers.set('content-security-policy', csp);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set('Content-Security-Policy', csp);
+  return res;
+}
+
+export const config = {
+  // Pages only: not API routes, Next's static files, Firebase's proxied sign-in pages, or public files.
+  matcher: [
+    {
+      source: '/((?!api/|_next/static|_next/image|__/|favicon|icon-|sw\\.js|manifest|robots\\.txt|sitemap\\.xml|items/|offline\\.html|.*\\.(?:png|jpg|jpeg|webp|svg|ico|txt|xml|json|webmanifest)$).*)',
+      missing: [
+        { type: 'header', key: 'next-router-prefetch' },
+        { type: 'header', key: 'purpose', value: 'prefetch' },
+      ],
+    },
+  ],
+};

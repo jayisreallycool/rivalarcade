@@ -1,4 +1,4 @@
-import { engine, errorResponse, json } from '@/lib/server/backend';
+import { engine, errorResponse, json, safeEqual } from '@/lib/server/backend';
 import { flushPush, webPushSender } from '@/lib/server/push';
 
 export const runtime = 'nodejs';
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 /** Scheduled sweep: settle contests whose window closed and open the next cups. */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) return json({ error: 'unauthorized' }, 401);
+  if (!secret || !safeEqual(req.headers.get('authorization') ?? '', `Bearer ${secret}`)) return json({ error: 'unauthorized' }, 401);
   try {
     const eng = engine();
     const settled = await eng.tick();

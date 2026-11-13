@@ -15,7 +15,7 @@ import { applyCatalogChanges } from './cosmetics-catalog';
 import { levelFor as levelOf, rankFor, PLACEMENT_MATCHES, START_RATING } from './rivalrank';
 import type { AchievementDef, WeeklyDef } from './progression';
 import { SEASON_TIERS, type SeasonTierReward } from './season';
-import { GUEST, LIVE_SYNC, TEST_AUTH, authConfigured, deviceHash, onSession, signOut, type Session } from './client/auth';
+import { GUEST, LIVE_SYNC, TEST_AUTH, authConfigured, deviceHash, onSession, signOut, stopGuest, type Session } from './client/auth';
 
 export { SEASON_TIERS };
 export type { SeasonTierReward, DailyQuest };
@@ -102,6 +102,14 @@ export interface UserState {
   phase: Phase;
   /** Playing without an account (progress on this device; no real-player matches). */
   guest: boolean;
+  /** Guests who could create an account (sign-in is live), not a guest-only deployment. */
+  canRegister: boolean;
+  /** Show the "save your progress" prompt (guests, after some games). */
+  guestNudge: boolean;
+  /** Open games holding the guest prompt back. */
+  nudgeHeld: number;
+  /** What moved over from guest play when this account was created (shown once). */
+  guestCarry: { coins: number; items: number; xp: number } | null;
   error: string | null;
   session: { uid: string; phone: string | null; provider: Session['provider'] } | null;
   username: string;
@@ -184,6 +192,10 @@ function emptyState(phase: Phase): UserState {
   return {
     phase,
     guest: GUEST,
+    canRegister: !GUEST,
+    guestNudge: false,
+    nudgeHeld: 0,
+    guestCarry: null,
     error: null,
     session: null,
     username: '',
@@ -388,18 +400,77 @@ class UserStore {
         this.listeners.forEach((l) => l());
         return;
       }
-      if (prev !== s.uid) this.set({ ...emptyState('loading'), session: { uid: s.uid, phone: s.phone, provider: s.provider } });
+      if (prev !== s.uid) this.set({ ...emptyState('loading'), guest: s.provider === 'guest', session: { uid: s.uid, phone: s.phone, provider: s.provider } });
       void this.refresh();
     });
   }
 
+  private get isGuest() {
+    return this.session?.provider === 'guest';
+  }
+
+  /** Guests are reminded to save their progress after their 1st and 3rd game, then every 5th. */
+  private countGuestGame() {
+    if (!this.state.canRegister) return;
+    let n = 0;
+    try {
+      n = Number(localStorage.getItem('ra_guest_games') ?? 0) + 1;
+      localStorage.setItem('ra_guest_games', String(n));
+    } catch {
+      return;
+    }
+    if (n === 1 || n === 3 || n % 5 === 0) this.set({ guestNudge: true });
+  }
+  /** While a game is open the prompt waits; returns the release function (for useEffect). */
+  holdGuestNudge() {
+    this.set({ nudgeHeld: this.state.nudgeHeld + 1 });
+    return () => this.set({ nudgeHeld: Math.max(0, this.state.nudgeHeld - 1) });
+  }
+  dismissGuestNudge() {
+    this.set({ guestNudge: false });
+  }
+  dismissGuestCarry() {
+    this.set({ guestCarry: null });
+  }
+
+  /** Leave guest play for the sign-in screen; progress waits on this device and moves to the new account. */
+  saveGuestProgress() {
+    this.set({ guestNudge: false });
+    stopGuest();
+  }
+
+  /**
+   * After sign-in, move what this device earned as a guest onto the account (the server only
+   * accepts it for brand-new accounts, once, and caps it). Then forget the local guest data.
+   */
+  private async claimGuest() {
+    if (this.isGuest || this.claiming) return;
+    const { guestSnapshot, clearGuest } = await import('./client/guest');
+    const snap = guestSnapshot();
+    if (!snap) return;
+    this.claiming = true;
+    try {
+      const r = await this.social<{ coins: number; items: number; xp: number }>('claimGuestProgress', snap);
+      clearGuest();
+      if (r.coins || r.items || r.xp) this.set({ guestCarry: r });
+      await this.refresh();
+    } catch (e) {
+      // Older accounts and second attempts are refused for good; network errors retry next load.
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) clearGuest();
+    } finally {
+      this.claiming = false;
+    }
+  }
+  private claiming = false;
+
   /** Call the game server. */
   async call<T = Record<string, unknown>>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
     if (!this.session) throw new ApiError('signed_out', 401);
-    if (GUEST) {
+    if (this.isGuest) {
       const { guestCall } = await import('./client/guest');
       const r = await guestCall(this.session.uid, fn, args);
       if (!r.ok) throw new ApiError(r.code, r.status);
+      if (fn === 'submitPractice') this.countGuestGame();
       return r.data as T;
     }
     const token = await this.session.token();
@@ -422,7 +493,7 @@ class UserStore {
   private catalogAt = 0;
   /** Pull marketplace changes made in Admin (at most every 5 minutes, or when forced). */
   async syncCatalog(force = false) {
-    if (this.state.guest || !this.session || (!force && Date.now() - this.catalogAt < 300_000)) return;
+    if (this.isGuest || !this.session || (!force && Date.now() - this.catalogAt < 300_000)) return;
     this.catalogAt = Date.now();
     try {
       const r = await this.call<{ rows: Parameters<typeof applyCatalogChanges>[0] }>('catalog');
@@ -479,6 +550,7 @@ class UserStore {
         void this.sendDevice();
         void this.refreshHistory();
         this.watch();
+        if (!this.isGuest) void this.claimGuest();
       }
     } catch (e) {
       const code = e instanceof ApiError ? e.code : 'network';
@@ -488,7 +560,7 @@ class UserStore {
   }
 
   private async sendDevice() {
-    if (GUEST || !this.session || this.deviceSent === this.session.uid) return;
+    if (this.isGuest || !this.session || this.deviceSent === this.session.uid) return;
     this.deviceSent = this.session.uid;
     try {
       await this.call('registerDevice', { hash: await deviceHash() });
@@ -499,7 +571,7 @@ class UserStore {
 
   /** Live wallet updates from Firestore (prizes landing while you're in the app). */
   private watch() {
-    if (this.unwatch || !LIVE_SYNC || !this.session) return;
+    if (this.unwatch || !LIVE_SYNC || !this.session || this.isGuest) return;
     const uid = this.session.uid;
     let off = () => {};
     let dead = false;
@@ -555,6 +627,7 @@ class UserStore {
   }
 
   async signOut() {
+    if (this.isGuest) return this.saveGuestProgress();
     this.deviceSent = '';
     // Stop this device getting the signed-out player's notifications (best effort, never blocks).
     try {
@@ -646,7 +719,7 @@ class UserStore {
   }
   /** Signed-in social / admin call (not available to guests). */
   async social<T = unknown>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-    if (this.state.guest) throw new ApiError('sign_in_required', 401);
+    if (this.isGuest) throw new ApiError('sign_in_required', 401);
     return this.call<T>(fn, args);
   }
   async setSettings(settings: { publicProfile: boolean; showActivity: boolean }) {

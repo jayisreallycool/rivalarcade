@@ -126,6 +126,8 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   const isPractice = mode === 'practice';
 
   // Enter the match on the server (charges the entry, returns the secret seed).
+  // Hold guest "save your progress" pop-ups until the player leaves the game.
+  useEffect(() => userStore.holdGuestNudge(), []);
   useEffect(() => {
     let dead = false;
     (async () => {

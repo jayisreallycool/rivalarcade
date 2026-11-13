@@ -1,5 +1,5 @@
 import type { Store } from './store';
-import { fail, notify, P, publicView, putUser, type Engine, type UserDoc } from './engine';
+import { fail, notify, P, post, publicView, putUser, type Engine, type UserDoc } from './engine';
 import type { Data } from './store';
 import { isoWeek } from '../progression';
 import { rankFor } from '../rivalrank';
@@ -7,6 +7,7 @@ import { GAME_IDS } from '../game-types';
 import { BUILT_IN, cleanCatalogEdit, invalidateCatalog, loadCatalog, mergeItem, publicCatalog, type CatalogDoc } from './catalog';
 import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
+import { ECONOMY } from '../economy';
 
 /**
  * Friends, notifications, reports, leaderboards and the admin back office.
@@ -40,6 +41,9 @@ export async function playersOnline(store: Store, now: number) {
   return n;
 }
 export const REPORT_REASONS = ['cheating', 'harassment', 'exploit', 'spam', 'suspicious_result', 'other'] as const;
+
+/** Limits on guest progress moved to a new account (it was played on-device, so it's unverified). */
+export const GUEST_CARRY = { rc: 5_000, xp: 2_000, windowMs: 24 * 3_600_000 };
 
 /** Owners (ADMIN_UIDS) and moderators (MODERATOR_UIDS) — server env only. See admin-security.ts. */
 export const isAdmin = (uid: string) => adminRole(uid) !== null;
@@ -598,6 +602,43 @@ export class Social {
     return { rows: rows.slice(0, 200), totals: [...byItem.values()].sort((a, b) => b.rc - a.rc), count: rows.length, rc: rows.reduce((a, r) => a + r.price, 0) };
   }
 
+  /**
+   * Move guest progress (played on this device before signing up) onto a NEW account. The guest
+   * game ran on the player's device, so the numbers can't be trusted: it's accepted once, only
+   * within a day of the account being created, and capped at GUEST_CARRY.rc worth of coins and
+   * items (cheapest items first) plus GUEST_CARRY.xp season XP. Duplicate welcome bonus excluded.
+   */
+  async claimGuestProgress(uid: string, snap: { coins: number; inventory: string[]; xp: number }) {
+    const now = this.now;
+    const cat = await loadCatalog(this.store);
+    return this.store.run(async (tx) => {
+      const u = await tx.get<UserDoc>(P.user(uid));
+      if (!u || !u.username) fail('profile_required', 409);
+      if (u!.guestClaimed) fail('already_claimed', 409);
+      if (now - u!.createdAt > GUEST_CARRY.windowMs) fail('claim_window_closed', 409);
+      let budget = GUEST_CARRY.rc;
+      const items: string[] = [];
+      const wanted = [...new Set(snap.inventory)]
+        .filter((id) => !u!.inventory.includes(id))
+        .map((id) => mergeItem(id, cat.get(id)))
+        .filter((it): it is NonNullable<typeof it> => !!it && !it.isUnlockedDefault && it.id !== 'none' && it.cost > 0)
+        .sort((a, b) => a.cost - b.cost);
+      for (const it of wanted) {
+        if (it.cost > budget) break;
+        budget -= it.cost;
+        items.push(it.id);
+      }
+      const coins = Math.max(0, Math.min(budget, Math.floor(snap.coins) - ECONOMY.signupBonus));
+      const xp = Math.max(0, Math.min(GUEST_CARRY.xp, Math.floor(snap.xp)));
+      u!.inventory.push(...items);
+      u!.xp += xp;
+      if (coins > 0) post(tx, u!, 'coins', coins, 'guest_carryover', 'once', now);
+      u!.guestClaimed = { at: now, coins, items, xp };
+      putUser(tx, u!, now);
+      return { coins, items: items.length, xp };
+    });
+  }
+
   /** Audit log, newest first, optionally filtered by action, admin or target. */
   async adminAudit(uid: string, f: { action?: string; admin?: string; target?: string } = {}) {
     this.admin(uid);
@@ -828,6 +869,12 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       const o = (k: string, max: number) => (typeof args[k] === 'string' && args[k] ? String(args[k]).slice(0, max) : undefined);
       return { rows: await so.adminAudit(uid, { action: o('action', 40), admin: o('admin', 128), target: o('target', 128) }) };
     }
+    case 'claimGuestProgress':
+      return await so.claimGuestProgress(uid, {
+        coins: Number(args.coins) || 0,
+        xp: Number(args.xp) || 0,
+        inventory: Array.isArray(args.inventory) ? (args.inventory as unknown[]).map(String).filter((x) => /^[a-z0-9_]{1,48}$/.test(x)).slice(0, 200) : [],
+      });
     case 'adminGrantItem':
       await so.adminGrantItem(uid, s(args.uid, 'uid', 128), s(args.itemId, 'item', 48), s(args.reason, 'reason', 300));
       return { ok: true };

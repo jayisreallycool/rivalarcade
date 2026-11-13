@@ -61,3 +61,29 @@ export async function guestCall(uid: string, fn: string, args: Record<string, un
     save();
   }
 }
+
+/** What this device earned as a guest (for moving onto a new account), or null if nothing. */
+export function guestSnapshot(): { coins: number; inventory: string[]; xp: number } | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    const id = localStorage.getItem('ra_guest_id');
+    if (!raw || !id) return null;
+    const docs = new Map<string, { coins?: number; inventory?: string[]; xp?: number }>(JSON.parse(raw));
+    const u = docs.get(`users/${id}`);
+    if (!u) return null;
+    return { coins: Number(u.coins) || 0, inventory: Array.isArray(u.inventory) ? u.inventory.map(String).slice(0, 200) : [], xp: Number(u.xp) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** Forget guest play on this device (after it moved to an account). */
+export function clearGuest() {
+  try {
+    ['ra_guest_db_v1', 'ra_guest_id', 'ra_guest_games', 'ra_play_guest'].forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* ignore */
+  }
+  store = null;
+  eng = null;
+}

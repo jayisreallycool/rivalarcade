@@ -397,7 +397,7 @@ export default function ProfileView() {
           <div className="flex items-center justify-between pt-4 border-t border-white/[0.06]">
             <div>
               <span className="text-sm font-bold text-white block">Account</span>
-              <span className="text-[11px] text-slate-500">{userState.guest ? 'Guest mode — progress is saved on this device only.' : `Signed in with ${userState.account.phone ?? 'your phone'}. Your progress is saved to your account.`}</span>
+              <span className="text-[11px] text-slate-500">{userState.guest ? (userState.canRegister ? 'Guest — progress is on this device only. Create an account to keep it.' : 'Guest mode — progress is saved on this device only.') : `Signed in with ${userState.account.phone ?? 'your phone'}. Your progress is saved to your account.`}</span>
               {!userState.guest && (
                 <button onClick={() => setChangingPhone(true)} className="block mt-1 text-[11px] font-bold text-cyan-300" data-testid="change-phone-open">
                   Change phone number
@@ -406,7 +406,13 @@ export default function ProfileView() {
               {changingPhone && <ChangePhone current={userState.account.phone} onClose={() => setChangingPhone(false)} />}
             </div>
             {userState.guest ? (
-              <span className="text-[11px] font-bold text-cyan-300" data-testid="guest-account">Guest</span>
+              userState.canRegister ? (
+                <button onClick={() => userStore.saveGuestProgress()} className="px-3 py-1.5 bg-amber-400 text-black font-black text-xs rounded-lg" data-testid="guest-account">
+                  Save progress
+                </button>
+              ) : (
+                <span className="text-[11px] font-bold text-cyan-300" data-testid="guest-account">Guest</span>
+              )
             ) : confirmReset ? (
               <div className="flex items-center gap-2">
                 <button onClick={() => userStore.signOut()} className="px-3 py-1.5 bg-rose-500 text-white font-bold text-xs rounded-lg" data-testid="confirm-signout">

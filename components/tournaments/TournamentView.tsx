@@ -39,8 +39,20 @@ export default function TournamentView() {
       <div className="w-full max-w-3xl mx-auto p-4" data-testid="cups-guest">
         <div className="rounded-2xl bg-gradient-to-r from-[#181a29] to-[#101014] border border-white/[0.08] p-6 text-center">
           <Trophy className="w-8 h-8 text-amber-400 mx-auto mb-2" />
-          <h3 className="text-white font-black text-lg">Cups are coming soon</h3>
-          <p className="text-sm text-slate-400 mt-1">Cups are played against every real player on the same seed, so they open when sign-in goes live. Sharpen up in practice until then.</p>
+          {userState.canRegister ? (
+            <>
+              <h3 className="text-white font-black text-lg">Cups need an account</h3>
+              <p className="text-sm text-slate-400 mt-1">Cups are played against real players on the same seed. Create a free account to enter — your guest progress comes with you.</p>
+              <button onClick={() => userStore.saveGuestProgress()} className="mt-4 h-11 px-5 rounded-full bg-amber-400 text-black font-black" data-testid="cups-guest-signup">
+                Create free account
+              </button>
+            </>
+          ) : (
+            <>
+              <h3 className="text-white font-black text-lg">Cups are coming soon</h3>
+              <p className="text-sm text-slate-400 mt-1">Cups are played against every real player on the same seed, so they open when sign-in goes live. Sharpen up in practice until then.</p>
+            </>
+          )}
         </div>
       </div>
     );

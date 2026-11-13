@@ -50,8 +50,48 @@ const firebaseReady = !!(firebaseClientConfig.apiKey && firebaseClientConfig.pro
  * set up yet. The game runs on this device with local progress; real-player matches need sign-in.
  */
 export const GUEST = !TEST_AUTH && (process.env.NEXT_PUBLIC_GUEST_MODE === '1' || !firebaseReady);
-/** Live sync (Firestore listeners) only with real accounts. */
+/** Live sync (Firestore listeners) only with real accounts (the store also skips it for guests). */
 export const LIVE_SYNC = !TEST_AUTH && !GUEST;
+
+/**
+ * Optional guest play while sign-in is live: "Play as guest" on the sign-in screen runs the game
+ * on this device (same as guest-only deployments). Creating an account later moves a capped part
+ * of that progress onto the account (see claimGuestProgress on the server).
+ */
+const GUEST_FLAG = 'ra_play_guest';
+export function guestChosen() {
+  try {
+    return localStorage.getItem(GUEST_FLAG) === '1';
+  } catch {
+    return false;
+  }
+}
+/** Progress from guest play is waiting on this device (to keep playing or to save to an account). */
+export function hasGuestProgress() {
+  try {
+    return !!localStorage.getItem('ra_guest_db_v1');
+  } catch {
+    return false;
+  }
+}
+const guestListeners = new Set<() => void>();
+export function startGuest() {
+  try {
+    localStorage.setItem(GUEST_FLAG, '1');
+  } catch {
+    /* private mode: guest for this page only */
+  }
+  guestListeners.forEach((l) => l());
+}
+/** Leave guest play (to sign in / create an account). The guest progress stays on the device. */
+export function stopGuest() {
+  try {
+    localStorage.removeItem(GUEST_FLAG);
+  } catch {
+    /* ignore */
+  }
+  guestListeners.forEach((l) => l());
+}
 export const authConfigured = () => true;
 
 function guestSession(): Session {
@@ -220,21 +260,45 @@ export function onSession(cb: (s: Session | null) => void): () => void {
     cb(guestSession());
     return () => {};
   }
+  // A real account always wins; with none, a player who chose "Play as guest" gets a guest session.
+  let real: Session | null = null;
+  const emit = () => {
+    if (real && guestChosen()) {
+      // signed in: guest play is over (its progress is claimed next)
+      try {
+        localStorage.removeItem(GUEST_FLAG);
+      } catch {
+        /* ignore */
+      }
+    }
+    cb(real ?? (guestChosen() ? guestSession() : null));
+  };
+  const onReal = (s: Session | null) => {
+    real = s;
+    emit();
+  };
+  guestListeners.add(emit);
   if (TEST_AUTH) {
-    testListeners.add(cb);
-    cb(testSession());
-    return () => testListeners.delete(cb);
+    testListeners.add(onReal);
+    onReal(testSession());
+    return () => {
+      testListeners.delete(onReal);
+      guestListeners.delete(emit);
+    };
   }
   let off = () => {};
   let dead = false;
+  // Guests start playing straight away, without waiting for Firebase to load.
+  if (guestChosen()) cb(guestSession());
   void fb().then(async (auth) => {
     const { onIdTokenChanged } = await import('firebase/auth');
     if (dead) return;
-    off = onIdTokenChanged(auth, (u) => cb(u ? fromUser(u) : null));
+    off = onIdTokenChanged(auth, (u) => onReal(u ? fromUser(u) : null));
   });
   return () => {
     dead = true;
     off();
+    guestListeners.delete(emit);
   };
 }
 

@@ -23,6 +23,7 @@ import ProfileView from '@/components/profile/ProfileView';
 import ResultsView from '@/components/results/ResultsView';
 import LiveRoom, { LiveHub } from '@/components/live/LiveRoom';
 import { syncPush } from '@/lib/client/push';
+import { GuestCarried, GuestNudge, GuestStrip } from '@/components/auth/GuestNotice';
 import WinnersTicker from '@/components/ticker/WinnersTicker';
 import { InstallBanner, useServiceWorker } from '@/components/pwa/InstallApp';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
@@ -203,7 +204,10 @@ function App() {
           <NotificationBell />
         </div>
       </header>
+      <GuestStrip />
       <WinnersTicker />
+      <GuestNudge />
+      <GuestCarried />
 
       <main className="relative flex-1 w-full max-w-5xl mx-auto pt-2">
         {tab === 'play' && (

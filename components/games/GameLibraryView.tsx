@@ -106,7 +106,7 @@ export default function GameLibraryView() {
 
   return (
     <div className="w-full max-w-5xl mx-auto pb-6" data-testid="lobby">
-      {userState.guest && (
+      {userState.guest && !userState.canRegister && (
         <div className="mx-4 mb-3 rounded-2xl bg-cyan-500/10 ring-1 ring-cyan-400/25 px-4 py-3 text-[12px] text-cyan-100" data-testid="guest-banner">
           <span className="font-black">Guest mode</span> — play every game in practice, earn Rival Coins and unlock gear. Progress is saved on this device. 1v1s, arenas and cups against real players open when sign-in goes live.
         </div>
@@ -272,7 +272,7 @@ export default function GameLibraryView() {
                           <span className="text-base font-black text-white">{m.title}</span>
                           {m.paid && <span className={`px-1.5 py-0.5 rounded bg-black/40 text-[10px] font-black ${currency === 'usd' ? 'text-emerald-300' : 'text-amber-300'}`}>{stake === 0 ? 'FREE' : `${fmt(stake)} ENTRY`}</span>}
                         </span>
-                        <span className="block text-[11px] text-white/55 leading-snug">{m.paid && userState.guest ? 'Real-player matches unlock when sign-in goes live.' : m.desc}</span>
+                        <span className="block text-[11px] text-white/55 leading-snug">{m.paid && userState.guest ? (userState.canRegister ? 'Create a free account to play real rivals.' : 'Real-player matches unlock when sign-in goes live.') : m.desc}</span>
                         <span className="block text-[11px] font-bold mt-0.5" style={{ color: m.color }}>
                           {m.paid ? m.prize(stake, fmt) : m.prize(0, fmt)}
                         </span>

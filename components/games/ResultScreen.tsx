@@ -11,6 +11,7 @@ import AvatarView from '@/components/avatar/AvatarView';
 import { sound } from '@/lib/sound';
 import { Zap, Trophy, Crown, RotateCcw, ArrowRight, Hourglass, ShieldAlert } from 'lucide-react';
 import { RivalCoin } from '@/components/brand/RivalCoin';
+import { GuestResultCard } from '@/components/auth/GuestNotice';
 import type { PracticeResult } from './GameModal';
 
 /** Follow one match record until it settles: Firestore live updates, with polling as backup. */
@@ -251,6 +252,7 @@ export default function ResultScreen(props: {
             )}
           </div>
 
+          <GuestResultCard />
           <div className="w-full flex items-center gap-3">
             <button onClick={onAgain} className="flex-1 flex items-center justify-center gap-2 py-3 bg-[#1e202f] text-slate-200 font-bold text-sm rounded-xl border border-[#32364e] active:scale-95" data-testid="play-again">
               <RotateCcw className="w-4 h-4 text-amber-400" /> {mode === 'tournament' ? 'Back to cups' : mode === 'practice' ? 'Play again' : 'New match'}

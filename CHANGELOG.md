@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-13 — Play as guest (no sign-in needed)
+
+- **"Play as guest"** on the sign-in screen: practice, quests, the shop, wardrobe and season pass run on the device straight away. 1v1s, arenas, cups, leaderboards and friends still need an account.
+- **Save-your-progress notices:** a strip under the header on every screen, a card on each results screen, and a prompt after the 1st and 3rd game and every 5th after that (only once the game is closed). Profile shows "Save progress" instead of Sign out.
+- **Progress moves to a new account:** signing up on the same device carries the guest's items, coins and season XP over — once, within 24 hours of creating the account, capped at 5,000 RC of coins + items (cheapest items first) and 2,000 XP, without a second welcome bonus. Guest play runs on the device, so this cap is what stops edited local data from minting coins. A "Progress saved" message confirms what moved.
+- Deployments without sign-in (`NEXT_PUBLIC_GUEST_MODE=1`) work exactly as before.
+
 ## 2026-11-13 — Drop 2: 53 new items, and a secure Admin Console
 
 **New items (127 in the shop):** 7 hair, 10 tops, 5 bottoms, 6 shoes, 6 headwear, 5 eyewear, 5 back, 4 trails and 5 banners across every rarity — Common 16 → 24, Uncommon 7 → 17, Rare 17 → 29, Epic 16 → 27, Legendary 11 → 19, Mythic 7 → 11 (still under 10% of the catalog). Every price sits inside its rarity band; within a band, simpler pieces sit low and statement pieces high.

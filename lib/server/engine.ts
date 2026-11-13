@@ -196,6 +196,8 @@ export interface UserDoc {
   hold?: boolean;
   phoneChangedAt?: number;
   lastSeen?: number;
+  /** Guest progress moved onto this account (once). */
+  guestClaimed?: { at: number; coins: number; items: string[]; xp: number };
   rate: Record<string, number[]>;
   deposits: { at: number; cents: number }[];
   createdAt: number;
@@ -466,7 +468,7 @@ export function putUser(tx: Tx, u: UserDoc, now: number) {
 }
 
 /** The ONLY way balances change. Fails the whole transaction on overdraft or a repeated (kind, ref). */
-function post(tx: Tx, u: UserDoc, currency: Currency, amount: number, kind: string, ref: string, now: number) {
+export function post(tx: Tx, u: UserDoc, currency: Currency, amount: number, kind: string, ref: string, now: number) {
   if (!Number.isInteger(amount)) fail('bad_amount');
   const field = currency === 'usd' ? 'cashCents' : 'coins';
   const bal = u[field] + amount;

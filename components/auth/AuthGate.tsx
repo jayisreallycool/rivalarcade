@@ -3,10 +3,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
-import { authMessage, confirmCode, sendCode, signInWithGoogle, warmAuth } from '@/lib/client/auth';
+import { authMessage, confirmCode, hasGuestProgress, sendCode, signInWithGoogle, startGuest, warmAuth } from '@/lib/client/auth';
 import { getStarterAvatar } from '@/lib/cosmetics-catalog';
 import AvatarView from '@/components/avatar/AvatarView';
-import { ShieldCheck, Smartphone, ChevronLeft, Loader2 } from 'lucide-react';
+import { ShieldCheck, Smartphone, ChevronLeft, Loader2, Gamepad2 } from 'lucide-react';
 
 const DISPLAY = { fontFamily: "'Lilita One', system-ui, sans-serif" };
 
@@ -64,6 +64,7 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [wait, setWait] = useState(0);
   const codeRef = useRef<HTMLInputElement>(null);
+  const [guestSaved] = useState(() => (typeof window === 'undefined' ? false : hasGuestProgress()));
 
   // load Firebase now, so tapping "Continue with Google" opens Google straight away on phones
   useEffect(() => {
@@ -174,6 +175,11 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
       ) : (
         <Logo />
       )}
+      {!link && guestSaved && (
+        <div className="mb-5 rounded-2xl bg-emerald-400/10 ring-1 ring-emerald-400/30 px-4 py-3 text-[12.5px] text-emerald-100" data-testid="guest-save-note">
+          <b className="font-black">Save your guest progress:</b> sign in with a new account and your coins, items and XP move over (up to 5,000 RC worth).
+        </div>
+      )}
       <label className="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-2" htmlFor="phone">
         Mobile number
       </label>
@@ -214,6 +220,10 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
           >
             <GoogleIcon /> Continue with Google
           </button>
+          <button onClick={() => startGuest()} className="mt-3 w-full h-12 rounded-2xl bg-white/[0.06] border border-white/10 text-white font-bold flex items-center justify-center gap-2 hover:bg-white/10" data-testid="play-guest">
+            <Gamepad2 className="w-5 h-5 text-cyan-300" /> {guestSaved ? 'Keep playing as guest' : 'Play as guest'}
+          </button>
+          <p className="mt-2 text-center text-[11px] text-slate-500">No sign-up needed. Guest progress stays on this device until you create an account.</p>
         </>
       )}
       <p className="mt-6 text-[11px] leading-relaxed text-slate-500 text-center">

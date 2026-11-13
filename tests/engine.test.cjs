@@ -590,6 +590,27 @@ async function play(uid, cid, score, secs = 61) {
   delete process.env.MODERATOR_UIDS;
   ok('admin console: owner/moderator roles, route gate (phone, fresh sign-in, origin, IP), item grants, bulk pricing in band, broadcasts, site notice');
 
+  // guest progress → new account: once, within a day, capped, no second welcome bonus
+  await signup('gnew', '+15550009901', 'FreshFromGuest');
+  const allItems = C.SHOP_ITEMS();
+  const gCheap = allItems.filter((i) => !i.isUnlockedDefault && i.rarity === 'common').slice(0, 2).map((i) => i.id);
+  const gPricey = allItems.find((i) => i.rarity === 'mythic').id;
+  const gBefore = (await eng.me('gnew')).coins;
+  const carried = await so.claimGuestProgress('gnew', { coins: 1_000_000, inventory: [...gCheap, gPricey, 'not_real'], xp: 99_999 });
+  const spentOnItems = gCheap.reduce((a, id) => a + allItems.find((i) => i.id === id).cost, 0);
+  assert.strictEqual(carried.items, 2, 'gCheap items fit the budget, the mythic and unknown ids do not');
+  assert.strictEqual(carried.coins, 5000 - spentOnItems, 'coins fill the rest of the 5,000 RC budget');
+  assert.strictEqual(carried.xp, 2000);
+  const gme = await eng.me('gnew');
+  assert.strictEqual(gme.coins, gBefore + carried.coins);
+  assert.ok(gCheap.every((id) => gme.inventory.includes(id)) && !gme.inventory.includes(gPricey));
+  await rejects(so.claimGuestProgress('gnew', { coins: 5000, inventory: [], xp: 0 }), 'already_claimed');
+  await signup('gsmall', '+15550009902', 'SmallGuest');
+  const small = await so.claimGuestProgress('gsmall', { coins: 1200, inventory: [], xp: 50 });
+  assert.deepStrictEqual(small, { coins: 200, items: 0, xp: 50 }, 'the guest welcome bonus is not paid twice');
+  await rejects(so.claimGuestProgress('p1', { coins: 3000, inventory: [], xp: 0 }), 'claim_window_closed');
+  ok('guest progress carries to a new account once, capped at 5,000 RC + 2,000 XP, only within a day');
+
   delete process.env.ADMIN_UIDS;
   ok('reports, admin role checks, suspend/restore, coin adjustment, audit log');
   ok('immutable result records; moderation queue; manual flags; leaderboard holds');

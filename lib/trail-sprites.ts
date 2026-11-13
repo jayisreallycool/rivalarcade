@@ -85,6 +85,33 @@ export function trailSprite(style: TrailStyle): HTMLCanvasElement | null {
     case 'ribbon':
       glow(30, 1);
       break;
+    case 'pixel':
+      g.fillRect(12, 12, 40, 40);
+      break;
+    case 'snow':
+      glow(20, 0.4);
+      g.lineWidth = 4;
+      for (let a = 0; a < 3; a++) {
+        const ang = (a / 3) * Math.PI;
+        g.beginPath();
+        g.moveTo(32 - Math.cos(ang) * 26, 32 - Math.sin(ang) * 26);
+        g.lineTo(32 + Math.cos(ang) * 26, 32 + Math.sin(ang) * 26);
+        g.stroke();
+      }
+      break;
+    case 'petal':
+      g.beginPath();
+      g.moveTo(32, 6);
+      g.quadraticCurveTo(58, 28, 32, 58);
+      g.quadraticCurveTo(6, 28, 32, 6);
+      g.fill();
+      break;
+    case 'comet':
+      glow(30, 1);
+      g.beginPath();
+      g.arc(32, 32, 9, 0, Math.PI * 2);
+      g.fill();
+      break;
     case 'rift':
       glow(28, 0.45);
       g.beginPath();

@@ -1,4 +1,5 @@
-import { Social, isAdmin, socialDispatch } from '@/lib/server/social';
+import { Social, socialDispatch } from '@/lib/server/social';
+import { SESSION_HOURS, adminGate, adminRole, isAdminFn } from '@/lib/server/admin-security';
 import { after } from 'next/server';
 import { AppError, CONFIG, notify, pushQueue } from '@/lib/server/engine';
 import { deviceCount, flushPush, pushConfigured, subscribe, unsubscribe, vapidPublicKey, webPushSender, type Sender } from '@/lib/server/push';
@@ -51,6 +52,13 @@ export async function POST(req: Request) {
       recent.push(t);
       CALLS.set(uid, recent);
       if (CALLS.size > 5000) CALLS.clear();
+    }
+
+    // Admin calls: role, recent sign-in, same origin, optional IP allowlist and admin rate limits.
+    if (isAdminFn(fn)) {
+      const gate = adminGate(req, who, fn, siteOrigin(req));
+      if (fn === 'adminMe') return json({ uid, role: gate.role, sessionAgeMs: gate.sessionAgeMs, sessionLeftMs: Math.max(0, SESSION_HOURS() * 3_600_000 - gate.sessionAgeMs), ip: gate.ip });
+      if (fn === 'adminSecurity') return json(await new Social(eng).adminSecurity(uid, gate.sessionAgeMs));
     }
 
     // Keep cups rotating and expired matches settled without waiting for the daily cron:
@@ -109,7 +117,7 @@ export async function POST(req: Request) {
         const cashAllowed = cash !== 'off' && !!where.country && CONFIG.allowedCountries.includes(where.country) && !!where.region && !CONFIG.blockedRegions.includes(where.region);
         return json({
           status: me?.username ? 'ready' : 'needs_profile',
-          me: me ? { ...me, isAdmin: isAdmin(uid) } : me,
+          me: me ? { ...me, isAdmin: adminRole(uid) !== null, adminRole: adminRole(uid) } : me,
           cash: { mode: cash, allowed: cashAllowed, region: where.region, entries: CONFIG.cashEntries, minWithdrawalCents: CONFIG.minWithdrawalCents },
           coinEntries: CONFIG.coinEntries,
           vipCost: CONFIG.vipCost,

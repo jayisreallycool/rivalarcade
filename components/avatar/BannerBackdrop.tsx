@@ -1,4 +1,5 @@
 import React from 'react';
+import { findItem } from '@/lib/cosmetics-catalog';
 
 /** The equipped banner, drawn as the backdrop behind an avatar (wardrobe preview, profile card). */
 export function bannerStyle(bannerId?: string): React.CSSProperties {
@@ -24,7 +25,24 @@ export function bannerStyle(bannerId?: string): React.CSSProperties {
           'linear-gradient(135deg, #78350f, #f59e0b 50%, #92400e)',
         ].join(','),
       };
-    default:
+    default: {
+      const item = findItem(bannerId);
+      const pal = item?.category === 'banner' ? item.palette : undefined;
+      if (pal?.length) {
+        const [c0, c1, c2 = c1] = pal;
+        const motif =
+          item!.pattern === 'stripes'
+            ? `repeating-radial-gradient(ellipse 60% 20% at 50% 120%, transparent 0 14px, ${c2}55 14px 17px)`
+            : item!.pattern === 'stars'
+              ? `radial-gradient(circle at 65% 40%, ${c2}88, transparent 55%), radial-gradient(#ffffffcc 1px, transparent 1.5px)`
+              : item!.pattern === 'circuit'
+                ? `linear-gradient(${c2}44 2px, transparent 2px), linear-gradient(90deg, ${c2}44 2px, transparent 2px)`
+                : `radial-gradient(ellipse 80% 60% at 50% 110%, ${c2}cc, transparent 70%)`;
+        return {
+          background: `${motif}, linear-gradient(180deg, ${c0} 0%, ${c1} 65%, ${c0} 100%)`,
+          backgroundSize: item!.pattern === 'stars' ? '100% 100%, 26px 26px, 100% 100%' : item!.pattern === 'circuit' ? '34px 34px, 34px 34px, 100% 100%' : '100% 100%, 100% 100%',
+        };
+      }
       return {
         background: [
           'linear-gradient(rgba(56,189,248,0.18) 1px, transparent 1px)',
@@ -33,6 +51,7 @@ export function bannerStyle(bannerId?: string): React.CSSProperties {
         ].join(','),
         backgroundSize: '22px 22px, 22px 22px, 100% 100%',
       };
+    }
   }
 }
 

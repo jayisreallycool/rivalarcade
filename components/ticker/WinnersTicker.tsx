@@ -29,13 +29,15 @@ const prizeText = (w: Win) => {
 export default function WinnersTicker() {
   const [rows, setRows] = useState<Win[]>([]);
   const [online, setOnline] = useState<number | null>(null);
+  const [notice, setNotice] = useState<{ text: string; level: string } | null>(null);
   useEffect(() => {
     let live = true;
     const load = () =>
       fetch('/api/announcements')
         .then((r) => (r.ok ? r.json() : { rows: [] }))
-        .then((d: { rows?: Win[]; online?: number | null }) => {
+        .then((d: { rows?: Win[]; online?: number | null; notice?: { text: string; level: string } | null }) => {
           if (!live) return;
+          setNotice(d.notice && typeof d.notice.text === 'string' ? d.notice : null);
           setRows(Array.isArray(d.rows) ? d.rows : []);
           setOnline(typeof d.online === 'number' ? d.online : null);
         })
@@ -51,7 +53,12 @@ export default function WinnersTicker() {
     };
   }, []);
   const showOnline = online !== null && online > 0;
-  if (!rows.length && !showOnline) return null;
+  const noticeBar = notice && (
+    <div role="status" data-testid="site-notice" className={`w-full px-3 py-1.5 text-center text-[12.5px] font-black ${notice.level === 'warning' ? 'bg-amber-400 text-black' : 'bg-sky-500/90 text-white'}`}>
+      {notice.text}
+    </div>
+  );
+  if (!rows.length && !showOnline) return noticeBar || null;
   const counter = showOnline && (
     <div className="shrink-0 flex items-center gap-1.5 pl-3 pr-2.5 border-r border-red-500/25 bg-red-950/60 z-10 font-black whitespace-nowrap" data-testid="players-online" aria-live="polite">
       <span className="relative flex w-2 h-2" aria-hidden>
@@ -77,6 +84,8 @@ export default function WinnersTicker() {
   // ~6 s per win keeps it readable whatever the length
   const secs = Math.max(20, rows.length * 7);
   return (
+    <>
+    {noticeBar}
     <div className="flex items-stretch w-full border-b border-red-500/25 bg-red-950/40 py-1.5 text-[12.5px] text-red-500" data-testid="red-strip">
       {counter}
       {rows.length > 0 && (
@@ -96,5 +105,6 @@ export default function WinnersTicker() {
         @media (prefers-reduced-motion: reduce) { .ra-ticker-track { animation-duration: 120s !important; } }
       `}</style>
     </div>
+    </>
   );
 }

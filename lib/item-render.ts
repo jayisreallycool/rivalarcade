@@ -348,6 +348,77 @@ function paintBanner(g: CanvasRenderingContext2D, item: CosmeticItem, S: number,
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('GM', cx, cy + 2);
+  } else if (item.palette?.length) {
+    // Palette banners: sky gradient from the palette plus a motif chosen by the item's print.
+    const [c0, c1, c2 = c1] = item.palette;
+    const sky = g.createLinearGradient(0, y, 0, y + h);
+    sky.addColorStop(0, c0);
+    sky.addColorStop(0.65, c1);
+    sky.addColorStop(1, c0);
+    g.fillStyle = sky;
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = c2;
+    g.fillStyle = c2;
+    if (item.pattern === 'stripes') {
+      // rolling waves
+      for (let k = 0; k < 5; k++) {
+        g.globalAlpha = 0.25 + k * 0.15;
+        g.lineWidth = 4;
+        g.beginPath();
+        for (let xx = x; xx <= x + w; xx += 6) {
+          const yy = y + h * (0.35 + k * 0.13) + Math.sin((xx - x) * 0.05 + k) * 7;
+          xx === x ? g.moveTo(xx, yy) : g.lineTo(xx, yy);
+        }
+        g.stroke();
+      }
+    } else if (item.pattern === 'stars') {
+      const neb = g.createRadialGradient(x + w * 0.65, y + h * 0.45, 4, x + w * 0.65, y + h * 0.45, w * 0.45);
+      neb.addColorStop(0, `${c2}aa`);
+      neb.addColorStop(1, `${c2}00`);
+      g.fillStyle = neb;
+      g.fillRect(x, y, w, h);
+      g.fillStyle = '#ffffff';
+      for (let k = 0; k < 70; k++) {
+        g.globalAlpha = 0.3 + rng() * 0.7;
+        g.beginPath();
+        g.arc(x + rng() * w, y + rng() * h, 0.6 + rng() * 2.2, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else if (item.pattern === 'circuit') {
+      g.lineWidth = 2.5;
+      g.shadowColor = c2;
+      g.shadowBlur = 8;
+      for (let k = 0; k < 14; k++) {
+        let px = x + rng() * w;
+        let py = y + rng() * h;
+        g.beginPath();
+        g.moveTo(px, py);
+        for (let q = 0; q < 3; q++) {
+          if (q % 2) py += (rng() - 0.5) * h * 0.6;
+          else px += (rng() - 0.5) * w * 0.4;
+          g.lineTo(px, py);
+        }
+        g.stroke();
+        g.beginPath();
+        g.arc(px, py, 4, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.shadowBlur = 0;
+    } else if (item.pattern === 'flames') {
+      for (let k = 0; k < 16; k++) {
+        const fx = x + (k / 15) * w;
+        const fh = h * (0.35 + rng() * 0.5);
+        g.globalAlpha = 0.75;
+        g.fillStyle = k % 2 ? c2 : c1;
+        g.beginPath();
+        g.moveTo(fx - 22, y + h);
+        g.quadraticCurveTo(fx - 10, y + h - fh * 0.6, fx + (rng() - 0.5) * 10, y + h - fh);
+        g.quadraticCurveTo(fx + 12, y + h - fh * 0.5, fx + 22, y + h);
+        g.closePath();
+        g.fill();
+      }
+    }
+    g.globalAlpha = 1;
   } else {
     g.fillStyle = '#0f172a';
     g.fillRect(x, y, w, h);
@@ -535,6 +606,85 @@ function trailScene(item: CosmeticItem, rng: Rng) {
       add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.032, 6), basic(c)));
     });
     add(new THREE.Mesh(new THREE.TubeGeometry(curve, 160, 0.2, 8), basic('#ffffff', { transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending })));
+  } else if (style === 'pixel') {
+    // 8-Bit Pixel Trail: cubes snapped to a grid along the path, shrinking and fading out.
+    const cube = new THREE.BoxGeometry(1, 1, 1);
+    const G = 0.11;
+    for (let k = 0; k < 60; k++) {
+      const t = k / 59;
+      const p = curve.getPoint(t);
+      p.add(new THREE.Vector3((rng() - 0.5) * 0.35, (rng() - 0.5) * 0.35, (rng() - 0.5) * 0.2));
+      p.set(Math.round(p.x / G) * G, Math.round(p.y / G) * G, Math.round(p.z / G) * G);
+      const m = new THREE.Mesh(cube, basic(pal[k % pal.length], { transparent: true, opacity: 0.35 + t * 0.65 }));
+      m.scale.setScalar(G * (0.45 + t * 0.55));
+      m.position.copy(p);
+      add(m);
+    }
+  } else if (style === 'snow') {
+    // Snowfall Drift: six-arm flakes of varying size along a pale mist ribbon.
+    add(new THREE.Mesh(new THREE.TubeGeometry(curve, 160, 0.14, 8), basic(pal[1] ?? main, { transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending })));
+    const arm = new THREE.BoxGeometry(1, 0.12, 0.05);
+    const twig = new THREE.BoxGeometry(0.35, 0.08, 0.04);
+    for (let k = 0; k < 28; k++) {
+      const flake = new THREE.Group();
+      const mat = basic(k % 3 ? main : '#ffffff');
+      for (let a = 0; a < 3; a++) {
+        const b = new THREE.Mesh(arm, mat);
+        b.rotation.z = (a / 3) * Math.PI;
+        flake.add(b);
+        for (const sgn of [-1, 1]) {
+          const tw = new THREE.Mesh(twig, mat);
+          const ang = (a / 3) * Math.PI;
+          tw.position.set(Math.cos(ang) * 0.3 * sgn, Math.sin(ang) * 0.3 * sgn, 0);
+          tw.rotation.z = ang + Math.PI / 4;
+          flake.add(tw);
+        }
+      }
+      const t = rng();
+      flake.position.copy(curve.getPoint(t)).add(new THREE.Vector3((rng() - 0.5) * 0.5, (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.3));
+      flake.scale.setScalar(0.06 + rng() * 0.1 * (0.5 + t));
+      flake.rotation.set((rng() - 0.5) * 0.6, (rng() - 0.5) * 0.6, rng() * Math.PI);
+      add(flake);
+    }
+  } else if (style === 'petal') {
+    // Sakura Petal Storm: soft cupped petals tumbling along the path.
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -1);
+    shape.quadraticCurveTo(0.9, -0.3, 0.35, 0.9);
+    shape.lineTo(0, 0.7);
+    shape.lineTo(-0.35, 0.9);
+    shape.quadraticCurveTo(-0.9, -0.3, 0, -1);
+    const geo = new THREE.ShapeGeometry(shape, 6);
+    for (let k = 0; k < 70; k++) {
+      const t = rng();
+      const m = new THREE.Mesh(geo, basic(pal[k % pal.length], { side: THREE.DoubleSide, transparent: true, opacity: 0.95 }));
+      m.position.copy(curve.getPoint(t)).add(new THREE.Vector3((rng() - 0.5) * 0.55, (rng() - 0.5) * 0.55, (rng() - 0.5) * 0.4));
+      m.scale.setScalar(0.04 + rng() * 0.06 * (0.6 + t));
+      m.rotation.set(rng() * 6, rng() * 6, rng() * 6);
+      add(m);
+    }
+  } else if (style === 'comet') {
+    // Comet Tail: a white-hot head at the end of the path with a widening burning tail.
+    const end = curve.getPoint(1);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.16, 24, 16), basic('#ffffff'))).position.copy(end);
+    [0.3, 0.5].forEach((r, k) => {
+      const h = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), basic(k ? (pal[2] ?? '#f97316') : main, { transparent: true, opacity: k ? 0.12 : 0.3, blending: THREE.AdditiveBlending }));
+      h.position.copy(end);
+      add(h);
+    });
+    // Layered tail: each layer starts further along, so it thickens and brightens toward the head.
+    const all = curve.getPoints(80);
+    for (let k = 0; k < 10; k++) {
+      const pts = all.slice(Math.floor((k / 12) * 80));
+      add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.02 + k * 0.014, 8), basic(pal[k % pal.length], { transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending })));
+    }
+    add(new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 0.025, 6), basic('#fff7ed')));
+    for (let k = 0; k < 40; k++) {
+      const t = 0.3 + rng() * 0.7;
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.012 + rng() * 0.02, 6, 4), basic(rng() < 0.5 ? '#fde68a' : '#fb923c'));
+      e.position.copy(curve.getPoint(t)).add(new THREE.Vector3((rng() - 0.5) * 0.3 * t, (rng() - 0.5) * 0.3 * t, (rng() - 0.5) * 0.3 * t));
+      add(e);
+    }
   } else {
     // Void Rift: a jagged tear of darkness with crackling violet edges, shards floating out.
     const pts: THREE.Vector3[] = [];

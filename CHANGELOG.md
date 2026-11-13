@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-13 — Drop 2: 53 new items, and a secure Admin Console
+
+**New items (127 in the shop):** 7 hair, 10 tops, 5 bottoms, 6 shoes, 6 headwear, 5 eyewear, 5 back, 4 trails and 5 banners across every rarity — Common 16 → 24, Uncommon 7 → 17, Rare 17 → 29, Epic 16 → 27, Legendary 11 → 19, Mythic 7 → 11 (still under 10% of the catalog). Every price sits inside its rarity band; within a band, simpler pieces sit low and statement pieces high.
+- New shapes on both the 3D model and 2D avatar: Clean Buzz Cut, Twin Box Braids, Festival Bucket Hat, Neon Kitty Ears, Superstar Shades, Aegis Energy Shield.
+- Four new trail effects: 8-Bit Pixel, Snowfall Drift, Sakura Petal Storm, Comet Tail (avatar, wardrobe, product image).
+- Palette banners (Ocean Drift, Cherry Blossom Dusk, Mainframe Circuit, Cosmic Nebula, Inferno Forge) for the profile backdrop and shop art.
+- New collections: Sakura Season, Cosmic, Warrior Code. Three new hair colours (Sunset Copper, Lilac Mist, Rose Quartz). All new items marked New Arrivals.
+
+**Admin Console at `/admin`:** sidebar dashboard (metrics, catalog by rarity, best sellers), Players (profile, balance, items with give/revoke, ledger, reports, suspend/hold/flag), Moderation (reports + flagged queue), Items & pricing (search, slot/status/rarity filters, band meter per item, multi-select bulk sale %, set band position, retire/restore, editor with floor/ceiling presets and artwork upload), Sales, Economy reference, Broadcast (inbox message ± push to everyone or active players, site notice strip), Audit log with filters + CSV, Security page.
+- **Security:** owner / moderator roles from server env only; a route gate on every `admin*` call (role per call, verified phone, sign-in within `ADMIN_SESSION_HOURS`, same-origin, optional `ADMIN_IP_ALLOWLIST`, 90 calls / 20 changes per minute) plus a second role check in each handler; typed confirmation for coin adjustments over 10,000; reason + audit record on every change; `/admin` is noindex/no-store. Refused attempts are listed on the Security page.
+- Fixed: two coin adjustments to the same player in the same millisecond collided on the ledger id.
+
 ## 2026-11-04 — Controls guide before every game
 
 - Every game's ready card now opens with **HOW TO PLAY**: three animated gesture demos (a fingertip doing the flick, swipe, drag, slash, swap, tap or timing move), the goal in one line, colour-coded point chips (1 point, bonus +1, gold 3, jackpot 5, ON FIRE ×2, clutch ×2, penalties) and how the round ends. The long rules sit under "Full rules".

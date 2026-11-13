@@ -133,6 +133,8 @@ export interface UserState {
   friendsCount: number;
   settings: { publicProfile: boolean; showActivity: boolean };
   isAdmin: boolean;
+  /** owner (everything) or moderator (players & reports); null for players. Display only — the server decides. */
+  adminRole: 'owner' | 'moderator' | null;
   memberSince: number | null;
   /** Bumps when admin marketplace changes are applied (re-renders the shop). */
   catalogVersion: number;
@@ -213,6 +215,7 @@ function emptyState(phase: Phase): UserState {
     friendsCount: 0,
     settings: { publicProfile: true, showActivity: true },
     isAdmin: false,
+    adminRole: null,
     memberSince: null,
     catalogVersion: 0,
   };
@@ -279,6 +282,20 @@ export function errorText(e: unknown): string {
     signin_required: 'Matches against real players need an account — sign-in is coming soon.',
     network: 'Can’t reach the server. Check your connection.',
     payout_failed: 'The payout failed and your balance was returned.',
+    forbidden_role: 'Your admin role can’t do that (owners only).',
+    reauth_required: 'For security, sign in again to keep using Admin.',
+    admin_needs_phone: 'Admin needs an account with a verified phone number.',
+    bad_origin: 'Request blocked: it didn’t come from this site.',
+    ip_not_allowed: 'Admin is locked to approved networks.',
+    confirm_required: 'Type the amount again to confirm a large adjustment.',
+    broadcast_too_soon: 'One broadcast every 5 minutes — try again shortly.',
+    not_owned: 'The player doesn’t own that item.',
+    unknown_item: 'That item doesn’t exist.',
+    bad_value: 'That value is out of range.',
+    bad_mode: 'Pick an action.',
+    bad_ids: 'Select 1–200 items.',
+    bad_title: 'Add a title (up to 60 characters).',
+    bad_body: 'Add a message (up to 280 characters).',
   };
   if (code.startsWith('item_not_owned')) return 'You don’t own that item yet.';
   return map[code] ?? 'Something went wrong. Try again.';
@@ -329,7 +346,7 @@ type MeResponse = {
     kycStatus: Account['kycStatus']; payoutsEnabled: boolean; depositLimitCents: number | null; selfExcludedUntil: number | null; underReview: boolean;
     quests: DailyQuest[]; questDay: string;
     wallet?: WalletInfo; login?: UserState['login']; weekly?: UserState['weekly']; achievements?: Achievement[];
-    rank?: RankState; friendsCount?: number; settings?: UserState['settings']; isAdmin?: boolean; memberSince?: number;
+    rank?: RankState; friendsCount?: number; settings?: UserState['settings']; isAdmin?: boolean; adminRole?: 'owner' | 'moderator' | null; memberSince?: number;
   };
   cash: CashInfo;
   coinEntries: number[];
@@ -455,6 +472,7 @@ class UserStore {
         friendsCount: me.friendsCount ?? 0,
         ...(me.settings ? { settings: me.settings } : {}),
         isAdmin: me.isAdmin === true,
+        adminRole: me.adminRole === 'owner' || me.adminRole === 'moderator' ? me.adminRole : null,
         memberSince: me.memberSince ?? null,
       });
       if (r.status === 'ready') {

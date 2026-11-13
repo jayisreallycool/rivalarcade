@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { userStore, errorText } from '@/lib/user-store';
-import { Loader2, RefreshCw, Search, ShieldAlert, ScrollText, Users, Flag, ShoppingBag, BarChart3, Download } from 'lucide-react';
+import { Loader2, RefreshCw, Search, ShieldAlert, ScrollText, Users, Flag, ShoppingBag, BarChart3, Download, ExternalLink } from 'lucide-react';
 import CatalogAdmin, { SalesAdmin, downloadCsv } from '@/components/admin/CatalogAdmin';
 
 type Overview = {
@@ -61,6 +62,13 @@ export default function AdminView() {
           </button>
         </span>
       </div>
+      <Link href="/admin" className="flex items-center justify-between gap-3 rounded-2xl p-4 bg-gradient-to-r from-[#2a2110] to-[#16161c] border border-[var(--ra-gold)]/30 hover:border-[var(--ra-gold)]/60" data-testid="open-admin-console">
+        <span>
+          <span className="block text-sm font-black text-white">Open the Admin Console</span>
+          <span className="block text-xs text-white/55">Full-screen dashboard: players, items & pricing, bulk sales, broadcasts, audit and security.</span>
+        </span>
+        <ExternalLink className="w-5 h-5 text-[var(--ra-gold)] shrink-0" />
+      </Link>
       {err && <p className="text-sm text-rose-300">{err}</p>}
       {!ov ? (
         !err && <Loader2 className="w-6 h-6 text-white/40 animate-spin" />

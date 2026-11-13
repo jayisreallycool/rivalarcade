@@ -5,6 +5,8 @@ import { isoWeek } from '../progression';
 import { rankFor } from '../rivalrank';
 import { GAME_IDS } from '../game-types';
 import { BUILT_IN, cleanCatalogEdit, invalidateCatalog, loadCatalog, mergeItem, publicCatalog, type CatalogDoc } from './catalog';
+import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
+import { RARITY } from '../cosmetics-catalog';
 
 /**
  * Friends, notifications, reports, leaderboards and the admin back office.
@@ -39,13 +41,8 @@ export async function playersOnline(store: Store, now: number) {
 }
 export const REPORT_REASONS = ['cheating', 'harassment', 'exploit', 'spam', 'suspicious_result', 'other'] as const;
 
-/** Admins are listed by Firebase uid in the ADMIN_UIDS env var (server only). */
-export const isAdmin = (uid: string) =>
-  (process.env.ADMIN_UIDS ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .includes(uid);
+/** Owners (ADMIN_UIDS) and moderators (MODERATOR_UIDS) — server env only. See admin-security.ts. */
+export const isAdmin = (uid: string) => adminRole(uid) !== null;
 
 const card = (p: Pub, now: number) => ({
   uid: p.uid,
@@ -360,8 +357,11 @@ export class Social {
 
   // ------------------------------------------------------------ admin (role-checked on every call)
 
-  private admin(uid: string) {
-    if (!isAdmin(uid)) fail('forbidden', 403);
+  /** Second, independent role check inside every handler (the route gate is the first). */
+  private admin(uid: string, need: 'moderator' | 'owner' = 'moderator') {
+    const role = adminRole(uid);
+    if (!role) fail('forbidden', 403);
+    if (need === 'owner' && role !== 'owner') fail('forbidden_role', 403);
   }
 
   private audit(tx: Parameters<Parameters<Engine['store']['run']>[0]>[0], admin: string, action: string, target: string, detail: Data) {
@@ -427,7 +427,7 @@ export class Social {
       uid: x.uid, username: x.username, createdAt: x.createdAt, lastSeen: x.lastSeen ?? null, banned: x.banned, banReason: x.banReason,
       riskFlags: x.riskFlags, devices: x.devices.length, coins: x.coins, rcEarned: x.rcEarned ?? null, rcSpent: x.rcSpent ?? null,
       rating: x.rating, rank: rankFor(x.rating, x.ratedMatches ?? x.matches).tier.name, matches: x.matches, wins: x.wins, losses: x.losses,
-      inventory: x.inventory.length, ledger, reports: against,
+      inventory: x.inventory.length, items: [...x.inventory].reverse(), hold: x.hold === true, ledger, reports: against,
     };
   }
 
@@ -446,9 +446,11 @@ export class Social {
   }
 
   /** Admin currency correction: requires a reason, writes a ledger entry and an audit record. */
-  async adminAdjustCoins(uid: string, target: string, amount: number, reason: string) {
-    this.admin(uid);
+  async adminAdjustCoins(uid: string, target: string, amount: number, reason: string, confirm = '') {
+    this.admin(uid, 'owner');
     if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100_000) fail('bad_amount');
+    // Big corrections need the amount typed again (stops a slip of the finger).
+    if (Math.abs(amount) > 10_000 && confirm !== String(amount)) fail('confirm_required');
     if (!reason.trim()) fail('reason_required');
     const now = this.now;
     await this.store.run(async (tx) => {
@@ -458,7 +460,7 @@ export class Social {
       if (bal < 0) fail('insufficient_funds', 402);
       u!.coins = bal;
       if (amount > 0 && u!.rcEarned !== undefined) u!.rcEarned += amount;
-      const ref = `${now.toString(36)}`;
+      const ref = `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       tx.create(`users/${target}/ledger/admin:${ref}`, { uid: target, currency: 'coins', amount, balanceAfter: bal, kind: 'admin', ref: `admin:${ref}`, at: now, by: uid, reason });
       putUser(tx, u!, now);
       this.audit(tx, uid, 'adjust_coins', target, { amount, reason });
@@ -534,7 +536,7 @@ export class Social {
 
   /** Create or edit an item (validated; audited). Purchases read the change immediately. */
   async adminCatalogSave(uid: string, input: Record<string, unknown>) {
-    this.admin(uid);
+    this.admin(uid, 'owner');
     const now = this.now;
     const id = String(input.id ?? '');
     const existing = await this.store.get<CatalogDoc>(`catalog/${id}`);
@@ -554,7 +556,7 @@ export class Social {
 
   /** Remove an admin change (built-in items return to their defaults; admin items are retired). */
   async adminCatalogRevert(uid: string, id: string) {
-    this.admin(uid);
+    this.admin(uid, 'owner');
     await this.store.run(async (tx) => {
       const cur = await tx.get<CatalogDoc>(`catalog/${id}`);
       if (!cur) fail('not_found', 404);
@@ -567,7 +569,7 @@ export class Social {
 
   /** Upload item artwork (PNG/JPEG/WebP data URL, up to ~400 KB), served from /api/item-image/{id}. */
   async adminCatalogImage(uid: string, id: string, dataUrl: string) {
-    this.admin(uid);
+    this.admin(uid, 'owner');
     const m = /^data:(image\/(png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
     if (!m) fail('bad_image');
     if (m![3].length > 560_000) fail('image_too_large');
@@ -584,7 +586,7 @@ export class Social {
 
   /** Purchases in a date range (newest first) with totals per item. */
   async adminSales(uid: string, from: number, to: number) {
-    this.admin(uid);
+    this.admin(uid, 'owner');
     const rows = (await this.store.query<{ itemId: string; uid: string; price: number; rarity: string; at: number }>('sales', { where: [['at', '>=', from], ['at', '<', to]], orderBy: ['at', 'desc'], limit: 2000 })).map((r) => r.data);
     const byItem = new Map<string, { itemId: string; count: number; rc: number }>();
     for (const r of rows) {
@@ -596,9 +598,145 @@ export class Social {
     return { rows: rows.slice(0, 200), totals: [...byItem.values()].sort((a, b) => b.rc - a.rc), count: rows.length, rc: rows.reduce((a, r) => a + r.price, 0) };
   }
 
-  async adminAudit(uid: string) {
+  /** Audit log, newest first, optionally filtered by action, admin or target. */
+  async adminAudit(uid: string, f: { action?: string; admin?: string; target?: string } = {}) {
     this.admin(uid);
-    return (await this.store.query<Data>('audit', { orderBy: ['at', 'desc'], limit: 100 })).map((r) => r.data);
+    const rows = (await this.store.query<Data>('audit', { orderBy: ['at', 'desc'], limit: 500 })).map((r) => r.data);
+    return rows
+      .filter((r) => (!f.action || String(r.action).startsWith(f.action)) && (!f.admin || r.admin === f.admin) && (!f.target || String(r.target).includes(f.target)))
+      .slice(0, 200);
+  }
+
+  // ------------------------------------------------------------ owner tools
+
+  /** Give a player an item (support, prizes, refunds). Notifies them; audited. */
+  async adminGrantItem(uid: string, target: string, itemId: string, reason: string) {
+    this.admin(uid, 'owner');
+    if (!reason.trim()) fail('reason_required');
+    const it = mergeItem(itemId, (await loadCatalog(this.store)).get(itemId));
+    if (!it || itemId === 'none') fail('unknown_item', 404);
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const u = await tx.get<UserDoc>(P.user(target));
+      if (!u) fail('not_found', 404);
+      if (u!.inventory.includes(itemId)) fail('already_owned', 409);
+      u!.inventory.push(itemId);
+      putUser(tx, u!, now);
+      notify(tx, target, { type: 'gift', title: 'You got a new item', body: `${it!.name} is in your wardrobe.`, ref: itemId, push: true }, now);
+      this.audit(tx, uid, 'grant_item', target, { itemId, reason });
+    });
+  }
+
+  /** Take an item back (e.g. granted by mistake). A look that used it is repaired on next load. */
+  async adminRevokeItem(uid: string, target: string, itemId: string, reason: string) {
+    this.admin(uid, 'owner');
+    if (!reason.trim()) fail('reason_required');
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      const u = await tx.get<UserDoc>(P.user(target));
+      if (!u) fail('not_found', 404);
+      if (!u!.inventory.includes(itemId)) fail('not_owned', 404);
+      u!.inventory = u!.inventory.filter((x) => x !== itemId);
+      putUser(tx, u!, now);
+      this.audit(tx, uid, 'revoke_item', target, { itemId, reason });
+    });
+  }
+
+  /**
+   * Re-price or retire many items at once. Prices are always kept inside the item's rarity band.
+   *   mode 'percent': change by value% (e.g. -20 for a sale)   'set': exact price
+   *   mode 'band': value 0–100 = position inside the rarity band (0 = floor, 100 = ceiling)
+   *   mode 'retire' / 'restore': hide from / return to the shop
+   */
+  async adminCatalogBulk(uid: string, ids: string[], mode: string, value: number, reason: string) {
+    this.admin(uid, 'owner');
+    if (!reason.trim()) fail('reason_required');
+    if (!ids.length || ids.length > 200) fail('bad_ids');
+    if (!['percent', 'set', 'band', 'retire', 'restore'].includes(mode)) fail('bad_mode');
+    if (!Number.isFinite(value)) fail('bad_value');
+    if (mode === 'percent' && (value < -90 || value > 300)) fail('bad_value');
+    if (mode === 'band' && (value < 0 || value > 100)) fail('bad_value');
+    const now = this.now;
+    const ov = await loadCatalog(this.store, true);
+    const changes: { id: string; from: number; to: number }[] = [];
+    const docs: CatalogDoc[] = [];
+    for (const id of [...new Set(ids)]) {
+      const cur = ov.get(id) ?? null;
+      const it = mergeItem(id, cur);
+      if (!it || id === 'none') fail('unknown_item', 404);
+      const doc: CatalogDoc = { ...(cur ?? { id, custom: false, image: null }), updatedAt: now, updatedBy: uid } as CatalogDoc;
+      if (mode === 'retire' || mode === 'restore') doc.disabled = mode === 'retire';
+      else if (!it!.isUnlockedDefault) {
+        const [lo, hi] = RARITY[it!.rarity].price;
+        const raw = mode === 'percent' ? it!.cost * (1 + value / 100) : mode === 'set' ? value : lo + ((hi - lo) * value) / 100;
+        const to = Math.min(hi, Math.max(lo, Math.round(raw / 50) * 50));
+        changes.push({ id, from: it!.cost, to });
+        doc.cost = to;
+      } else continue;
+      docs.push(doc);
+    }
+    for (let k = 0; k < docs.length; k += 150) {
+      const part = docs.slice(k, k + 150);
+      await this.store.run(async (tx) => {
+        for (const d of part) tx.set(`catalog/${d.id}`, d as unknown as Data);
+        if (k === 0) this.audit(tx, uid, 'catalog_bulk', `${docs.length} items`, { mode, value, reason, ids: docs.map((d) => d.id).slice(0, 60) });
+      });
+    }
+    invalidateCatalog();
+    return { updated: docs.length, changes };
+  }
+
+  /** Send an in-app message (optionally a push) to every player, or only those active this week. */
+  async adminBroadcast(uid: string, title: string, body: string, audience: 'all' | 'active', push: boolean) {
+    this.admin(uid, 'owner');
+    const now = this.now;
+    const last = (await this.store.query<Data>('broadcasts', { orderBy: ['at', 'desc'], limit: 1 }))[0]?.data;
+    if (last && now - Number(last.at) < 5 * 60_000) fail('broadcast_too_soon', 429);
+    const where = audience === 'active' ? ([['lastSeen', '>=', now - 7 * 86_400_000]] as [string, '>=', number][]) : undefined;
+    const pubs = (await this.store.query<Pub>('public', { ...(where && { where }), limit: 10_000 })).map((r) => r.data).filter((p) => !p.banned);
+    const id = `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    for (let k = 0; k < pubs.length; k += 150) {
+      const part = pubs.slice(k, k + 150);
+      await this.store.run(async (tx) => {
+        for (const p of part) notify(tx, p.uid, { type: 'broadcast', title, body, ref: id, push }, now, `bc_${id}`);
+      });
+    }
+    await this.store.run(async (tx) => {
+      tx.set(`broadcasts/${id}`, { id, title, body, audience, push, sent: pubs.length, at: now, by: uid });
+      this.audit(tx, uid, 'broadcast', audience, { title, sent: pubs.length, push });
+    });
+    return { id, sent: pubs.length };
+  }
+
+  async adminBroadcasts(uid: string) {
+    this.admin(uid);
+    return (await this.store.query<Data>('broadcasts', { orderBy: ['at', 'desc'], limit: 30 })).map((r) => r.data);
+  }
+
+  /** Site-wide notice strip (maintenance, events). Empty text clears it. */
+  async adminNotice(uid: string, text: string, level: 'info' | 'warning', hours: number) {
+    this.admin(uid, 'owner');
+    const now = this.now;
+    await this.store.run(async (tx) => {
+      if (!text) tx.del('config/notice');
+      else tx.set('config/notice', { text, level, until: now + Math.max(1, Math.min(24 * 30, hours)) * 3_600_000, at: now, by: uid });
+      this.audit(tx, uid, text ? 'notice_set' : 'notice_clear', 'site', { text, level, hours });
+    });
+  }
+
+  /** Who can administer, how long this session has left, and recently refused attempts. */
+  async adminSecurity(uid: string, sessionAgeMs: number) {
+    this.admin(uid, 'owner');
+    const { owners, moderators } = adminUids();
+    const names = await Promise.all([...owners, ...moderators].map((id) => this.store.get<Pub>(P.pub(id))));
+    const nameOf = new Map(names.filter(Boolean).map((p) => [p!.uid, p!.username]));
+    return {
+      admins: [...owners.map((id) => ({ uid: id, role: 'owner' })), ...moderators.map((id) => ({ uid: id, role: 'moderator' }))].map((a) => ({ ...a, username: nameOf.get(a.uid) ?? null })),
+      sessionHours: SESSION_HOURS(),
+      sessionLeftMs: Math.max(0, SESSION_HOURS() * 3_600_000 - sessionAgeMs),
+      ipAllowlist: (process.env.ADMIN_IP_ALLOWLIST ?? '').split(',').filter(Boolean).length,
+      denied: DENIED.slice(0, 30),
+    };
   }
 }
 
@@ -652,7 +790,7 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       await so.adminSetBan(uid, s(args.uid, 'uid', 128), args.banned === true, s(args.reason, 'reason', 300));
       return { ok: true };
     case 'adminAdjustCoins':
-      await so.adminAdjustCoins(uid, s(args.uid, 'uid', 128), Number(args.amount), s(args.reason, 'reason', 300));
+      await so.adminAdjustCoins(uid, s(args.uid, 'uid', 128), Number(args.amount), s(args.reason, 'reason', 300), typeof args.confirm === 'string' ? args.confirm : '');
       return { ok: true };
     case 'adminReports':
       return { rows: await so.adminReports(uid, args.status === 'resolved' ? 'resolved' : 'open') };
@@ -686,8 +824,31 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
     }
     case 'catalog':
       return { rows: publicCatalog(await loadCatalog(eng.store)) };
-    case 'adminAudit':
-      return { rows: await so.adminAudit(uid) };
+    case 'adminAudit': {
+      const o = (k: string, max: number) => (typeof args[k] === 'string' && args[k] ? String(args[k]).slice(0, max) : undefined);
+      return { rows: await so.adminAudit(uid, { action: o('action', 40), admin: o('admin', 128), target: o('target', 128) }) };
+    }
+    case 'adminGrantItem':
+      await so.adminGrantItem(uid, s(args.uid, 'uid', 128), s(args.itemId, 'item', 48), s(args.reason, 'reason', 300));
+      return { ok: true };
+    case 'adminRevokeItem':
+      await so.adminRevokeItem(uid, s(args.uid, 'uid', 128), s(args.itemId, 'item', 48), s(args.reason, 'reason', 300));
+      return { ok: true };
+    case 'adminCatalogBulk':
+      return await so.adminCatalogBulk(
+        uid,
+        Array.isArray(args.ids) ? (args.ids as unknown[]).map(String).filter((x) => /^[a-z0-9_]{1,48}$/.test(x)) : [],
+        s(args.mode, 'mode', 10),
+        Number(args.value ?? 0),
+        s(args.reason, 'reason', 300),
+      );
+    case 'adminBroadcast':
+      return await so.adminBroadcast(uid, s(args.title, 'title', 60), s(args.body, 'body', 280), args.audience === 'active' ? 'active' : 'all', args.push === true);
+    case 'adminBroadcasts':
+      return { rows: await so.adminBroadcasts(uid) };
+    case 'adminNotice':
+      await so.adminNotice(uid, typeof args.text === 'string' ? args.text.trim().slice(0, 160) : '', args.level === 'warning' ? 'warning' : 'info', Number(args.hours) || 24);
+      return { ok: true };
     default:
       return undefined;
   }

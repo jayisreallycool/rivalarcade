@@ -30,7 +30,10 @@ Signed-in mode needs the Firebase web config (built in) and a service account (b
 | Name | Required | Purpose |
 |---|---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | yes (signed-in mode) | Service-account JSON (raw or base64). Never commit it. |
-| `ADMIN_UIDS` | for admin | Comma-separated Firebase uids allowed into the Admin screen. Checked server-side on every admin call. |
+| `ADMIN_UIDS` | for admin | Comma-separated Firebase uids of **owners** (full Admin Console at `/admin`). Checked server-side on every admin call. |
+| `MODERATOR_UIDS` | optional | Comma-separated uids of **moderators**: players, reports, flags, audit (no coins, items, pricing or broadcasts). |
+| `ADMIN_SESSION_HOURS` | optional | Admins must have signed in within this many hours (default 12). |
+| `ADMIN_IP_ALLOWLIST` | optional | Comma-separated IPs; when set, admin calls from anywhere else are refused. |
 | `CRON_SECRET` | yes | Authorizes the daily `/api/cron` sweep and the detailed `/api/health` diagnostics (`x-health-key` header). Cups and expired matches also rotate lazily on traffic. |
 | `NEXT_PUBLIC_SITE_URL` | optional | Canonical URL for SEO (defaults to rivalarcade.vercel.app). |
 | `NEXT_PUBLIC_FIRESTORE_DATABASE_ID` | optional | Defaults to `rivalarcade`. |
@@ -101,7 +104,7 @@ Device notifications (Web Push, `public/sw.js`): players turn them on in Profile
 
 **Privacy** — players can download their data (JSON) and delete their account (removes ledger, history, friends on both sides, notifications, public profile, username/phone index and the Firebase Auth user).
 
-**Admin** (`ADMIN_UIDS`) — moderation queue (flag/clear/hold/release, audited), result lookup,  real metrics (players, DAU/WAU/MAU, retention, matches, RC earned/spent/circulating, cosmetics sold, reports), player search and detail, suspend/restore, RC adjustments (reason required, ledger + audit entry), report resolution, audit log.
+**Admin Console** (`/admin`, owners in `ADMIN_UIDS`, moderators in `MODERATOR_UIDS`) — dashboard, players (give/revoke items, RC adjustments with typed confirmation over 10,000), moderation, items & pricing (filters, bulk sale %, band position, retire/restore — prices always clamped into the rarity band), sales, economy reference, broadcasts + site notice, filterable audit log, security page. Every admin call passes a server gate (role per call, verified phone, recent sign-in, same origin, optional IP allowlist, rate limits — `lib/server/admin-security.ts`). In-app admin tab: moderation queue (flag/clear/hold/release, audited), result lookup,  real metrics (players, DAU/WAU/MAU, retention, matches, RC earned/spent/circulating, cosmetics sold, reports), player search and detail, suspend/restore, RC adjustments (reason required, ledger + audit entry), report resolution, audit log.
 
 ## Data (Firestore)
 

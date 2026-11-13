@@ -531,6 +531,65 @@ async function play(uid, cid, score, secs = 61) {
   assert.strictEqual((await so.adminCatalog('lg')).find((x) => x.id === cheapB.id).cost, cheapB.cost, 'reset restores the built-in price');
   ok('marketplace admin: edit prices, create variant items with artwork, retire, server-priced purchases, sales report');
 
+  // owner tools: big adjustments need confirmation; grant / revoke items; bulk pricing stays in band
+  await rejects(so.adminAdjustCoins('lg', 'p2', 20_000, 'big grant'), 'confirm_required');
+  await so.adminAdjustCoins('lg', 'p2', 20_000, 'big grant', '20000');
+  const C = { SHOP_ITEMS: () => CAT.filter((c) => c.id !== 'none'), RARITY: require('../.test-build/cosmetics-catalog').RARITY };
+  const giftId = C.SHOP_ITEMS().find((i) => i.rarity === 'legendary' && !(meN.inventory || []).includes(i.id)).id;
+  await so.adminGrantItem('lg', 'p2', giftId, 'tournament prize');
+  assert.ok((await eng.me('p2')).inventory.includes(giftId));
+  await rejects(so.adminGrantItem('lg', 'p2', giftId, 'again'), 'already_owned');
+  await rejects(so.adminGrantItem('lg', 'p2', 'no_such_item', 'x'), 'unknown_item');
+  assert.ok((await so.notifications('p2')).rows.some((n) => n.type === 'gift' && n.ref === giftId));
+  await so.adminRevokeItem('lg', 'p2', giftId, 'granted by mistake');
+  assert.ok(!(await eng.me('p2')).inventory.includes(giftId));
+  const epics = C.SHOP_ITEMS().filter((i) => i.rarity === 'epic').slice(0, 3).map((i) => i.id);
+  const bulk = await so.adminCatalogBulk('lg', epics, 'percent', -90, 'flash sale');
+  assert.strictEqual(bulk.updated, 3);
+  assert.ok(bulk.changes.every((c) => c.to === C.RARITY.epic.price[0]), 'a deep sale stops at the rarity floor');
+  await so.adminCatalogBulk('lg', epics, 'band', 100, 'back to premium');
+  assert.ok((await so.adminCatalog('lg')).filter((x) => epics.includes(x.id)).every((x) => x.cost === C.RARITY.epic.price[1]));
+  await so.adminCatalogBulk('lg', epics.slice(0, 1), 'retire', 0, 'rotate out');
+  await rejects(eng.buyItem('p1', epics[0]), 'no_longer_available');
+  await rejects(so.adminCatalogBulk('lg', epics, 'percent', -95, 'too deep'), 'bad_value');
+  for (const id of epics) await so.adminCatalogRevert('lg', id);
+  // broadcast + site notice
+  const bc = await so.adminBroadcast('lg', 'Season 2 is live', 'New items in the shop.', 'all', false);
+  assert.ok(bc.sent >= 8);
+  assert.ok((await so.notifications('p1')).rows.some((n) => n.type === 'broadcast' && n.title === 'Season 2 is live'));
+  await rejects(so.adminBroadcast('lg', 'Again', 'Too soon', 'all', false), 'broadcast_too_soon');
+  await so.adminNotice('lg', 'Maintenance at 2am', 'warning', 2);
+  assert.strictEqual((await eng.store.get('config/notice')).text, 'Maintenance at 2am');
+  await so.adminNotice('lg', '', 'info', 1);
+  assert.strictEqual(await eng.store.get('config/notice'), null);
+  assert.ok((await so.adminAudit('lg', { action: 'grant' })).every((r) => r.action === 'grant_item'));
+  // moderators: player tools only, never money, items or broadcasts
+  process.env.MODERATOR_UIDS = 'p3';
+  await so.adminSuspicious('p3');
+  await so.adminModerate('p3', 'p2', 'hold', 'checking');
+  await so.adminModerate('p3', 'p2', 'release', 'ok');
+  await rejects(so.adminAdjustCoins('p3', 'p2', 10, 'nope'), 'forbidden_role');
+  await rejects(so.adminGrantItem('p3', 'p2', giftId, 'nope'), 'forbidden_role');
+  await rejects(so.adminCatalogBulk('p3', epics, 'set', 1, 'nope'), 'forbidden_role');
+  await rejects(so.adminBroadcast('p3', 'x', 'y', 'all', false), 'forbidden_role');
+  // the route gate: role per call, phone, fresh sign-in, origin
+  const SEC = require('../.test-build/server/admin-security');
+  const req = (h = {}) => new Request('https://rivalarcade.vercel.app/api/rpc', { method: 'POST', headers: h });
+  const fresh = Math.floor(Date.now() / 1000) - 60;
+  assert.strictEqual(SEC.adminGate(req(), { uid: 'lg', phone: '+15550000001', authTime: fresh }, 'adminCatalogBulk', 'https://rivalarcade.vercel.app').role, 'owner');
+  assert.strictEqual(SEC.adminGate(req(), { uid: 'p3', phone: '+15550000003', authTime: fresh }, 'adminUser', 'https://rivalarcade.vercel.app').role, 'moderator');
+  assert.throws(() => SEC.adminGate(req(), { uid: 'p3', phone: '+15550000003', authTime: fresh }, 'adminAdjustCoins', 'https://rivalarcade.vercel.app'), /forbidden_role/);
+  assert.throws(() => SEC.adminGate(req(), { uid: 'p1', phone: '+15550000002', authTime: fresh }, 'adminOverview', 'https://rivalarcade.vercel.app'), /forbidden/);
+  assert.throws(() => SEC.adminGate(req(), { uid: 'lg', phone: null, authTime: fresh }, 'adminOverview', 'https://rivalarcade.vercel.app'), /admin_needs_phone/);
+  assert.throws(() => SEC.adminGate(req(), { uid: 'lg', phone: '+15550000001', authTime: fresh - 13 * 3600 }, 'adminOverview', 'https://rivalarcade.vercel.app'), /reauth_required/);
+  assert.throws(() => SEC.adminGate(req({ origin: 'https://evil.example' }), { uid: 'lg', phone: '+15550000001', authTime: fresh }, 'adminOverview', 'https://rivalarcade.vercel.app'), /bad_origin/);
+  process.env.ADMIN_IP_ALLOWLIST = '10.0.0.1';
+  assert.throws(() => SEC.adminGate(req({ 'x-real-ip': '10.0.0.2' }), { uid: 'lg', phone: '+15550000001', authTime: fresh }, 'adminOverview', 'https://rivalarcade.vercel.app'), /ip_not_allowed/);
+  SEC.adminGate(req({ 'x-real-ip': '10.0.0.1' }), { uid: 'lg', phone: '+15550000001', authTime: fresh }, 'adminOverview', 'https://rivalarcade.vercel.app');
+  delete process.env.ADMIN_IP_ALLOWLIST;
+  delete process.env.MODERATOR_UIDS;
+  ok('admin console: owner/moderator roles, route gate (phone, fresh sign-in, origin, IP), item grants, bulk pricing in band, broadcasts, site notice');
+
   delete process.env.ADMIN_UIDS;
   ok('reports, admin role checks, suspend/restore, coin adjustment, audit log');
   ok('immutable result records; moderation queue; manual flags; leaderboard holds');

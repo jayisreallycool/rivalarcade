@@ -31,6 +31,8 @@ export interface Caller {
   uid: string;
   phone: string | null;
   email: string | null;
+  /** Seconds since epoch of the last real sign-in (Firebase auth_time). */
+  authTime: number;
 }
 
 /** Verify the Firebase ID token in `Authorization: Bearer …` (revoked tokens are refused). */
@@ -41,11 +43,11 @@ export async function caller(req: Request): Promise<Caller> {
   if (testBackend()) {
     const m = /^test\.([\w-]{1,40})\.(\+\d{7,15}|none)$/.exec(token);
     if (!m) throw new AppError('signed_out', 401);
-    return { uid: m[1], phone: m[2] === 'none' ? null : m[2], email: null };
+    return { uid: m[1], phone: m[2] === 'none' ? null : m[2], email: null, authTime: Math.floor(Date.now() / 1000) - Number(req.headers.get('x-ra-test-auth-age') ?? 0) };
   }
   try {
     const d = await adminAuth().verifyIdToken(token, true);
-    return { uid: d.uid, phone: d.phone_number ?? null, email: d.email ?? null };
+    return { uid: d.uid, phone: d.phone_number ?? null, email: d.email ?? null, authTime: d.auth_time };
   } catch {
     throw new AppError('signed_out', 401);
   }

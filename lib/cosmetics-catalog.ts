@@ -21,6 +21,9 @@ export const HAIR_COLORS: HairColor[] = [
   { id: 'royal_purple', name: 'Hyper Violet', color: '#9333ea', highlight: '#c084fc' },
   { id: 'riot_magenta', name: 'Riot Magenta', color: '#ff2bd6', highlight: '#ff8ae8' },
   { id: 'nova_sky', name: 'Nova Sky', color: '#38bdf8', highlight: '#bae6fd' },
+  { id: 'sunset_copper', name: 'Sunset Copper', color: '#ea580c', highlight: '#fdba74' },
+  { id: 'lilac_mist', name: 'Lilac Mist', color: '#c4b5fd', highlight: '#ede9fe' },
+  { id: 'rose_quartz', name: 'Rose Quartz', color: '#f9a8d4', highlight: '#fce7f3' },
 ];
 
 export const COSMETICS_CATALOG: CosmeticItem[] = [
@@ -927,6 +930,80 @@ export const COSMETICS_CATALOG: CosmeticItem[] = [
     description: 'Golden honeycomb shield banner with animated glow.',
     color: '#ca8a04',
   },
+  // =================================================================== DROP 2 (2026-11-13)
+  // New shapes: buzz cut, twin braids, bucket hat, kitty ears, star shades, energy shield,
+  // four new trail effects (pixel, snow, petal, comet) and palette-driven banners.
+
+  // --- hair ---
+  { id: 'hair_buzz_cut', name: 'Clean Buzz Cut', category: 'hair', rarity: 'common', cost: 600, added: '2026-11-13', isUnlockedDefault: false, description: 'Even number-two clipper cut. Zero maintenance, all business.', color: '#1a1a24' },
+  { id: 'hair_platinum_waves', name: 'Ghost Silver Waves', category: 'hair', rarity: 'uncommon', cost: 1800, added: '2026-11-13', isUnlockedDefault: false, model: 'hair_waves', description: 'Shoulder-length waves bleached to an icy platinum.', color: '#e2e8f0' },
+  { id: 'hair_twin_braids', name: 'Twin Box Braids', category: 'hair', rarity: 'uncommon', cost: 2400, added: '2026-11-13', isUnlockedDefault: false, description: 'Two long box braids with gold cuffs, swinging with every step.', color: '#4a2e1b' },
+  { id: 'hair_rose_puffs', name: 'Rose Quartz Puffs', category: 'hair', rarity: 'rare', cost: 5800, added: '2026-11-13', isUnlockedDefault: false, model: 'hair_afro_puff', description: 'Twin afro puffs dyed a soft rose-quartz pink.', color: '#f9a8d4' },
+  { id: 'hair_copper_braids', name: 'Sunset Copper Braids', category: 'hair', rarity: 'rare', cost: 6200, added: '2026-11-13', isUnlockedDefault: false, model: 'hair_twin_braids', description: 'Long twin braids in a burnt-orange sunset copper.', color: '#ea580c' },
+  { id: 'hair_lilac_buns', name: 'Lilac Orbit Buns', category: 'hair', rarity: 'epic', cost: 16500, added: '2026-11-13', isUnlockedDefault: false, model: 'hair_space_buns', description: 'Lilac twin buns circled by glowing orbit rings.', color: '#c4b5fd' },
+  { id: 'hair_solar_mohawk', name: 'Solar Flare Mohawk', category: 'hair', rarity: 'legendary', cost: 42000, added: '2026-11-13', isUnlockedDefault: false, model: 'hair_neon_mohawk', description: 'A blazing gold crest that glows like a solar flare.', color: '#ffb800' },
+
+  // --- tops ---
+  { id: 'shirt_basic_tee', name: 'Everyday Blank Tee', category: 'shirt', rarity: 'common', cost: 500, added: '2026-11-13', isUnlockedDefault: false, description: 'Heather-grey cotton tee. The cleanest canvas in the arcade.', color: '#d1d5db', accentColor: '#9ca3af' },
+  { id: 'shirt_breton_longsleeve', name: 'Breton Stripe Longsleeve', category: 'shirt', rarity: 'common', cost: 850, added: '2026-11-13', isUnlockedDefault: false, description: 'Navy-on-white sailor stripes, long sleeves, crew neck.', color: '#f8fafc', accentColor: '#1e3a8a', pattern: 'stripes', palette: ['#f8fafc', '#1e3a8a'] },
+  { id: 'shirt_court_kings', name: 'Court Kings Jersey #23', category: 'shirt', rarity: 'uncommon', cost: 2200, added: '2026-11-13', isUnlockedDefault: false, description: 'Scarlet home jersey with cream trim. Number 23.', color: '#b91c1c', accentColor: '#fef3c7' },
+  { id: 'shirt_tie_dye', name: 'Tie-Dye Festival Tee', category: 'shirt', rarity: 'uncommon', cost: 2800, added: '2026-11-13', isUnlockedDefault: false, description: 'Hand-dyed swirl of pink, sunshine and sky.', color: '#f472b6', accentColor: '#38bdf8', pattern: 'gradient', palette: ['#f472b6', '#facc15', '#38bdf8'] },
+  { id: 'shirt_pit_lane', name: 'Pit Lane Track Jacket', category: 'shirt', rarity: 'rare', cost: 7500, added: '2026-11-13', isUnlockedDefault: false, description: 'Black-and-yellow paddock jacket with a stand-up zip collar.', color: '#111827', accentColor: '#facc15', pattern: 'colorblock', palette: ['#111827', '#facc15', '#f8fafc'] },
+  { id: 'shirt_glacier_hoodie', name: 'Glacier Fleece Hoodie', category: 'shirt', rarity: 'rare', cost: 8500, added: '2026-11-13', isUnlockedDefault: false, description: 'Ice-white cable-knit fleece with sky-blue ribbing.', color: '#e0f2fe', accentColor: '#38bdf8', pattern: 'knit', palette: ['#e0f2fe', '#bae6fd'] },
+  { id: 'shirt_ronin_kimono', name: 'Ronin Kimono Jacket', category: 'shirt', rarity: 'epic', cost: 22000, added: '2026-11-13', isUnlockedDefault: false, description: 'Long blood-red kimono jacket fading to black, gold crest at the chest.', color: '#7f1d1d', accentColor: '#fbbf24', pattern: 'gradient', palette: ['#991b1b', '#450a0a', '#111827'] },
+  { id: 'shirt_synthwave_bomber', name: 'Synthwave Grid Bomber', category: 'shirt', rarity: 'epic', cost: 24000, added: '2026-11-13', isUnlockedDefault: false, description: 'Indigo bomber printed with a hot-pink neon grid that glows after dark.', color: '#1e1b4b', accentColor: '#f472b6', pattern: 'hex', finish: 'neon', palette: ['#1e1b4b', '#f472b6'] },
+  { id: 'shirt_nebula_vest', name: 'Nebula Plate Vest', category: 'shirt', rarity: 'legendary', cost: 60000, added: '2026-11-13', isUnlockedDefault: false, description: 'Sleeveless chrome plate vest with a starfield core and a pulsing reactor.', color: '#1e1b4b', accentColor: '#67e8f9', pattern: 'stars', finish: 'chrome', palette: ['#1e1b4b', '#f0abfc', '#67e8f9'] },
+  { id: 'shirt_phoenix_coat', name: 'Phoenix Ember Coat', category: 'shirt', rarity: 'mythic', cost: 88000, added: '2026-11-13', isUnlockedDefault: false, description: 'Floor-sweeping holographic coat that burns from crimson to gold as you move.', color: '#450a0a', accentColor: '#facc15', pattern: 'flames', finish: 'holo', palette: ['#450a0a', '#f97316', '#facc15', '#dc2626'] },
+
+  // --- bottoms ---
+  { id: 'pants_lounge_sweats', name: 'Fleece Lounge Sweats', category: 'pants', rarity: 'common', cost: 600, added: '2026-11-13', isUnlockedDefault: false, description: 'Soft charcoal fleece sweatpants with ribbed ankle cuffs.', color: '#4b5563', accentColor: '#d1d5db' },
+  { id: 'pants_board_shorts', name: 'Tidepool Board Shorts', category: 'pants', rarity: 'uncommon', cost: 1800, added: '2026-11-13', isUnlockedDefault: false, description: 'Quick-dry teal board shorts with sand-yellow stripes.', color: '#0891b2', accentColor: '#fde68a', pattern: 'stripes', palette: ['#0891b2', '#fde68a'] },
+  { id: 'pants_racing_cargo', name: 'Racing Check Cargos', category: 'pants', rarity: 'rare', cost: 7000, added: '2026-11-13', isUnlockedDefault: false, description: 'Chequered-flag cargos with a red side stripe and deep pockets.', color: '#f8fafc', accentColor: '#ef4444', pattern: 'checker', palette: ['#f8fafc', '#111827'] },
+  { id: 'pants_circuit_joggers', name: 'Circuit Runner Joggers', category: 'pants', rarity: 'epic', cost: 16000, added: '2026-11-13', isUnlockedDefault: false, description: 'Midnight joggers traced with cyan circuitry that lights up at the ankles.', color: '#0b1220', accentColor: '#22d3ee', pattern: 'circuit', finish: 'neon', palette: ['#0b1220', '#22d3ee'] },
+  { id: 'pants_gilded_leggings', name: 'Royal Gilded Leggings', category: 'pants', rarity: 'legendary', cost: 48000, added: '2026-11-13', isUnlockedDefault: false, description: 'Black chrome leggings pinstriped in real gold leaf.', color: '#111827', accentColor: '#fbbf24', pattern: 'stripes', finish: 'chrome', palette: ['#111827', '#fbbf24'] },
+
+  // --- shoes ---
+  { id: 'shoes_poolside_slides', name: 'Poolside Slides', category: 'shoes', rarity: 'common', cost: 700, added: '2026-11-13', isUnlockedDefault: false, description: 'Chunky black slides with a white strap. Socks optional.', color: '#111827', accentColor: '#f8fafc' },
+  { id: 'shoes_kickflip_lows', name: 'Kickflip Skate Lows', category: 'shoes', rarity: 'uncommon', cost: 1700, added: '2026-11-13', isUnlockedDefault: false, description: 'Checkerboard skate shoes with a reinforced white toe.', color: '#f8fafc', accentColor: '#111827', pattern: 'checker', palette: ['#f8fafc', '#111827'] },
+  { id: 'shoes_summit_boots', name: 'Summit Trail Boots', category: 'shoes', rarity: 'rare', cost: 7500, added: '2026-11-13', isUnlockedDefault: false, description: 'Waxed-leather hiking boots with lugged soles and amber laces.', color: '#78350f', accentColor: '#f59e0b' },
+  { id: 'shoes_pulse_hightops', name: 'Pulse Neon High-Tops', category: 'shoes', rarity: 'epic', cost: 18500, added: '2026-11-13', isUnlockedDefault: false, description: 'Midnight high-tops with a glowing cyan sole that pulses on every landing.', color: '#0f172a', accentColor: '#22d3ee', finish: 'neon' },
+  { id: 'shoes_diamond_cleats', name: 'Diamond Strike Cleats', category: 'shoes', rarity: 'legendary', cost: 50000, added: '2026-11-13', isUnlockedDefault: false, description: 'Mirror-chrome cleats with ice-blue studs and a diamond swoosh.', color: '#e2e8f0', accentColor: '#60a5fa', finish: 'chrome' },
+  { id: 'shoes_starfall_boots', name: 'Starfall Hover Boots', category: 'shoes', rarity: 'mythic', cost: 86000, added: '2026-11-13', isUnlockedDefault: false, description: 'Holographic star-map boots that float on rings of light.', color: '#0b1035', accentColor: '#a78bfa', pattern: 'stars', finish: 'holo', palette: ['#0b1035', '#ffffff', '#a78bfa'] },
+
+  // --- headwear ---
+  { id: 'headwear_bucket_hat', name: 'Festival Bucket Hat', category: 'headwear', rarity: 'common', cost: 650, added: '2026-11-13', isUnlockedDefault: false, description: 'Cream canvas bucket hat with a mustard band.', color: '#fef3c7', accentColor: '#ca8a04' },
+  { id: 'headwear_camo_bucket', name: 'Jungle Camo Bucket', category: 'headwear', rarity: 'uncommon', cost: 2000, added: '2026-11-13', isUnlockedDefault: false, model: 'headwear_bucket_hat', description: 'Wide-brim bucket in deep jungle camo.', color: '#365314', accentColor: '#1a2e05', pattern: 'camo', palette: ['#365314', '#4d7c0f', '#1a2e05', '#65a30d'] },
+  { id: 'headwear_finish_snapback', name: 'Finish Line Snapback', category: 'headwear', rarity: 'uncommon', cost: 2600, added: '2026-11-13', isUnlockedDefault: false, model: 'headwear_snapback', description: 'Chequered-flag crown with a red flat brim, worn backwards.', color: '#f8fafc', accentColor: '#ef4444', pattern: 'checker', palette: ['#f8fafc', '#111827'] },
+  { id: 'headwear_kitty_ears', name: 'Neon Kitty Ears', category: 'headwear', rarity: 'rare', cost: 6500, added: '2026-11-13', isUnlockedDefault: false, description: 'Black headband with glowing pink cat ears.', color: '#18181b', accentColor: '#f472b6', finish: 'neon' },
+  { id: 'headwear_fox_ears', name: 'Glitch Fox Ears', category: 'headwear', rarity: 'epic', cost: 19000, added: '2026-11-13', isUnlockedDefault: false, model: 'headwear_kitty_ears', description: 'Tall orange fox ears with flickering cyan glitch lining.', color: '#f97316', accentColor: '#22d3ee', finish: 'neon' },
+  { id: 'headwear_eclipse_halo', name: 'Eclipse Halo', category: 'headwear', rarity: 'legendary', cost: 62000, added: '2026-11-13', isUnlockedDefault: false, model: 'headwear_seraph_halo', description: 'A molten-orange ring of light, like the edge of an eclipse.', color: '#f97316', accentColor: '#fde68a', finish: 'neon' },
+
+  // --- eyewear ---
+  { id: 'eyewear_midnight_specs', name: 'Midnight Reading Specs', category: 'eyewear', rarity: 'common', cost: 550, added: '2026-11-13', isUnlockedDefault: false, model: 'eyewear_round_specs', description: 'Navy wire frames for late-night film study.', color: '#1e3a8a' },
+  { id: 'eyewear_star_shades', name: 'Superstar Shades', category: 'eyewear', rarity: 'rare', cost: 7000, added: '2026-11-13', isUnlockedDefault: false, description: 'Star-shaped hot-pink lenses. Main-character energy.', color: '#f472b6' },
+  { id: 'eyewear_emerald_aviators', name: 'Emerald Aviators', category: 'eyewear', rarity: 'rare', cost: 8000, added: '2026-11-13', isUnlockedDefault: false, model: 'eyewear_speed_shades', description: 'Gold-wire aviators with mirrored emerald lenses.', color: '#10b981' },
+  { id: 'eyewear_gold_stars', name: 'Gold Star Shades', category: 'eyewear', rarity: 'epic', cost: 17000, added: '2026-11-13', isUnlockedDefault: false, model: 'eyewear_star_shades', description: 'Polished gold star lenses for a podium finish.', color: '#facc15', finish: 'chrome' },
+  { id: 'eyewear_event_horizon', name: 'Event Horizon Visor', category: 'eyewear', rarity: 'mythic', cost: 80000, added: '2026-11-13', isUnlockedDefault: false, model: 'eyewear_prism_visor', description: 'A wraparound visor that swallows light and spits out violet and cyan.', color: '#7c3aed', finish: 'holo', palette: ['#0f0524', '#7c3aed', '#22d3ee'] },
+
+  // --- back ---
+  { id: 'back_neon_board', name: 'Neon Wave Hoverboard', category: 'back', rarity: 'uncommon', cost: 2900, added: '2026-11-13', isUnlockedDefault: false, model: 'back_skateboard', description: 'Electric-cyan hoverboard deck on glowing pads.', color: '#22d3ee' },
+  { id: 'back_bronze_shield', name: 'Bronze Gladiator Shield', category: 'back', rarity: 'rare', cost: 8000, added: '2026-11-13', isUnlockedDefault: false, model: 'back_energy_shield', description: 'Hammered bronze round shield with a gold boss.', color: '#b45309', accentColor: '#fde68a', finish: 'metal' },
+  { id: 'back_oni_katana', name: 'Crimson Oni Katana', category: 'back', rarity: 'epic', cost: 21000, added: '2026-11-13', isUnlockedDefault: false, model: 'back_katana', description: 'Blood-lacquered hilt and a white-hot edge, slung across the back.', color: '#7f1d1d', accentColor: '#fef2f2' },
+  { id: 'back_energy_shield', name: 'Aegis Energy Shield', category: 'back', rarity: 'legendary', cost: 58000, added: '2026-11-13', isUnlockedDefault: false, description: 'A hard-light round shield ringed in sky-blue energy.', color: '#38bdf8', accentColor: '#e0f2fe', glowColor: '#38bdf8' },
+  { id: 'back_frost_wings', name: 'Frostbite Crystal Wings', category: 'back', rarity: 'mythic', cost: 88000, added: '2026-11-13', isUnlockedDefault: false, model: 'back_cyber_wings', description: 'Ice-crystal hard-light wings that fog the air around you.', color: '#bae6fd', glowColor: '#e0f2fe' },
+
+  // --- trails ---
+  { id: 'trail_pixel_blocks', name: '8-Bit Pixel Trail', category: 'trail', rarity: 'uncommon', cost: 2000, added: '2026-11-13', isUnlockedDefault: false, description: 'Chunky retro pixels that blink out behind you.', color: '#22c55e', palette: ['#22c55e', '#facc15', '#38bdf8', '#f43f5e'] },
+  { id: 'trail_snowfall', name: 'Snowfall Drift', category: 'trail', rarity: 'rare', cost: 7000, added: '2026-11-13', isUnlockedDefault: false, description: 'Six-point snowflakes drifting down in your wake.', color: '#e0f2fe', palette: ['#e0f2fe', '#7dd3fc'] },
+  { id: 'trail_sakura', name: 'Sakura Petal Storm', category: 'trail', rarity: 'epic', cost: 21000, added: '2026-11-13', isUnlockedDefault: false, description: 'A spiral of cherry-blossom petals that follows every move.', color: '#f9a8d4', palette: ['#f9a8d4', '#fbcfe8', '#f472b6'] },
+  { id: 'trail_comet', name: 'Comet Tail', category: 'trail', rarity: 'legendary', cost: 60000, added: '2026-11-13', isUnlockedDefault: false, description: 'A blazing white-gold comet head with a long burning tail.', color: '#fbbf24', palette: ['#fff7ed', '#fbbf24', '#f97316'] },
+
+  // --- banners ---
+  { id: 'banner_ocean_drift', name: 'Ocean Drift', category: 'banner', rarity: 'common', cost: 800, added: '2026-11-13', isUnlockedDefault: false, description: 'Rolling teal waves under a deep-sea sky.', color: '#0e7490', pattern: 'stripes', palette: ['#164e63', '#0e7490', '#67e8f9'] },
+  { id: 'banner_cherry_dusk', name: 'Cherry Blossom Dusk', category: 'banner', rarity: 'rare', cost: 6500, added: '2026-11-13', isUnlockedDefault: false, description: 'Plum dusk scattered with falling blossoms.', color: '#831843', pattern: 'stars', palette: ['#4a044e', '#831843', '#f9a8d4'] },
+  { id: 'banner_mainframe', name: 'Mainframe Circuit', category: 'banner', rarity: 'epic', cost: 17000, added: '2026-11-13', isUnlockedDefault: false, description: 'Glowing green circuit traces on a black board.', color: '#022c22', pattern: 'circuit', palette: ['#011510', '#022c22', '#22c55e'] },
+  { id: 'banner_cosmic_nebula', name: 'Cosmic Nebula', category: 'banner', rarity: 'epic', cost: 23000, added: '2026-11-13', isUnlockedDefault: false, description: 'Violet and magenta gas clouds full of newborn stars.', color: '#1e1b4b', pattern: 'stars', palette: ['#1e1b4b', '#7c3aed', '#ec4899'] },
+  { id: 'banner_inferno_forge', name: 'Inferno Forge', category: 'banner', rarity: 'legendary', cost: 45000, added: '2026-11-13', isUnlockedDefault: false, description: 'White-hot forge light rising through molten orange.', color: '#450a0a', pattern: 'flames', palette: ['#450a0a', '#f97316', '#facc15'] },
 ];
 
 // Unlock hints that mention a price always show the item's current price in Rival Coins.
@@ -977,7 +1054,10 @@ export const COLLECTIONS: { id: string; name: string; tagline: string; match: Re
   { id: 'frostbite', name: 'Frostbite', tagline: 'Ice in the veins.', match: /frost|glacier|cyan|aurora|bubble/ },
   { id: 'royal-gold', name: 'Royal Gold', tagline: 'Built for champions.', match: /gold|crown|champion|grandmaster|diamond|seraph|halo|royale/ },
   { id: 'void', name: 'Void', tagline: 'From the far side.', match: /void|midnight|deep_space|obsidian|rift|katana|jade/ },
-  { id: 'street', name: 'Street Classics', tagline: 'Everyday legends.', match: /snapback|denim|checker|camo|skateboard|retro|canvas|beanie|specs|tracksuit|pixel|band/ },
+  { id: 'street', name: 'Street Classics', tagline: 'Everyday legends.', match: /snapback|denim|checker|camo|skateboard|retro|canvas|beanie|specs|tracksuit|pixel|band|bucket|basic_tee|breton|sweats|slides|kickflip|buzz/ },
+  { id: 'sakura', name: 'Sakura Season', tagline: 'Soft colours, sharp skills.', match: /sakura|cherry|rose|kitty|lilac|tie_dye|star_shades/ },
+  { id: 'cosmic', name: 'Cosmic', tagline: 'Out of this world.', match: /nebula|cosmic|comet|starfall|horizon|eclipse|frost_wings|aegis|energy_shield/ },
+  { id: 'warrior', name: 'Warrior Code', tagline: 'Honour on the court.', match: /ronin|oni|gladiator|bronze_shield|braids|summit/ },
 ];
 export const collectionOf = (item: CosmeticItem) => item.collection ?? COLLECTIONS.find((c) => c.match.test(item.id))?.name ?? null;
 

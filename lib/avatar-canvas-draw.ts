@@ -156,6 +156,79 @@ function drawTrail(ctx: CanvasRenderingContext2D, trail: CosmeticItem, frame: nu
       }
       ctx.stroke();
     });
+  } else if (style === 'pixel') {
+    // 8-bit: chunky square pixels in palette colours blinking out behind you.
+    ctx.shadowBlur = 0;
+    for (let k = 0; k < 12; k++) {
+      const col = k % 4;
+      const row = Math.floor(k / 4);
+      const on = (Math.floor(frame / 6) + k * 3) % 5 !== 0;
+      if (!on) continue;
+      ctx.globalAlpha = 1 - col * 0.2;
+      ctx.fillStyle = pal[(k + Math.floor(frame / 10)) % pal.length];
+      const sz = 4 - col * 0.6;
+      ctx.fillRect(-13 - col * 8, 4 + row * 6 + (col % 2) * 2, sz, sz);
+    }
+  } else if (style === 'snow') {
+    ctx.shadowBlur = 4;
+    ctx.strokeStyle = main;
+    ctx.lineWidth = 0.9;
+    for (let k = 0; k < 6; k++) {
+      const x = -12 - k * 6.5 + Math.sin(t + k) * 1.5;
+      const y = ((frame * 0.35 + k * 9) % 30) - 2;
+      const r = 2.6 - (k % 3) * 0.5;
+      ctx.globalAlpha = 0.95 - k * 0.1;
+      ctx.beginPath();
+      for (let a = 0; a < 3; a++) {
+        const ang = (a / 3) * Math.PI + t * 0.5;
+        ctx.moveTo(x - Math.cos(ang) * r, y - Math.sin(ang) * r);
+        ctx.lineTo(x + Math.cos(ang) * r, y + Math.sin(ang) * r);
+      }
+      ctx.stroke();
+    }
+  } else if (style === 'petal') {
+    ctx.shadowBlur = 3;
+    for (let k = 0; k < 8; k++) {
+      const x = -12 - k * 4.8;
+      const y = 10 + Math.sin(t * 1.4 + k * 0.8) * (3 + k * 0.6);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * 1.5 + k);
+      ctx.globalAlpha = 0.95 - k * 0.08;
+      ctx.fillStyle = pal[k % pal.length];
+      ctx.beginPath();
+      ctx.moveTo(0, -3);
+      ctx.quadraticCurveTo(2.6, -1, 0, 3);
+      ctx.quadraticCurveTo(-2.6, -1, 0, -3);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (style === 'comet') {
+    // Burning comet head with a long tapering tail.
+    const tail = ctx.createLinearGradient(-10, 0, -48, 0);
+    tail.addColorStop(0, pal[0] ?? '#fff7ed');
+    tail.addColorStop(0.35, main);
+    tail.addColorStop(1, 'rgba(249,115,22,0)');
+    ctx.fillStyle = tail;
+    ctx.shadowBlur = 12;
+    const wob = Math.sin(t * 2) * 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-10, 8 + wob);
+    ctx.quadraticCurveTo(-30, 2 + wob, -48, 10);
+    ctx.quadraticCurveTo(-30, 18 + wob, -10, 16 + wob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-11, 12 + wob, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = pal[2] ?? '#f97316';
+    for (let k = 0; k < 5; k++) {
+      ctx.globalAlpha = 0.8 - k * 0.12;
+      ctx.beginPath();
+      ctx.arc(-18 - k * 6, 12 + Math.sin(t * 3 + k) * 4, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
     // rift: a jagged dark tear with glowing violet edges and floating shards
     ctx.beginPath();
@@ -243,6 +316,27 @@ function drawBack(ctx: CanvasRenderingContext2D, back: CosmeticItem, frame: numb
         ctx.restore();
       }
     });
+  } else if (shape === 'back_energy_shield') {
+    // Round shield slung on the back, rim showing past both shoulders.
+    const metal = itemFinish(back) === 'metal' || itemFinish(back) === 'chrome';
+    const col = back.color || '#38bdf8';
+    const rim = back.accentColor || '#e0f2fe';
+    ctx.fillStyle = metal ? col : `${col}99`;
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 2.4;
+    if (!metal) {
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 12 + Math.sin(frame * 0.15) * 3;
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (shape === 'back_katana') {
     // Black lacquered scabbard, red cord, hilt over the shoulder.
     ctx.strokeStyle = '#0a0a0a';
@@ -856,6 +950,19 @@ export function drawAvatar(
       ctx.fillStyle = '#fbbf24';
       ctx.fillRect(x - 1.9, -8 + len - 4, 3.8, 2);
     }
+  } else if (hairStyle === 'hair_twin_braids') {
+    [-1, 1].forEach((sd) => {
+      const sway = Math.sin(frame * 0.12 + sd) * 1.2;
+      for (let k = 0; k < 8; k++) {
+        ctx.fillStyle = k % 2 ? hairColor.color : shade(hairColor.color, -0.2);
+        ctx.beginPath();
+        ctx.ellipse(sd * (14 + k * 0.3) + sway * (k / 8), -2 + k * 4.2, 3 - k * 0.12, 2.6, sd * (k % 2 ? 0.5 : -0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(sd * 16.4 - 2 + sway, 31, 4, 2);
+    });
+    ctx.fillStyle = hairColor.color;
   } else if (hairStyle === 'hair_high_pony') {
     const swing = Math.sin(frame * 0.12) * 0.12;
     ctx.save();
@@ -926,6 +1033,24 @@ export function drawAvatar(
     ctx.fillRect(-14.5, -8, 3, 6);
     ctx.fillRect(11.5, -8, 3, 6);
     ctx.globalAlpha /= 0.5;
+  } else if (hairStyle === 'hair_buzz_cut') {
+    ctx.beginPath();
+    ctx.arc(0, -4, 14.2, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.fill();
+    ctx.fillStyle = shade(hairColor.color, 0.2);
+    ctx.globalAlpha *= 0.35;
+    for (let k = -10; k <= 10; k += 2.5) ctx.fillRect(k, -15 + Math.abs(k) * 0.35, 0.8, 0.8);
+    ctx.globalAlpha /= 0.35;
+  } else if (hairStyle === 'hair_twin_braids') {
+    ctx.beginPath();
+    ctx.arc(0, -6, 14.8, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.fill();
+    ctx.strokeStyle = shade(hairColor.color, -0.4);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -20.5);
+    ctx.lineTo(0, -13);
+    ctx.stroke();
   } else if (hairStyle === 'hair_spiky_punk') {
     ctx.beginPath();
     ctx.moveTo(-14, -6);
@@ -1107,6 +1232,28 @@ export function drawAvatar(
       ctx.fillRect(5, -3, 1, 2);
       ctx.fillStyle = '#1f2937';
       ctx.fillRect(10, -3, 5, 1.5);
+    } else if (eyeShape === 'eyewear_star_shades') {
+      const col = eyewear.color || '#f472b6';
+      ctx.fillStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 5;
+      [-1, 1].forEach((sd) => {
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const a = -Math.PI / 2 + (k / 10) * Math.PI * 2;
+          const r = k % 2 ? 2.4 : 5.4;
+          const x = sd * 5.6 + Math.cos(a) * r;
+          const y = -1.5 + Math.sin(a) * r;
+          k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      });
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-1.2, -3, 2.4, 1);
+      ctx.fillRect(-7, -4, 1.2, 1.2);
+      ctx.fillRect(4.2, -4, 1.2, 1.2);
     } else if (eyeShape === 'eyewear_speed_shades') {
       // aviators: teardrop mirror lenses in gold wire
       const lens = ctx.createLinearGradient(0, -6, 0, 3);
@@ -1176,6 +1323,49 @@ export function drawAvatar(
       ctx.beginPath();
       ctx.arc(3, -9, 3, Math.PI, Math.PI * 2);
       ctx.stroke();
+    } else if (hatShape === 'headwear_bucket_hat') {
+      ctx.fillStyle = fabric(ctx, headwear, headwear.color || '#fef3c7', frame, 0.18);
+      ctx.beginPath();
+      ctx.moveTo(-12, -12);
+      ctx.lineTo(-10, -25);
+      ctx.quadraticCurveTo(0, -28, 10, -25);
+      ctx.lineTo(12, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-20, -6);
+      ctx.quadraticCurveTo(0, -14, 20, -6);
+      ctx.lineTo(14, -12);
+      ctx.lineTo(-14, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = headwear.accentColor || '#ca8a04';
+      ctx.fillRect(-12.5, -15, 25, 3);
+    } else if (hatShape === 'headwear_kitty_ears') {
+      ctx.strokeStyle = headwear.color || '#18181b';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, -4, 15, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.stroke();
+      [-1, 1].forEach((sd) => {
+        ctx.fillStyle = headwear.color || '#18181b';
+        ctx.beginPath();
+        ctx.moveTo(sd * 5, -17);
+        ctx.lineTo(sd * 12, -29);
+        ctx.lineTo(sd * 14, -13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = headwear.accentColor || '#f472b6';
+        ctx.shadowColor = ctx.fillStyle;
+        ctx.shadowBlur = 8 + Math.sin(frame * 0.2) * 2;
+        ctx.beginPath();
+        ctx.moveTo(sd * 7.5, -17);
+        ctx.lineTo(sd * 11.5, -25);
+        ctx.lineTo(sd * 12.5, -16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      });
     } else if (hatShape === 'headwear_neon_band') {
       ctx.fillStyle = headwear.color || '#ff0055';
       ctx.fillRect(-14.5, -9, 29, 5);

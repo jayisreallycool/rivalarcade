@@ -515,6 +515,41 @@ export function create3DAvatar(avatar: AvatarConfig): Avatar3DInstance {
     const topKnot = mesh(new THREE.SphereGeometry(0.1, 12, 10), hairMat);
     topKnot.position.set(0, 0.33, -0.08);
     hairGroup.add(topKnot);
+  } else if (hs === 'hair_buzz_cut') {
+    // Close clipper cut: a thin matte shell hugging the skull.
+    const shell = mesh(capGeo(0.247, 0.47), hairMat);
+    shell.position.y = 0.075;
+    (shell.material as THREE.MeshStandardMaterial).roughness = 0.95;
+    hairGroup.add(shell);
+  } else if (hs === 'hair_twin_braids') {
+    const cap = mesh(capGeo(0.258, 0.52), hairMat);
+    cap.position.y = 0.085;
+    hairGroup.add(cap);
+    // Centre part line.
+    const part = mesh(new THREE.BoxGeometry(0.008, 0.004, 0.24), std('#000000', { roughness: 1, metalness: 0 }));
+    part.position.set(0, 0.343, 0.06);
+    part.rotation.x = -0.35;
+    hairGroup.add(part);
+    // Two braids behind the ears falling to the chest: stacked, alternating plaits with gold cuffs.
+    const plaitGeo = track(new THREE.SphereGeometry(0.043, 10, 8));
+    const cuffGeo = track(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 12));
+    const gold = std('#fbbf24', { metalness: 1, roughness: 0.2 });
+    const dark = std(hairColor.color, { roughness: 0.7, metalness: 0, emissive: new THREE.Color(0x000000) });
+    [-1, 1].forEach((sx) => {
+      for (let k = 0; k < 10; k++) {
+        const b = new THREE.Mesh(plaitGeo, k % 2 ? hairMat : dark);
+        b.scale.set(1 - k * 0.04, 1.3, 1 - k * 0.04);
+        b.position.set(sx * (0.215 + Math.sin(k * 0.9) * 0.012 + k * 0.004), -0.02 - k * 0.062, -0.05 + k * 0.012);
+        b.rotation.z = sx * (k % 2 ? 0.35 : -0.35);
+        b.castShadow = true;
+        hairGroup.add(b);
+      }
+      [0, 1].forEach((j) => {
+        const cuff = new THREE.Mesh(cuffGeo, gold);
+        cuff.position.set(sx * (0.215 + (j ? 0.04 : 0.008)), j ? -0.66 : -0.08, j ? 0.07 : -0.045);
+        hairGroup.add(cuff);
+      });
+    });
   } else {
     // hair_short_fade (default): neat crop
     const crop = mesh(capGeo(0.26, 0.5), hairMat);
@@ -526,7 +561,47 @@ export function create3DAvatar(avatar: AvatarConfig): Avatar3DInstance {
   if (headwear && headwear.id !== 'none') {
     const hw = itemShape(headwear);
     const hwFinish = finishParams(itemFinish(headwear), headwear);
-    if (hw === 'headwear_snapback') {
+    if (hw === 'headwear_bucket_hat') {
+      // Soft crown + downward-flared brim all round; the print (camo…) wraps the crown and brim.
+      const cloth = std(headwear.color || '#fef3c7', { roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+      const swatch = patternCanvas(headwear);
+      if (swatch) {
+        const tex = track(new THREE.CanvasTexture(swatch));
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(3, 1);
+        cloth.map = tex;
+        cloth.color.set(0xffffff);
+      }
+      const crown = mesh(new THREE.CylinderGeometry(0.22, 0.272, 0.2, 28, 1, false), cloth);
+      crown.position.y = 0.255;
+      const top = mesh(new THREE.CircleGeometry(0.22, 28), cloth);
+      top.rotation.x = -Math.PI / 2;
+      top.position.y = 0.355;
+      const brim = mesh(new THREE.CylinderGeometry(0.29, 0.42, 0.09, 32, 1, true), cloth);
+      brim.position.y = 0.11;
+      const band = mesh(new THREE.CylinderGeometry(0.275, 0.282, 0.04, 28, 1, true), std(headwear.accentColor || '#ca8a04', { roughness: 0.6, metalness: 0, side: THREE.DoubleSide }));
+      band.position.y = 0.17;
+      head.add(crown, top, brim, band);
+    } else if (hw === 'headwear_kitty_ears') {
+      const bandMat = std(headwear.color || '#18181b', { roughness: 0.4, metalness: 0.2 });
+      const lining = glow(headwear.accentColor || '#f472b6', 1.6);
+      // Headband arching from ear to ear over the crown.
+      const arch = mesh(new THREE.TorusGeometry(0.27, 0.017, 8, 32, Math.PI), bandMat);
+      arch.position.set(0, 0.07, 0.04);
+      const outerGeo = track(new THREE.ConeGeometry(0.075, 0.16, 3));
+      const innerGeo = track(new THREE.ConeGeometry(0.045, 0.1, 3));
+      [-1, 1].forEach((sx) => {
+        const ear = new THREE.Mesh(outerGeo, bandMat);
+        ear.position.set(sx * 0.16, 0.37, 0.04);
+        ear.rotation.set(0, 0, -sx * 0.35);
+        const inner = new THREE.Mesh(innerGeo, lining);
+        inner.position.set(sx * 0.158, 0.36, 0.075);
+        inner.rotation.set(0, 0, -sx * 0.35);
+        head.add(ear, inner);
+      });
+      head.add(arch);
+    } else if (hw === 'headwear_snapback') {
       const crownMat = std(headwear.color || '#0f172a', { roughness: 0.6, metalness: 0 });
       const swatch = patternCanvas(headwear);
       if (swatch) {
@@ -775,6 +850,31 @@ export function create3DAvatar(avatar: AvatarConfig): Avatar3DInstance {
         br.position.set(0, y, 0.25);
         head.add(br);
       });
+    } else if (ew === 'eyewear_star_shades') {
+      // Five-point star lenses on a thin bar, glossy and tinted.
+      const lensMat = track(new THREE.MeshPhysicalMaterial({ color: new THREE.Color(eyewear.color || '#f472b6'), ...finishParams(itemFinish(eyewear), eyewear), roughness: 0.12, clearcoat: 1, emissive: new THREE.Color(eyewear.color || '#f472b6'), emissiveIntensity: 0.3 }));
+      const star = new THREE.Shape();
+      for (let k = 0; k < 10; k++) {
+        const a = Math.PI / 2 + (k / 10) * Math.PI * 2;
+        const r = k % 2 ? 0.032 : 0.072;
+        if (k === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      star.closePath();
+      const lensGeo = track(new THREE.ExtrudeGeometry(star, { depth: 0.012, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.004, bevelSegments: 2 }));
+      const frameMat = std('#f8fafc', { metalness: 0.6, roughness: 0.25 });
+      [-1, 1].forEach((sx) => {
+        const lens = new THREE.Mesh(lensGeo, lensMat);
+        lens.position.set(sx * 0.088, 0.04, 0.236);
+        lens.rotation.z = sx * 0.12;
+        head.add(lens);
+        const arm = mesh(new THREE.BoxGeometry(0.01, 0.01, 0.22), frameMat);
+        arm.position.set(sx * 0.19, 0.06, 0.13);
+        head.add(arm);
+      });
+      const bridge = mesh(new THREE.BoxGeometry(0.05, 0.01, 0.01), frameMat);
+      bridge.position.set(0, 0.06, 0.25);
+      head.add(bridge);
     } else {
       // eyewear_prism_visor: wraparound band
       const fin = itemFinish(eyewear);
@@ -1233,6 +1333,26 @@ export function create3DAvatar(avatar: AvatarConfig): Avatar3DInstance {
       });
     }
     torso.add(wingsGroup);
+  } else if (back && backShape === 'back_energy_shield') {
+    // Round shield slung on the back: face, raised rim, central boss. Hard-light glow unless metal.
+    const shield = new THREE.Group();
+    const fin = itemFinish(back);
+    const metal = fin === 'metal' || fin === 'chrome';
+    const faceMat = metal
+      ? track(new THREE.MeshPhysicalMaterial({ color: new THREE.Color(back.color || '#b45309'), ...finishParams(fin, back), roughness: 0.35 }))
+      : track(new THREE.MeshPhysicalMaterial({ color: new THREE.Color(back.color || '#38bdf8'), transparent: true, opacity: 0.55, roughness: 0.1, emissive: new THREE.Color(back.color || '#38bdf8'), emissiveIntensity: 0.6, side: THREE.DoubleSide }));
+    const face = mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.03, 40), faceMat);
+    face.rotation.x = Math.PI / 2;
+    const rimMat = metal ? std(back.accentColor || '#fde68a', { metalness: 0.9, roughness: 0.25 }) : glow(back.accentColor || '#e0f2fe', 2.2);
+    const rim = mesh(new THREE.TorusGeometry(0.34, 0.028, 10, 48), rimMat);
+    const inner = mesh(new THREE.TorusGeometry(0.2, 0.012, 8, 40), rimMat);
+    inner.position.z = -0.02;
+    const boss = mesh(new THREE.SphereGeometry(0.07, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), rimMat);
+    boss.rotation.x = -Math.PI / 2;
+    boss.position.z = -0.02;
+    shield.add(face, rim, inner, boss);
+    shield.position.set(0, 0.04, -frame.shoulder - 0.06);
+    torso.add(shield);
   } else if (back && backShape === 'back_katana') {
     const katana = new THREE.Group();
     const blade = mesh(new THREE.BoxGeometry(0.055, 0.85, 0.016), std('#d1d5db', { metalness: 0.95, roughness: 0.15 }));
@@ -1387,11 +1507,11 @@ export function create3DAvatar(avatar: AvatarConfig): Avatar3DInstance {
     const pMat = new THREE.PointsMaterial({
       map: tex,
       vertexColors: true,
-      size: style === 'bubble' ? 0.16 : style === 'ribbon' ? 0.09 : style === 'glyph' ? 0.13 : 0.12,
+      size: style === 'bubble' ? 0.16 : style === 'ribbon' ? 0.09 : style === 'glyph' ? 0.13 : style === 'pixel' ? 0.1 : style === 'comet' ? 0.15 : 0.12,
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
-      blending: style === 'bubble' ? THREE.NormalBlending : THREE.AdditiveBlending,
+      blending: style === 'bubble' || style === 'pixel' || style === 'petal' ? THREE.NormalBlending : THREE.AdditiveBlending,
       toneMapped: false,
     });
     disposables.push(pGeo, pMat);
@@ -1445,6 +1565,38 @@ export function create3DAvatar(avatar: AvatarConfig): Avatar3DInstance {
           z = Math.sin(a) * 0.62;
           y = 0.9 + Math.sin(a * 2 + t) * 0.25 + k * 0.045;
           bright = 1.2;
+        } else if (style === 'pixel') {
+          // Blocky pixels stepping round on a coarse grid and blinking.
+          const step = Math.floor(t * 4 + r * 20);
+          const a = (Math.round((ang + step * 0.25) / 0.39) * 0.39) % (Math.PI * 2);
+          x = Math.cos(a) * 0.58;
+          z = Math.sin(a) * 0.58;
+          y = 0.2 + Math.round(((r * 9.1) % 1) * 8) * 0.2;
+          bright = (step + i) % 4 === 0 ? 0 : 1.1;
+        } else if (style === 'snow') {
+          const life = (t * 0.18 + r) % 1;
+          const a = ang + Math.sin(t * 0.8 + i) * 0.3;
+          x = Math.cos(a) * (0.5 + Math.sin(t + i) * 0.06);
+          z = Math.sin(a) * (0.5 + Math.sin(t + i) * 0.06);
+          y = 2.1 - life * 2.1;
+          bright = life > 0.95 ? 0 : 1.1;
+        } else if (style === 'petal') {
+          const h = (r + t * 0.15) % 1;
+          const a = h * Math.PI * 4 + t * 0.9;
+          const rr = 0.45 + h * 0.25;
+          x = Math.cos(a) * rr;
+          z = Math.sin(a) * rr;
+          y = 2 - h * 1.9 + Math.sin(t * 3 + i) * 0.05;
+          bright = 1;
+        } else if (style === 'comet') {
+          // One bright head orbiting with the rest of the particles strung behind it as the tail.
+          const lag = (i / N) * 2.2;
+          const a = t * 1.8 - lag;
+          const rr = 0.62 + Math.sin(t * 1.1) * 0.05;
+          x = Math.cos(a) * rr + (r - 0.5) * lag * 0.06;
+          z = Math.sin(a) * rr + (((r * 7) % 1) - 0.5) * lag * 0.06;
+          y = 1.1 + Math.sin(a * 1.5) * 0.35;
+          bright = 1.6 * (1 - i / N) + 0.1;
         } else {
           // rift
           const a = ang + t * 0.4 + Math.sin(t * 3 + i) * 0.1;

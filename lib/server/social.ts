@@ -9,6 +9,7 @@ import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
 import { onlineCount } from './presence';
 import { insights, resolveError } from './insights';
+import { redeemReferral, referralInfo } from './referrals';
 import { ECONOMY } from '../economy';
 
 /**
@@ -904,6 +905,10 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       return await so.adminBroadcast(uid, s(args.title, 'title', 60), s(args.body, 'body', 280), args.audience === 'active' ? 'active' : 'all', args.push === true);
     case 'adminBroadcasts':
       return { rows: await so.adminBroadcasts(uid) };
+    case 'referralInfo':
+      return await referralInfo(eng.store, uid, eng.time());
+    case 'redeemReferral':
+      return await redeemReferral(eng.store, uid, s(args.code, 'code', 6).toUpperCase(), eng.time());
     case 'adminInsights':
       return await so.adminInsights(uid, Number(args.days) || 14);
     case 'adminResolveError':

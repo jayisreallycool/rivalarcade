@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { InviteWelcome } from '@/components/social/InviteFriends';
 import { SEASON_TIERS, useUserStore, userStore, usd } from '@/lib/user-store';
 import AuthGate from '@/components/auth/AuthGate';
 import { SplashGate, SplashMarkup } from '@/components/SplashScreen';
@@ -226,6 +227,7 @@ function App() {
       <BoostStrip />
       <GuestNudge />
       <GuestCarried />
+      <InviteWelcome />
 
       <main className="relative flex-1 w-full max-w-5xl mx-auto pt-2">
         {tab === 'play' && (

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import InviteFriends from './InviteFriends';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import AvatarView from '@/components/avatar/AvatarView';
 import { RankPill } from '@/components/brand/RankBadge';
@@ -117,6 +118,7 @@ export default function FriendsView() {
 
   return (
     <div className="w-full max-w-3xl mx-auto px-4 pb-8 space-y-5" data-testid="friends">
+      <InviteFriends />
       {toast && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[80] ra-gold-btn font-black px-4 py-2 rounded-full text-sm" role="status">
           {toast}

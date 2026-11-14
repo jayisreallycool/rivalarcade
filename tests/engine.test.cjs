@@ -847,6 +847,42 @@ async function play(uid, cid, score, secs = 61) {
     ok('quick match: pairs closest-rated waiting rival across games, opens a duel otherwise, never wide skill gaps');
   }
 
+  // referrals
+  {
+    const REF = require('../.test-build/server/referrals');
+    await signup('rf1', '+15550302001', 'Inviter');
+    await signup('rf2', '+15550302002', 'Invitee');
+    await signup('rf3', '+15550302003', 'SameDevice');
+    const info = await REF.referralInfo(store, 'rf1', t);
+    assert.ok(/^[A-HJ-KM-NP-Z2-9]{6}$/.test(info.code), 'short, unambiguous code');
+    assert.strictEqual((await REF.referralInfo(store, 'rf1', t)).code, info.code, 'code is stable');
+    await rejects(REF.redeemReferral(store, 'rf1', info.code, t), 'own_code');
+    await rejects(REF.redeemReferral(store, 'rf2', 'ZZZZZZ', t), 'bad_code');
+    const before = (await store.get('users/rf2')).coins;
+    const r = await REF.redeemReferral(store, 'rf2', info.code, t);
+    assert.strictEqual(r.inviter, 'Inviter');
+    assert.strictEqual((await store.get('users/rf2')).coins, before + REF.WELCOME_RC, 'welcome bonus');
+    await rejects(REF.redeemReferral(store, 'rf2', info.code, t), 'already_referred');
+    const u3 = await store.get('users/rf3');
+    const u1 = await store.get('users/rf1');
+    store.docs.set('users/rf3', { ...u3, devices: ['dev-shared'] });
+    store.docs.set('users/rf1', { ...u1, devices: [...u1.devices, 'dev-shared'] });
+    await rejects(REF.redeemReferral(store, 'rf3', info.code, t), 'same_device');
+    await rejects(REF.redeemReferral(store, 'a', info.code, t + 30 * 86400_000), 'too_late');
+    // progress: inviter paid at the 3rd game, once
+    const coins0 = (await store.get('users/rf1')).coins;
+    assert.strictEqual((await REF.referralProgress(store, 'rf2', t)).rewarded, false);
+    assert.strictEqual((await REF.referralProgress(store, 'rf2', t)).rewarded, false);
+    const paid = await REF.referralProgress(store, 'rf2', t);
+    assert.ok(paid.rewarded && paid.coins === REF.INVITER_RC, 'inviter rewarded after 3 games');
+    assert.strictEqual((await store.get('users/rf1')).coins, coins0 + REF.INVITER_RC);
+    assert.ok((await store.get('users/rf1')).inventory.includes(REF.LINK_ITEM) && (await store.get('users/rf2')).inventory.includes(REF.LINK_ITEM), 'both get the invite-only banner');
+    assert.strictEqual(await REF.referralProgress(store, 'rf2', t), null, 'never paid twice');
+    assert.strictEqual((await REF.referralInfo(store, 'rf1', t)).rewarded, 1);
+    await rejects(eng.buyItem('rf3', REF.ALLY_ITEM), 'not_for_sale');
+    ok('referrals: welcome bonus, inviter paid once after 3 games, invite-only items, self/same-device/late/duplicate blocked');
+  }
+
   // reminder pushes
   {
     const REM = require('../.test-build/server/reminders');

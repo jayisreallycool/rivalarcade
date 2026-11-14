@@ -56,6 +56,8 @@ export interface CosmeticItem {
   finish?: ItemFinish;
   /** Extra colours (trails, gradients, holo foils). */
   palette?: string[];
+  /** Can't be bought or won: earned only by inviting friends (lib/server/referrals.ts). */
+  exclusive?: 'invite';
   /** Date the item joined the store (YYYY-MM-DD) — drives New Arrivals. */
   added?: string;
   /** Sale window, enforced by the server (ISO dates). Only these make an item limited-time. */

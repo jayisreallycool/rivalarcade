@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import { startInsights } from '@/lib/client/insights';
+import { captureRef } from '@/lib/client/referral';
 
 /**
  * Vercel Web Analytics (page views, countries, devices) + Speed Insights (real-phone load
@@ -12,6 +13,7 @@ import { startInsights } from '@/lib/client/insights';
  */
 export default function Insights({ vercel }: { vercel: boolean }) {
   useEffect(() => {
+    captureRef();
     startInsights();
   }, []);
   if (!vercel) return null;

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { InviteBanner } from '@/components/social/InviteFriends';
 import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import { authMessage, confirmCode, hasGuestProgress, sendCode, signInWithGoogle, startGuest, warmAuth } from '@/lib/client/auth';
@@ -175,6 +176,7 @@ function PhoneFlow({ link, onBack }: { link: boolean; onBack?: () => void }) {
       ) : (
         <Logo />
       )}
+      {!link && <InviteBanner />}
       {!link && guestSaved && (
         <div className="mb-5 rounded-2xl bg-emerald-400/10 ring-1 ring-emerald-400/30 px-4 py-3 text-[12.5px] text-emerald-100" data-testid="guest-save-note">
           <b className="font-black">Save your guest progress:</b> sign in with a new account and your coins, items and XP move over (up to 5,000 RC worth).

@@ -737,7 +737,7 @@ export class Engine {
       const [u0, s0, ov] = await tx.getAll([P.user(uid), `shopStats/${itemId}`, `catalog/${itemId}`]);
       const it = mergeItem(itemId, ov as CatalogDoc | null) ?? fail('unknown_item');
       if (it.disabled) fail('no_longer_available', 409);
-      if (!(it.cost > 0) || it.isUnlockedDefault) fail('not_for_sale');
+      if (!(it.cost > 0) || it.isUnlockedDefault || it.exclusive) fail('not_for_sale');
       if (it.availableFrom && now < Date.parse(it.availableFrom)) fail('not_available_yet', 409);
       if (it.availableUntil && now >= Date.parse(it.availableUntil)) fail('no_longer_available', 409);
       const u = player(u0 as UserDoc | null);
@@ -1570,7 +1570,7 @@ export class Engine {
       } else if (rw.kind === 'item') {
         // A random cosmetic of those rarities the player doesn't own, still on sale; coins if none.
         const pool = COSMETICS_CATALOG.filter(
-          (i) => rw.rarities.includes(i.rarity as never) && !i.isUnlockedDefault && i.id !== 'none' && i.cost > 0 && !i.disabled && !i.availableUntil && !this.owns(u, i.id),
+          (i) => rw.rarities.includes(i.rarity as never) && !i.isUnlockedDefault && !i.exclusive && i.id !== 'none' && i.cost > 0 && !i.disabled && !i.availableUntil && !this.owns(u, i.id),
         );
         for (let tries = 0; tries < 6 && pool.length && !out.item; tries++) {
           const k = globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % pool.length;

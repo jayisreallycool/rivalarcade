@@ -15,6 +15,7 @@ import { applyCatalogChanges } from './cosmetics-catalog';
 import { levelFor as levelOf, rankFor, PLACEMENT_MATCHES, START_RATING } from './rivalrank';
 import type { AchievementDef, WeeklyDef } from './progression';
 import { SEASON_TIERS, type SeasonTierReward } from './season';
+import { clearRef, pendingRef } from './client/referral';
 import { GUEST, LIVE_SYNC, TEST_AUTH, authConfigured, deviceHash, onSession, signOut, stopGuest, type Session } from './client/auth';
 
 export { SEASON_TIERS };
@@ -110,6 +111,8 @@ export interface UserState {
   nudgeHeld: number;
   /** What moved over from guest play when this account was created (shown once). */
   guestCarry: { coins: number; items: number; xp: number } | null;
+  /** Just redeemed a friend's invite: show the welcome bonus once. */
+  inviteWelcome: { coins: number; inviter: string } | null;
   error: string | null;
   session: { uid: string; phone: string | null; provider: Session['provider'] } | null;
   username: string;
@@ -204,6 +207,7 @@ function emptyState(phase: Phase): UserState {
     guestNudge: false,
     nudgeHeld: 0,
     guestCarry: null,
+    inviteWelcome: null,
     error: null,
     session: null,
     username: '',
@@ -660,7 +664,25 @@ class UserStore {
 
   async completeProfile(username: string, dob: string) {
     await this.call('completeProfile', { username, dob, avatar: this.state.avatar });
+    await this.redeemInvite();
     await this.refresh();
+  }
+
+  /** Signed up through a friend's invite link → claim the welcome bonus (once, new accounts only). */
+  private async redeemInvite() {
+    const code = pendingRef();
+    if (!code) return;
+    clearRef();
+    try {
+      const r = await this.call<{ coins: number; inviter: string }>('redeemReferral', { code });
+      this.set({ inviteWelcome: r });
+    } catch {
+      /* expired, own code or already used: nothing to show */
+    }
+  }
+
+  dismissInviteWelcome() {
+    this.set({ inviteWelcome: null });
   }
 
   async signOut() {

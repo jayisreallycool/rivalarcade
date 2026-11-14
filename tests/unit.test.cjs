@@ -197,6 +197,36 @@ ok('canopy swing fire wall: comes after dawdling, burns when it reaches you, die
   assert(P.PACE > 1, 'fast pace');
 });
 
+ok('canopy swing hook gun: fixed aim, bites the vine it crosses, falls short when fired too early, no auto-grab', () => {
+  const P = require('../.test-build/grapple-physics');
+  const st = P.STAGES[0];
+  const vine = [{ f: 0, y0: 10, bob: 0, bobSpeed: 1, phase: 0 }, { f: 3, y0: 11, bob: 0, bobSpeed: 1, phase: 0 }];
+  const fly = (b) => {
+    const hk = P.fireHook(b, st.reach);
+    for (let k = 0; k < 240; k++) {
+      const r = P.hookStep(hk, vine, 1, 0, st.catchR, 1 / 240);
+      if (r) return r;
+    }
+    return 'timeout';
+  };
+  // well placed under and behind the vine: the line crosses it above the tip
+  const good = fly({ f: 0.8, y: 10.5, vf: 5, vy: 0 });
+  assert(good !== 'miss' && good.i === 1 && good.up > 0 && 11 + good.up <= P.VINE_TOP, `bites the vine above its tip (${JSON.stringify(good)})`);
+  const gem = fly({ f: 1.2, y: 8.5, vf: 5, vy: 0 });
+  assert(gem !== 'miss' && gem.i === 1 && gem.up === 0, 'or the gem at the tip when the line passes close to it');
+  // the same moment's aim prediction agrees
+  assert(P.aimTarget({ f: 0.8, y: 10.5, vf: 5, vy: 0 }, vine, 1, 0, st.reach, st.catchR) === 1);
+  // far back: the line runs out of rope before the vine
+  assert(fly({ f: -4.5, y: 6, vf: 5, vy: 0 }) === 'miss', 'fired too early: falls short');
+  // above the vine top or past it: nothing to bite
+  assert(fly({ f: 3.5, y: 9, vf: 5, vy: 0 }) === 'miss', 'past the vine: miss');
+  assert(P.AIM_ANGLE > 0.9 && P.AIM_ANGLE < 1.3 && P.HOOK_RELOAD > 0.2, 'fixed steep aim and a reload after a miss');
+  assert(typeof P.grabbable === 'undefined', 'no auto-grab of the nearest vine');
+  assert(P.STAGES.every((x, i) => i === 0 || x.catchR < P.STAGES[i - 1].catchR), 'the catch zone tightens each stage');
+  const rope = P.grab({ f: 3, y: 9, vf: 4, vy: 0 }, 1, { f: 3, y: 13 }, 2);
+  assert(rope.up === 2 && P.pivotOf(vine, rope, 0).y === 13, 'the rope swings from where the hook bit');
+});
+
 ok('canopy swing physics: rope constraint, momentum kept on release, reachable sections, no obstacles, varied heights', () => {
   const P = require('../.test-build/grapple-physics');
   const { mulberry32 } = require('../.test-build/rng');
@@ -262,16 +292,14 @@ ok('canopy swing physics: rope constraint, momentum kept on release, reachable s
   const fast = { f: P.ROPE * Math.sin(1.2), y: 10 - P.ROPE * Math.cos(1.2), vf: 6, vy: 14 };
   assert(P.overTheTop(fast, { anchor: 0, L: P.ROPE, t: 0 }, Al), 'loop swing auto-releases');
   assert(!P.overTheTop(P.swingState(Al, 1.4, 1.2), { anchor: 0, L: P.ROPE, t: 0 }, Al), 'normal swing keeps holding');
-  // Rescue: falling with nothing ahead, the hook can catch the vine behind (not while rising).
-  const behind = [{ f: 0, y0: 10, bob: 0, bobSpeed: 1, phase: 0 }, { f: 30, y0: 10, bob: 0, bobSpeed: 1, phase: 0 }];
-  assert.strictEqual(P.grabbable({ f: 2.5, y: 8, vf: 1, vy: -6 }, behind, 1, 0, 4), 0, 'rescue catch behind');
-  assert.strictEqual(P.grabbable({ f: 2.5, y: 8, vf: 1, vy: 3 }, behind, 1, 0, 4), -1, 'no backwards catch while rising');
-  // Grab: within reach only, never through a bramble, never behind you.
+  // Aim: the hook only goes along the aim line, within range, never through a bramble.
   const pts = [{ f: 3, y0: 10, bob: 0, bobSpeed: 1, phase: 0, bramble: null }, { f: 6, y0: 10, bob: 0, bobSpeed: 1, phase: 0 }];
-  assert.strictEqual(P.grabbable({ f: 1, y: 8 }, pts, 0, 0, 4), 0);
-  assert.strictEqual(P.grabbable({ f: 1, y: 8 }, [{ ...pts[0], f: 30 }], 0, 0, 4), -1);
-  pts[0].bramble = { f: 2, y: 9, r: 0.6 };
-  assert.strictEqual(P.grabbable({ f: 1, y: 8 }, [pts[0]], 0, 0, 4), -1, 'grabbed through a bramble');
+  const under = { f: 1.5, y: 8, vf: 0, vy: 0 };
+  assert.strictEqual(P.aimTarget(under, pts, 0, 0, 6, 1), 0, 'on the aim line');
+  assert.strictEqual(P.aimTarget({ f: 1.5, y: 8 }, [{ ...pts[0], f: 30 }], 0, 0, 6, 1), -1, 'out of range');
+  assert.strictEqual(P.aimTarget({ f: 3.5, y: 8 }, [pts[0]], 0, 0, 6, 1), -1, 'never behind you');
+  pts[0].bramble = { f: 2.2, y: 9.5, r: 0.6 };
+  assert.strictEqual(P.aimTarget(under, [pts[0]], 0, 0, 6, 1), -1, 'not through a bramble');
   // Bounce pads throw you back up.
   const fall = { f: 4, y: 0.4, vf: 2, vy: -8 };
   assert(P.padBounce(fall, [{ ...pts[1], pad: { f: 4, w: 1 } }], 0) && fall.vy > 10);

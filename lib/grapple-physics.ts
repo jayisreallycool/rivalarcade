@@ -3,9 +3,13 @@
  * Pure and deterministic, so the course generator can prove every section is reachable and tests
  * can check the physics.
  *
- * Controls (one touch): HOLD to grab the nearest swing point in reach and stay on it, RELEASE to
- * let go — you keep your exact velocity. Holding in the air grabs the next point as soon as it's
- * in reach (and in line of sight: you can't grab through a bramble).
+ * Controls (one touch), like a real grappling gun: PRESS fires the hook in a FIXED direction —
+ * up and forward at AIM_ANGLE. It flies out at HOOK_SPEED and bites the first hanging vine it
+ * crosses (anywhere between the vine's tip and the canopy), out to the stage's range. Fire too
+ * early and it falls short: it reels back and you can't fire again until it's home (and you've
+ * lifted your finger). Keep holding to swing; RELEASE to let go with your exact velocity. Where
+ * the hook bites matters: high on the vine = long rope and a deep swing, near the tip = short and
+ * snappy. The skill is when you fire and, above all, when you let go.
  *
  * Physics: a rigid-length rope constraint (slack when you're closer than its length), real
  * gravity, a little air drag, and a pendulum you build up by "pumping" at the bottom of each arc,
@@ -67,14 +71,16 @@ export interface Stage {
   pad: number;
   /** Real seconds on one pod (since your last catch) before the fire wall comes for you. */
   fire: number;
+  /** The hook bites if it passes this close to a vine tip (m). */
+  catchR: number;
   color: string;
 }
 
 export const STAGES: Stage[] = [
-  { name: 'SLOW', from: 0, reach: 6.6, speed: 1, gap: [2.7, 3.4], dy: 1.8, bob: 0, bramble: 0, pad: 0.12, fire: 3.0, color: '#4ade80' },
-  { name: 'MIDDLE', from: 20, reach: 6.3, speed: 1.05, gap: [3.0, 3.9], dy: 2.3, bob: 0.25, bramble: 0, pad: 0.09, fire: 2.7, color: '#facc15' },
-  { name: 'FINAL', from: 50, reach: 5.9, speed: 1.12, gap: [3.5, 4.6], dy: 2.8, bob: 0.6, bramble: 0, pad: 0.05, fire: 2.2, color: '#fb923c' },
-  { name: 'CRAZY', from: 90, reach: 5.6, speed: 1.2, gap: [4.0, 5.3], dy: 3.1, bob: 0.9, bramble: 0, pad: 0.03, fire: 1.8, color: '#f43f5e' },
+  { name: 'SLOW', from: 0, reach: 6.6, speed: 1, gap: [2.7, 3.4], dy: 1.8, bob: 0, bramble: 0, pad: 0.12, fire: 3.0, catchR: 1.1, color: '#4ade80' },
+  { name: 'MIDDLE', from: 20, reach: 6.3, speed: 1.05, gap: [3.0, 3.9], dy: 2.3, bob: 0.25, bramble: 0, pad: 0.09, fire: 2.7, catchR: 0.85, color: '#facc15' },
+  { name: 'FINAL', from: 50, reach: 5.9, speed: 1.12, gap: [3.5, 4.6], dy: 2.8, bob: 0.6, bramble: 0, pad: 0.05, fire: 2.2, catchR: 0.75, color: '#fb923c' },
+  { name: 'CRAZY', from: 90, reach: 5.6, speed: 1.2, gap: [4.0, 5.3], dy: 3.1, bob: 0.9, bramble: 0, pad: 0.03, fire: 1.8, catchR: 0.68, color: '#f43f5e' },
 ];
 
 /**
@@ -105,12 +111,16 @@ export function fireEscape(fire: Fire) {
   return was;
 }
 
+/** The first few vines are a gentle warm-up: close together and at similar heights. */
+export const WARMUP = 6;
+
 export function stageAt(i: number): Stage {
+  if (i < WARMUP) return { ...STAGES[0], gap: [2.4, 2.9], dy: 1.0 };
   let s = STAGES[0];
   for (const st of STAGES) if (i >= st.from) s = st;
   if (s.name !== 'CRAZY') return s;
   const k = Math.min(1, (i - s.from) / 80);
-  return { ...s, reach: s.reach - 0.3 * k, speed: s.speed + 0.12 * k, gap: [s.gap[0] + 0.4 * k, s.gap[1] + 0.7 * k], bob: s.bob + 0.3 * k, fire: s.fire - 0.3 * k };
+  return { ...s, reach: s.reach - 0.3 * k, speed: s.speed + 0.12 * k, gap: [s.gap[0] + 0.4 * k, s.gap[1] + 0.7 * k], bob: s.bob + 0.3 * k, fire: s.fire - 0.3 * k, catchR: s.catchR - 0.08 * k };
 }
 
 export interface Bramble {
@@ -144,7 +154,17 @@ export interface Rope {
   anchor: number;
   L: number;
   t: number;
+  /** The hook bit the vine this far above its tip (m): that's the pivot. */
+  up: number;
 }
+
+/** Where the vine canopy starts: vines hang from here down to their tips. */
+export const VINE_TOP = 16.6;
+/** The pivot of a rope: the point on the vine where the hook bit. */
+export const pivotOf = (anchors: Anchor[], r: Rope, t: number) => {
+  const A = anchorPos(anchors[r.anchor], t);
+  return { f: A.f, y: A.y + r.up };
+};
 
 export const ropeAngle = (b: Body, A: { f: number; y: number }) => Math.atan2(b.f - A.f, A.y - b.y);
 
@@ -211,33 +231,91 @@ export function blocked(p: { f: number; y: number }, q: { f: number; y: number }
   return Math.hypot(p.f + vx * u - br.f, p.y + vy * u - br.y) < br.r;
 }
 
+// ------------------------------------------------------------------ the hook gun
+
+/** The gun always fires this far above horizontal, forward (rad). */
+export const AIM_ANGLE = (64 * Math.PI) / 180;
+export const AIM = { f: Math.cos(AIM_ANGLE), y: Math.sin(AIM_ANGLE) };
+/** How fast the hook flies out (m/s, game time). */
+export const HOOK_SPEED = 46;
+/** A missed hook takes this long to reel home before you can fire again (s, game time). */
+export const HOOK_RELOAD = 0.35;
+
+/** A hook in flight: fired from `o` along AIM; `s` metres out so far. */
+export interface Hook {
+  o: { f: number; y: number };
+  s: number;
+  range: number;
+}
+export const fireHook = (b: Body, range: number): Hook => ({ o: { f: b.f, y: b.y }, s: 0, range });
+
 /**
- * The point you'd grab now: the nearest one (not behind you) within reach whose rope line isn't
- * blocked by a bramble. -1 if none.
+ * Where a hook line from `o` along AIM, `s0`→`s1` metres out, bites the vine of `A`: crossing the
+ * hanging vine (tip A up to VINE_TOP), or passing within `catchR` of the gem at its tip. Returns
+ * the distance along the line and how far above the tip it bit, or null.
  */
-export function grabbable(b: Body, anchors: Anchor[], from: number, t: number, reach: number) {
-  let best = -1;
-  let bestD = Infinity;
+function crossVine(o: { f: number; y: number }, s0: number, s1: number, A: { f: number; y: number }, catchR: number) {
+  // the hanging vine: the line crosses it between the tip and the canopy
+  const s = (A.f - o.f) / AIM.f;
+  if (s >= Math.max(0.5, s0) && s <= s1) {
+    const y = o.y + AIM.y * s;
+    if (y >= A.y && y <= VINE_TOP) return { s, up: y - A.y };
+  }
+  // the gem at the tip: the line passes within the catch radius of it
+  const df = A.f - o.f;
+  const dy = A.y - o.y;
+  const along = df * AIM.f + dy * AIM.y;
+  if (along < Math.max(0.5, s0 - catchR) || along > s1 + catchR * 0.5) return null;
+  return Math.abs(-df * AIM.y + dy * AIM.f) <= catchR ? { s: along, up: 0 } : null;
+}
+
+/**
+ * Advance a flying hook by `dt`. Returns { i, up } when it bites vine `i` (`up` m above the tip),
+ * null while it's still flying, or 'miss' when it ran out of rope. Vines from `from - 1` on, never
+ * through a bramble.
+ */
+export function hookStep(hk: Hook, anchors: Anchor[], from: number, t: number, catchR: number, dt: number): { i: number; up: number } | null | 'miss' {
+  const s0 = hk.s;
+  hk.s = Math.min(hk.range, hk.s + HOOK_SPEED * dt);
+  let best: { i: number; up: number; s: number } | null = null;
   for (let i = Math.max(0, from - 1); i < Math.min(anchors.length, from + 8); i++) {
     const A = anchorPos(anchors[i], t);
-    if (A.f < b.f - 1.2) continue;
-    const d = Math.hypot(A.f - b.f, A.y - b.y);
-    if (d > reach || d >= bestD || A.y < b.y + 0.15) continue;
-    const brs = [anchors[i - 1]?.bramble, anchors[i]?.bramble];
-    if (brs.some((br) => blocked(b, A, br))) continue;
-    best = i;
-    bestD = d;
+    const x = crossVine(hk.o, s0, hk.s, A, catchR);
+    if (!x || (best && x.s >= best.s)) continue;
+    const at = { f: A.f, y: A.y + x.up };
+    if ([anchors[i - 1]?.bramble, anchors[i]?.bramble].some((br) => blocked(hk.o, at, br))) continue;
+    best = { i, up: x.up, s: x.s };
   }
-  if (best >= 0 || !(b.vy < -2)) return best;
-  // rescue: falling with nothing ahead in reach — the hook can catch a vine behind you (you lose
-  // time and flow, but not the run)
-  for (let i = Math.max(0, from - 4); i < Math.min(anchors.length, from + 1); i++) {
+  if (best) return { i: best.i, up: best.up };
+  return hk.s >= hk.range ? 'miss' : null;
+}
+
+/**
+ * A shot that proves a section can be done, with margin: well inside the range, clearly above the
+ * tip and below the canopy, and a swing on it stays clear of the river.
+ */
+function provable(b: { f: number; y: number }, A: { f: number; y: number }, reach: number, catchR: number) {
+  const x = crossVine(b, 0, reach * 0.85, A, catchR * 0.6);
+  if (!x || (x.up > 0 && x.up < 0.3) || A.y + x.up > VINE_TOP - 0.4) return false;
+  return A.y + x.up - Math.max(x.s, ROPE) > WATER_Y + 1.5;
+}
+
+/** Would a hook fired from here right now bite the vine of A (ignoring its short flight time)? */
+export function onAim(b: { f: number; y: number }, A: { f: number; y: number }, range: number, catchR: number) {
+  return crossVine(b, 0, range, A, catchR) !== null;
+}
+
+/** The vine (from…from+7) a hook fired now would bite, or -1. */
+export function aimTarget(b: Body, anchors: Anchor[], from: number, t: number, range: number, catchR: number) {
+  let best = -1;
+  let bestS = Infinity;
+  for (let i = Math.max(0, from - 1); i < Math.min(anchors.length, from + 8); i++) {
     const A = anchorPos(anchors[i], t);
-    const d = Math.hypot(A.f - b.f, A.y - b.y);
-    if (d > reach || d >= bestD || A.y < b.y + 0.15) continue;
-    if ([anchors[i - 1]?.bramble, anchors[i]?.bramble].some((br) => blocked(b, A, br))) continue;
+    const x = crossVine(b, 0, range, A, catchR);
+    if (!x || x.s >= bestS) continue;
+    if ([anchors[i - 1]?.bramble, anchors[i]?.bramble].some((br) => blocked(b, { f: A.f, y: A.y + x.up }, br))) continue;
     best = i;
-    bestD = d;
+    bestS = x.s;
   }
   return best;
 }
@@ -292,7 +370,7 @@ export function launch(b: Body, A: { f: number; y: number }, flow: number) {
  * Catch a point. The hook bites and your speed is swung round along the arc (most of it kept),
  * so a well-timed catch carries straight on into the next swing instead of stalling you.
  */
-export function grab(b: Body, i: number, A: { f: number; y: number }): Rope {
+export function grab(b: Body, i: number, A: { f: number; y: number }, up = 0): Rope {
   const d = Math.hypot(b.f - A.f, b.y - A.y);
   if (d > 1e-6) {
     const tf = -(b.y - A.y) / d; // unit tangent (points forward when you're under the point)
@@ -307,7 +385,7 @@ export function grab(b: Body, i: number, A: { f: number; y: number }): Rope {
     b.vf = tf * mag * dir;
     b.vy = ty * mag * dir;
   }
-  return { anchor: i, L: Math.max(MIN_ROPE, d), t: 0 };
+  return { anchor: i, L: Math.max(MIN_ROPE, d), t: 0, up };
 }
 
 /** Bounce off a pad on the water (returns true if you hit one). */
@@ -331,7 +409,7 @@ export const hitsBramble = (b: Body, br: Bramble | null | undefined) => !!br && 
  * Let go now from `b`: does the flight pass within reach of point `B` (with margin, in line of
  * sight, above the river, without touching `avoid`)? Returns the flight path up to that moment.
  */
-export function releaseWorks(b: Body, B: Anchor, reach: number, t0 = 0, avoid?: Bramble | null, from?: { A: { f: number; y: number }; flow: number }) {
+export function releaseWorks(b: Body, B: Anchor, reach: number, t0 = 0, avoid?: Bramble | null, from?: { A: { f: number; y: number }; flow: number }, catchR = STAGES[0].catchR) {
   const body = { ...b };
   // letting go here fires the launch too (when you're in the window)
   if (from) launch(body, from.A, from.flow);
@@ -341,7 +419,8 @@ export function releaseWorks(b: Body, B: Anchor, reach: number, t0 = 0, avoid?: 
     if (hitsBramble(body, avoid)) return null;
     const P = anchorPos(B, t0 + k * dtS);
     const d = Math.hypot(P.f - body.f, P.y - body.y);
-    if (d <= reach * 0.85 && P.y > body.y + 0.3 && !blocked(body, P, avoid) && P.y - Math.max(d, ROPE) > WATER_Y + 1.5) return path;
+    // provable with margin: the aim line crosses the tip well inside the catch radius and range
+    if (provable(body, P, reach, catchR) && !blocked(body, P, avoid)) return path;
     if (k % 3 === 0) path.push({ f: body.f, y: body.y });
     step(body, null, null, dtS);
     if (body.y < WATER_Y + 1) return null;
@@ -354,7 +433,7 @@ export function releaseWorks(b: Body, B: Anchor, reach: number, t0 = 0, avoid?: 
  * the flight comes within catching reach of, or -1 if it ends in the river. The release cue and
  * the "skips N vines" hint use this, so a launch that flies over the next vine still counts.
  */
-export function releaseAny(b: Body, anchors: Anchor[], from: number, reach: number, t0: number, launchFrom?: { A: { f: number; y: number }; flow: number }) {
+export function releaseAny(b: Body, anchors: Anchor[], from: number, reach: number, t0: number, launchFrom?: { A: { f: number; y: number }; flow: number }, catchR = STAGES[0].catchR) {
   const body = { ...b };
   if (launchFrom) launch(body, launchFrom.A, launchFrom.flow);
   const dtS = 1 / 60;
@@ -363,7 +442,7 @@ export function releaseAny(b: Body, anchors: Anchor[], from: number, reach: numb
       const P = anchorPos(anchors[i], t0 + k * dtS);
       if (P.f < body.f - 1.2) continue;
       const d = Math.hypot(P.f - body.f, P.y - body.y);
-      if (d <= reach * 0.85 && P.y > body.y + 0.3 && P.y - Math.max(d, ROPE) > WATER_Y + 1.5 && !blocked(body, P, anchors[i - 1]?.bramble) && !blocked(body, P, anchors[i]?.bramble)) return i;
+      if (provable(body, P, reach, catchR) && !blocked(body, P, anchors[i - 1]?.bramble) && !blocked(body, P, anchors[i]?.bramble)) return i;
     }
     step(body, null, null, dtS);
     if (body.y < WATER_Y + 1) return -1;
@@ -381,7 +460,7 @@ export function swingState(A: { f: number; y: number }, amp: number, rel: number
 export function reachable(a: Anchor, b: Anchor, s: Stage, avoid?: Bramble | null, amp = PUMP_MAX_AMP - 0.12) {
   const A = anchorPos(a, 0);
   for (let rel = 0; rel <= amp - 0.04; rel += 0.04) {
-    const path = releaseWorks(swingState(A, amp, rel), b, s.reach, 0, avoid);
+    const path = releaseWorks(swingState(A, amp, rel), b, s.reach, 0, avoid, undefined, s.catchR);
     if (path) return path;
   }
   return null;

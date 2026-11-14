@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-11-13 — Canopy Swing: aimed hook gun, smoother physics, graphics fixes
+
+**Skill, not autopilot.** Holding used to grab the nearest vine within 6.6 m automatically (it even caught vines behind you), and the game drew a lock-on target and a "LET GO · OVER n" cue — so holding was enough. Now:
+- **Press to fire.** The hook gun always shoots at the same steep angle (64°) up and forward along a faint aim line that ends where the rope runs out. It bites the first hanging vine it crosses (anywhere from the tip up to the canopy) or the gem at a tip it passes close to. Fire too early and it falls short — **MISS**, and it takes 0.35 s to reel in before you can fire again. No auto-grab, no lock-on, no catches behind you.
+- **Where it bites matters:** high on a vine = long, deep swing; near the tip = short and snappy.
+- **Hold to swing, let go to fly** — release timing (the LAUNCH window) is the main skill. The catch zone tightens each stage (1.1 m → 0.68 m); the first 6 vines are a gentle warm-up.
+- Every course section is still proven doable with the new hook before it's generated. A balance sim (`tests/swing-sim.cjs`) shows a real skill curve: precise players go for minutes, average ~1 min, sloppy ~15 s.
+
+**Smoother & faster**
+- Physics on a fixed 240 Hz clock with the picture interpolated between steps — the same swing at 30, 60 or 120 fps, no jitter.
+- Removed the per-frame flight prediction (hundreds of simulated physics steps every frame) and per-frame allocations.
+- The body eases into the rope's angle on a catch instead of snapping.
+
+**Graphics glitches fixed**
+- Shadows no longer shimmer while the camera moves (shadow camera snaps to whole texels).
+- The river's ripples no longer slide along with you (moves in whole texture tiles).
+- Trees and bushes no longer pop when the background re-centres (seamless 100 m halves).
+- The "FIRE — JUMP!" chip no longer wraps into a tall pill.
+
 ## 2026-11-13 — Lucky Spin
 
 A free prize wheel every 5 hours (Play and Rewards tabs; the Rewards tab gets a badge when a spin is ready). 12 rewards, odds shown in the app under **Odds**:

@@ -9,15 +9,16 @@ import { create3DAvatar } from '@/lib/avatar-3d-model';
 import { GameProps } from '@/lib/game-types';
 import { mulberry32, randomSeed } from '@/lib/rng';
 import { award, popStyle, ScoreBook } from '@/lib/scoring';
-import { Anchor, Body, FIRST_ANCHOR, MAX_FLOW, PACE, ROPE, Rope, STAGES, WATER_Y, anchorPos, fireEscape, fireStep, grab, grabbable, launch, launchQuality, newFire, overTheTop, nextAnchor, padBounce, releaseAny, ropeAngle, stageAt, step } from '@/lib/grapple-physics';
+import { AIM, Anchor, Body, FIRST_ANCHOR, HOOK_RELOAD, type Hook, MAX_FLOW, PACE, ROPE, Rope, STAGES, WATER_Y, aimTarget, anchorPos, fireEscape, fireHook, fireStep, grab, hookStep, launch, launchQuality, newFire, overTheTop, nextAnchor, padBounce, pivotOf, ropeAngle, stageAt, step } from '@/lib/grapple-physics';
 import GameShell, { PopupApi, useSwipe } from './GameShell';
 import { Crosshair, Hand, Flame } from 'lucide-react';
 
 /**
  * CANOPY SWING — a fast physics swinging game through a jungle canopy above a river, left to right.
- * You carry a HOOK GUN: hold anywhere and it fires a hook on a rope at the tip of the nearest vine
- * in reach (its target lights up); keep holding to swing on it, LET GO to fly off with exactly the
- * speed you had. Real pendulum physics, so a well-timed release on the upswing can carry you over
+ * You carry a HOOK GUN that always fires at the same angle, up and forward (the faint aim line).
+ * PRESS to fire: the hook bites the first vine it crosses (or the gem at a tip it passes close to)
+ * within range — fire too early and it falls short, and reloading costs you a moment. Keep holding
+ * to swing; LET GO to fly off with exactly the speed you had. Real pendulum physics, so a well-timed release on the upswing can carry you over
  * two, three or more vines. Dawdle and a FIRE WALL sweeps in from the left — catch a new vine
  * before it reaches you and it dies back; let it touch you and the run is over.
  * No obstacles — just vines at all different heights, each with a shiny gem at its tip.
@@ -27,10 +28,10 @@ import { Crosshair, Hand, Flame } from 'lucide-react';
  * Momentum is the skill: let go in the LAUNCH window on the upswing and you're fired off the vine
  * with extra speed; chain fast catches to build FLOW (up to 5), which makes every launch stronger.
  * Hang around or stall and your flow is gone. Stages: SLOW → MIDDLE → FINAL → CRAZY.
- * Feel: floaty air (lighter gravity in flight, a gentle forward glide), a long hook, backswings
- * that fade so the run keeps flowing right, catches that always carry you forward, a swing fast
- * enough to loop lets go by itself at the top, and falling with nothing ahead the hook can still
- * catch the vine behind you.
+ * Feel: floaty air (lighter gravity in flight, a gentle forward glide), backswings that fade so
+ * the run keeps flowing right, catches that carry you forward, and a swing fast enough to loop
+ * lets go by itself at the top. Physics runs on a fixed 240 Hz clock (smooth and identical on
+ * every phone) and the picture is interpolated between steps.
  */
 
 /** A small, nimble swinger: the avatar is drawn at this scale so the jungle reads big around you. */
@@ -48,6 +49,8 @@ const VIEW_W = 12.5;
 const VIEW_H = 11;
 const FOV = 42;
 const AHEAD = 6;
+/** Physics step (game seconds): fixed, so swings feel the same at 30, 60 or 120 fps. */
+const H = 1 / 240;
 const BEHIND = 3;
 
 type Phase = 'ready' | 'playing' | 'over';
@@ -269,9 +272,19 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       const sc = new THREE.Vector3();
       const pv = new THREE.Vector3();
       const farRng = mulberry32(7);
+      // laid out in two identical 100 m halves, so re-centring it by 100 m as you travel is invisible
       for (let i = 0; i < farCount; i++) {
+        if (i >= farCount / 2) {
+          farTrunks.getMatrixAt(i - Math.floor(farCount / 2), m4);
+          m4.setPosition(pv.setFromMatrixPosition(m4).setZ(pv.z - 100));
+          farTrunks.setMatrixAt(i, m4);
+          farLeaves.getMatrixAt(i - Math.floor(farCount / 2), m4);
+          m4.setPosition(pv.setFromMatrixPosition(m4).setZ(pv.z - 100));
+          farLeaves.setMatrixAt(i, m4);
+          continue;
+        }
         const x = -(8 + farRng() * 26);
-        const z = -farRng() * 200;
+        const z = -farRng() * 100;
         sc.set(0.8 + farRng() * 0.8, 1, 0.8 + farRng() * 0.8);
         m4.compose(pv.set(x, 11, z), q.identity(), sc);
         farTrunks.setMatrixAt(i, m4);
@@ -284,11 +297,22 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       const bankN = Math.round(220 * Math.max(0.6, quality.propDensity));
       const bank = new THREE.InstancedMesh(canopyGeo, leafMats[0], bankN);
       const bankRng = mulberry32(11);
+      const bankHalf = Math.floor(bankN / 2);
+      const bankCol = new THREE.Color();
       for (let i = 0; i < bankN; i++) {
+        if (i >= bankHalf) {
+          // second 100 m: a copy of the first (seamless when the bank is re-centred)
+          bank.getMatrixAt(i - bankHalf, m4);
+          m4.setPosition(pv.setFromMatrixPosition(m4).setZ(pv.z - 100));
+          bank.setMatrixAt(i, m4);
+          bank.getColorAt(i - bankHalf, bankCol);
+          bank.setColorAt(i, bankCol);
+          continue;
+        }
         sc.set(0.55 + bankRng() * 0.45, 0.45 + bankRng() * 0.45, 0.55 + bankRng() * 0.45);
-        m4.compose(pv.set(-8 - bankRng() * 1.5, 0.3 + bankRng() * 1.1, -(i / bankN) * 200), q.setFromEuler(new THREE.Euler(bankRng(), bankRng() * 3, 0)), sc);
+        m4.compose(pv.set(-8 - bankRng() * 1.5, 0.3 + bankRng() * 1.1, -(i / bankHalf) * 100), q.setFromEuler(new THREE.Euler(bankRng(), bankRng() * 3, 0)), sc);
         bank.setMatrixAt(i, m4);
-        bank.setColorAt(i, new THREE.Color().setHSL(0.3 + bankRng() * 0.06, 0.45, 0.22 + bankRng() * 0.12));
+        bank.setColorAt(i, bankCol.setHSL(0.3 + bankRng() * 0.06, 0.45, 0.22 + bankRng() * 0.12));
       }
       const floorMat = engine.own(new THREE.MeshStandardMaterial({ color: 0x24492f, roughness: 1 }));
       const floor = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(40, 420)), floorMat);
@@ -360,8 +384,11 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       rope.visible = false;
       rope.castShadow = quality.shadows;
       scene.add(rope);
-      // laser sight: from the muzzle to the vine tip you'd hit right now
-      const laser = new THREE.Mesh(unitCyl, glowMat(0x6dff9c, 2, 0.55));
+      // aim line: the hook always flies along it (fixed angle) — it ends where the rope runs out
+      const laser = new THREE.Mesh(unitCyl, glowMat(0xffffff, 1.4, 0.28));
+      const laserEnd = new THREE.Mesh(engine.own(new THREE.SphereGeometry(0.09, 10, 8)), glowMat(0xffffff, 1.6, 0.5));
+      laserEnd.visible = false;
+      scene.add(laserEnd);
       laser.visible = false;
       scene.add(laser);
 
@@ -551,6 +578,11 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       const b: Body = { f: 0, y: 0, vf: 0, vy: 0 };
       let line: Rope | null = null;
       let holding = false; // finger is down
+      let hookFly: Hook | null = null; // a hook on its way out
+      let reload = 0; // game seconds until a missed hook is home again
+      let missAt: THREE.Vector3 | null = null; // where a missed hook ran out (it reels back from there)
+      let acc = 0; // unspent physics time
+      const prevB = { f: 0, y: 0 }; // body at the previous physics step (for smooth drawing)
       let firstHang = true; // you start on the first rope and stay on it until your first touch
       let lastGrab = 0;
       let target = 1; // next point ahead of you
@@ -561,7 +593,6 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       let passed = 0;
       let distPts = 0;
       let stageIdx = 0;
-      let whip = 1; // 0 → 1: the hook flying out to the vine tip on a shot
       let reel = 0; // 1 → 0: the hook reeling back into the gun after you let go
       let podF = 0; // the vine you last caught (where the fire wall measures from)
       let flow = 0; // momentum chain 0…MAX_FLOW: stronger launches
@@ -575,6 +606,8 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       const tmpV = new THREE.Vector3();
       const tmpA = new THREE.Vector3();
       const tmpB = new THREE.Vector3();
+      const tmpC = new THREE.Vector3();
+      const tmpD = new THREE.Vector3();
 
       const clearWorld = () => {
         objs.forEach((o) => o && world.remove(o.tree, o.holder, o.gap));
@@ -595,6 +628,12 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         b.vf = b.vy = 0;
         line = grab(b, 0, A);
         holding = false;
+        hookFly = null;
+        reload = 0;
+        missAt = null;
+        acc = 0;
+        prevB.f = b.f;
+        prevB.y = b.y;
         firstHang = true;
         lastGrab = 0;
         target = 1;
@@ -603,7 +642,6 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         passed = 0;
         distPts = 0;
         stageIdx = 0;
-        whip = 1;
         reel = 0;
         podF = A.f;
         flow = 0;
@@ -638,7 +676,20 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       };
       api.current.press = () => {
         holding = true;
-        firstHang = false;
+        if (firstHang) {
+          firstHang = false; // you start on the first vine: this touch just holds on
+          return;
+        }
+        if (!playing || line || hookFly) return;
+        if (reload > 0) {
+          sound.playBeep(false); // still reeling in
+          return;
+        }
+        // fire: the hook always flies along the aim line
+        hookFly = fireHook(b, stageAt(target).reach);
+        missAt = null;
+        sound.playLaser();
+        haptic('tap');
       };
       api.current.lift = () => {
         holding = false;
@@ -690,17 +741,16 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         }
       };
 
-      /** Holding and a vine tip is in reach: the hook gun fires and the hook bites into the tip. */
-      const onGrab = (i: number) => {
+      /** The hook bit vine `i`, `up` metres above its tip: swing from there. */
+      const onGrab = (i: number, up: number) => {
         const A = anchorPos(anchors[i], t);
         // your weight steadies a bobbing pod where you caught it (a moving pivot would fight the swing)
         anchors[i].y0 = A.y;
         anchors[i].bob = 0;
-        line = grab(b, i, A);
-        whip = 0;
+        line = grab(b, i, { f: A.f, y: A.y + up }, up);
         reel = 0;
         podF = A.f;
-        sound.playLaser();
+        sound.playThunk(1.2);
         if (fireEscape(fire)) {
           popAtWorld(b.f, b.y + 1.8, 'ESCAPED!', { color: '#fdba74', size: 'md' });
           haptic('big');
@@ -735,18 +785,24 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
 
       // ---------------- frame
       engine.addUpdate((rawDt, time) => {
-        const st = stageAt(target);
-        const realDt = Math.min(rawDt, 1 / 20);
-        const dt = realDt * (playing ? st.speed * PACE : 1);
-        t += dt;
-        const sub = 8; // fine physics steps: smooth arcs at any speed
-        const h = dt / sub;
-        for (let k = 0; k < sub && !over; k++) {
+        const realDt = Math.min(rawDt, 1 / 15);
+        const speed = playing ? stageAt(target).speed * PACE : 1;
+        // fixed-step physics: the same swing at any frame rate; the picture interpolates between steps
+        acc += realDt * speed;
+        let steps = 0;
+        while (acc >= H && steps < 48 && !over) {
+          acc -= H;
+          steps++;
+          prevB.f = b.f;
+          prevB.y = b.y;
+          const st = stageAt(target);
+          const h = H;
+          t += h;
           // let go = detach, keeping every bit of velocity
           // a swing fast enough to loop lets go by itself at the top of the forward swing
-          const autoLaunch = playing && !!line && !firstHang && overTheTop(b, line, anchorPos(anchors[line.anchor], t));
+          const autoLaunch = playing && !!line && !firstHang && overTheTop(b, line, pivotOf(anchors, line, t));
           if (playing && line && (!holding || autoLaunch) && !firstHang) {
-            const T0 = anchorPos(anchors[line.anchor], t);
+            const T0 = pivotOf(anchors, line, t);
             lastTip.set(0, T0.y, -T0.f);
             reel = 1;
             line = null;
@@ -773,13 +829,30 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
               pushScore();
             }
           } else flightT += h;
-          const A = line ? anchorPos(anchors[line.anchor], t) : null;
-          step(b, line, A, h);
+          step(b, line, line ? pivotOf(anchors, line, t) : null, h);
           if (!playing) continue;
-          // holding in the air: catch the nearest vine tip in reach
-          if (!line && holding) {
-            const g = grabbable(b, anchors, target + 1, t, stageAt(target).reach);
-            if (g >= 0) onGrab(g); // (a vine behind you only when you're falling with nothing ahead)
+          reload = Math.max(0, reload - h);
+          // the hook in flight: it bites the first vine it crosses, or falls short
+          if (hookFly) {
+            const r = hookStep(hookFly, anchors, target, t, st.catchR, h);
+            if (r === 'miss') {
+              missAt = new THREE.Vector3(0, hookFly.o.y + AIM.y * hookFly.s, -(hookFly.o.f + AIM.f * hookFly.s));
+              lastTip.copy(missAt);
+              reel = 1;
+              hookFly = null;
+              reload = HOOK_RELOAD;
+              popAtWorld(b.f, b.y + 1.4, 'MISS', { color: '#fca5a5', size: 'sm' });
+              sound.playBuzzer();
+            } else if (r) {
+              hookFly = null;
+              if (holding) onGrab(r.i, r.up);
+              else {
+                // you let go before it bit: it just reels back
+                const A = anchorPos(anchors[r.i], t);
+                lastTip.set(0, A.y + r.up, -A.f);
+                reel = 1;
+              }
+            }
           }
           // lily pads: a safe landing that bounces you back up
           if (!line && padBounce(b, anchors, target)) {
@@ -802,8 +875,8 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
               pushScore();
             }
           }
-          // the fire wall: too slow and it reaches you
-          if (fireStep(fire, realDt / sub, st, podF, b.f, !!line)) {
+          // the fire wall: too slow and it reaches you (it runs on real seconds)
+          if (fireStep(fire, h / speed, st, podF, b.f, !!line)) {
             particles.emit(tmpV.set(0, b.y - 1, -b.f), 0xff7a1a, { count: 60, speed: 6, life: 1, gravity: -2 });
             finish('BURNED!');
             break;
@@ -819,9 +892,18 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
             break;
           }
         }
+        if (steps >= 48) acc = 0; // a long stall (tab in background): don't fast-forward
+        const st = stageAt(target);
+        const dt = realDt * speed;
+        // where to draw you: between the last two physics steps
+        const alpha = Math.min(1, acc / H);
+        const drawF = prevB.f + (b.f - prevB.f) * alpha;
+        const drawY = prevB.y + (b.y - prevB.y) * alpha;
+        // (cheap) which vine a shot right now would bite — only for the first-vines coaching and bots
+        const aimNow = playing && !line && !hookFly ? aimTarget(b, anchors, target, t, st.reach, st.catchR) : -1;
 
-        // which vine tip would the hook hit right now? its target locks on
-        const inReach = playing && !line ? grabbable(b, anchors, target + 1, t, stageAt(target).reach) : -1;
+        // the next vine is marked (no lock-on: timing the shot is up to you)
+        const inReach = -1;
         for (let i = Math.max(0, target - BEHIND); i < anchors.length; i++) {
           const o = objs[i];
           if (!o) continue;
@@ -846,12 +928,13 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         }
 
         // ---- you: the body leans with the rope, or with your flight
-        body.position.set(0, b.y, -b.f);
+        body.position.set(0, drawY, -drawF);
         me.updateAnimation(time, 'idle', dt);
         if (line) {
-          const A = anchorPos(anchors[line.anchor], t);
-          const ang = ropeAngle(b, A);
-          body.rotation.x = ang;
+          const A = pivotOf(anchors, line, t);
+          const ang = ropeAngle({ f: drawF, y: drawY, vf: 0, vy: 0 }, A);
+          // ease into the rope's angle on a catch (no snap), then follow it exactly
+          body.rotation.x += (ang - body.rotation.x) * Math.min(1, realDt * 25);
           me.leftArm.rotation.x = me.rightArm.rotation.x = -Math.PI;
           me.leftArm.rotation.z = -0.1;
           me.rightArm.rotation.z = 0.1;
@@ -862,19 +945,19 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
           const tilt = THREE.MathUtils.clamp(-b.vy * 0.035, -0.45, 0.45);
           body.rotation.x += (tilt - body.rotation.x) * Math.min(1, dt * 8);
           me.leftArm.rotation.x = -2.4;
-          me.rightArm.rotation.x = inReach >= 0 ? -2.9 : -2.5;
+          me.rightArm.rotation.x = -2.9 + AIM.y * 0.2; // gun arm up along the aim line
           me.leftLeg.rotation.x = -0.9;
           me.rightLeg.rotation.x = -0.5;
         }
 
-        // ---- the hook gun: aim at the rope (or the target), fire the hook, reel it back on release
-        const hand = tmpA.set(0.12, b.y + 0.05, -b.f);
-        let aimF = b.vf >= 0 ? 1 : -1;
-        let aimY = 0.6;
-        const aimAt = line ? anchorPos(anchors[line.anchor], t) : inReach >= 0 ? anchorPos(anchors[inReach], t) : null;
-        if (aimAt) {
-          aimF = aimAt.f - b.f;
-          aimY = aimAt.y - b.y;
+        // ---- the hook gun: along the rope when you're on one, otherwise along the fixed aim line
+        const hand = tmpA.set(0.12, drawY + 0.05, -drawF);
+        let aimF = AIM.f;
+        let aimY = AIM.y;
+        if (line) {
+          const A = pivotOf(anchors, line, t);
+          aimF = A.f - drawF;
+          aimY = A.y - drawY;
         }
         gun.position.copy(hand);
         gun.lookAt(tmpB.set(hand.x, hand.y + aimY, hand.z - aimF));
@@ -882,19 +965,25 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         gun.updateMatrixWorld();
         const muzzleAt = tmpV.set(0, 0, -0.42).applyMatrix4(gun.matrixWorld); // (local units: scale applies)
         if (line) {
-          const A = anchorPos(anchors[line.anchor], t);
-          whip = Math.min(1, whip + rawDt * 12);
+          const A = pivotOf(anchors, line, t);
           const tipAt = tmpB.set(0, A.y, -A.f);
-          const hookAt = new THREE.Vector3().lerpVectors(muzzleAt, tipAt, whip);
+          rope.visible = hook.visible = true;
+          span(rope, muzzleAt, tipAt);
+          rope.scale.x = rope.scale.z = 0.022;
+          hook.position.copy(tipAt);
+          hook.quaternion.setFromUnitVectors(UP, tmpC.copy(tipAt).sub(muzzleAt).normalize());
+        } else if (hookFly) {
+          // the hook flying out along the aim line, trailing its cable
+          const hookAt = tmpB.set(0, hookFly.o.y + AIM.y * hookFly.s, -(hookFly.o.f + AIM.f * hookFly.s));
           rope.visible = hook.visible = true;
           span(rope, muzzleAt, hookAt);
-          rope.scale.x = rope.scale.z = 0.022;
+          rope.scale.x = rope.scale.z = 0.018;
           hook.position.copy(hookAt);
-          hook.quaternion.setFromUnitVectors(UP, hookAt.clone().sub(muzzleAt).normalize());
-          spool.rotation.x += rawDt * (whip < 1 ? 60 : 0);
+          hook.quaternion.setFromUnitVectors(UP, tmpC.copy(hookAt).sub(muzzleAt).normalize());
+          spool.rotation.x += rawDt * 60;
         } else if (reel > 0) {
-          reel = Math.max(0, reel - rawDt * 7);
-          const hookAt = new THREE.Vector3().lerpVectors(muzzleAt, lastTip, reel);
+          reel = Math.max(0, reel - rawDt * (missAt ? 1 / HOOK_RELOAD / 1.05 : 7));
+          const hookAt = tmpB.lerpVectors(muzzleAt, lastTip, reel);
           rope.visible = hook.visible = reel > 0.02;
           span(rope, muzzleAt, hookAt);
           rope.scale.x = rope.scale.z = 0.018;
@@ -903,13 +992,16 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         } else {
           rope.visible = hook.visible = false;
         }
-        // laser sight on the tip you'd hit
-        if (!line && inReach >= 0) {
-          const A = anchorPos(anchors[inReach], t);
-          laser.visible = true;
-          span(laser, muzzleAt, tmpB.set(0, A.y, -A.f));
-          laser.scale.x = laser.scale.z = 0.008;
-        } else laser.visible = false;
+        // aim line while you're free to fire: shows exactly where (and how far) the hook goes
+        if (playing && !line && !hookFly) {
+          const range = st.reach;
+          const end = tmpD.set(0, drawY + AIM.y * range, -(drawF + AIM.f * range));
+          laser.visible = laserEnd.visible = true;
+          span(laser, muzzleAt, end);
+          laser.scale.x = laser.scale.z = reload > 0 ? 0.004 : 0.007;
+          laserEnd.position.copy(end);
+          (laser.material as THREE.MeshBasicMaterial).opacity = reload > 0 ? 0.1 : 0.28;
+        } else laser.visible = laserEnd.visible = false;
 
         // ---- the fire wall
         pushHud({ fire: !playing ? 0 : fire.front !== null ? 2 : fire.heat > st.fire - 1 ? 1 : 0 });
@@ -937,46 +1029,47 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         fireLight.intensity = fireVis * (40 + Math.sin(time * 23) * 8);
         fireLight.position.set(3, 7, -fireFront + 0.5);
 
-        // first pods: show when to let go, and when to hold
-        const ropeA = line ? anchorPos(anchors[line.anchor], t) : null;
-        // letting go now: which vine ahead would the flight reach (launch included)?
-        const lands = playing && line && ropeA && anchors[target] ? releaseAny(b, anchors, target, st.reach, t, { A: ropeA, flow }) : -1;
-        const canRelease = lands >= 0;
-        // launch window cue (HUD chip): you're on the upswing in the sweet spot; shows the vines you'd fly over
-        const lq = playing && holding && ropeA ? launchQuality(b, ropeA) : 0;
-        const lh = lq >= 0.8 && canRelease ? 2 : lq > 0 ? 1 : 0;
-        const flyOver = lh === 2 ? Math.max(0, lands - target) : 0;
-        if (lh !== launchHint || flyOver !== launchSkip) {
+        // launch window cue (HUD chip): you're on the upswing in the launch window
+        const ropeA = line ? pivotOf(anchors, line, t) : null;
+        const lq = playing && (holding || firstHang) && ropeA ? launchQuality(b, ropeA) : 0;
+        const lh = lq >= 0.8 ? 2 : lq > 0 ? 1 : 0;
+        if (lh !== launchHint) {
           launchHint = lh;
-          launchSkip = flyOver;
-          pushHud({ launch: lh, skip: flyOver });
+          pushHud({ launch: lh, skip: 0 });
         }
-        if (passed < 2 && Math.floor(time * 4) % 4 === 0) {
-          const p = engine.toScreen(tmpV.set(0, b.y + 1, -b.f));
-          if (canRelease && holding) popups.current?.pop('LET GO!', p.x, p.y, { color: '#fde047', size: 'sm' });
-          else if (inReach >= 0 && !holding) popups.current?.pop('HOLD — FIRE!', p.x, p.y, { color: '#86efac', size: 'sm' });
+        // first vines: coach the two moves
+        if (passed < 3 && playing && Math.floor(time * 3) !== Math.floor((time - rawDt) * 3)) {
+          const p = engine.toScreen(tmpC.set(0, drawY + 1, -drawF));
+          if (lh > 0) popups.current?.pop('LET GO!', p.x, p.y, { color: '#fde047', size: 'sm' });
+          else if (aimNow >= 0) popups.current?.pop('TAP — FIRE!', p.x, p.y, { color: '#86efac', size: 'sm' });
         }
         // (read by automated play-tests)
-        engine.renderer.domElement.dataset.shot = !playing ? 'none' : line ? (canRelease ? 'release' : 'hang') : inReach >= 0 ? 'reach' : 'fly';
+        engine.renderer.domElement.dataset.shot = !playing ? 'none' : line ? (lh > 0 ? 'release' : 'hang') : hookFly ? 'hook' : aimNow >= 0 && reload <= 0 ? 'reach' : 'fly';
 
         // ---- camera: glide left → right with the swing, keeping you ~30% from the left
         const T = anchorPos(anchors[Math.min(target, anchors.length - 1)], t);
         const aspect = camera.aspect;
         const viewW = 2 * camDist * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * aspect;
         // look ahead by where you're heading (fast flights see further), follow you up on big launches
-        const lead = THREE.MathUtils.clamp((T.f - b.f) * 0.5 + Math.max(0, b.vf) * 0.22, 0, viewW * 0.38) + viewW * 0.06;
-        const follow = b.y > 12.5 ? THREE.MathUtils.lerp(0.3, 0.75, Math.min(1, (b.y - 12.5) / 4)) : 0.3;
-        camFocus.lerp(tmpV.set(0, THREE.MathUtils.lerp(6.8, b.y - 0.5, follow), -(b.f + lead)), 1 - Math.exp(-rawDt * 3.6));
+        const lead = THREE.MathUtils.clamp((T.f - drawF) * 0.5 + Math.max(0, b.vf) * 0.22, 0, viewW * 0.38) + viewW * 0.06;
+        const follow = drawY > 12.5 ? THREE.MathUtils.lerp(0.3, 0.75, Math.min(1, (drawY - 12.5) / 4)) : 0.3;
+        camFocus.lerp(tmpV.set(0, THREE.MathUtils.lerp(6.8, drawY - 0.5, follow), -(drawF + lead)), 1 - Math.exp(-realDt * 3.6));
         const off = feel.update(rawDt, time, 0);
         camera.position.set(camDist, camFocus.y + 1 + off.y, camFocus.z + off.x);
         camera.lookAt(camFocus);
 
-        sun.position.set(10, 24, camFocus.z + 6);
-        sun.target.position.set(0, 8, camFocus.z);
-        river.position.z = floor.position.z = camFocus.z - 150;
+        // the shadow camera follows in whole shadow-map texels, so shadows don't shimmer as you move
+        const texel = (2 * 14) / Math.max(256, sun.shadow.mapSize.y);
+        const sz = Math.round(camFocus.z / texel) * texel;
+        sun.position.set(10, 24, sz + 6);
+        sun.target.position.set(0, 8, sz);
+        // the river moves in whole texture tiles (14 m), so its ripples stay put on the water
+        river.position.z = floor.position.z = Math.round((camFocus.z - 150) / 14) * 14;
         (river.material as THREE.MeshStandardMaterial).map!.offset.y += rawDt * 0.05;
         const zNow = camFocus.z + 12;
-        if (Math.abs(zNow - farTrunks.position.z) > 100) farTrunks.position.z = farLeaves.position.z = bank.position.z = Math.round(zNow / 100) * 100;
+        // the far wall and bank are two identical 100 m halves: keep you over the middle of them
+        const wallZ = Math.round(zNow / 100) * 100 + 100;
+        if (farTrunks.position.z !== wallZ) farTrunks.position.z = farLeaves.position.z = bank.position.z = wallZ;
         shafts.forEach((sh, i) => {
           if (sh.position.z > zNow + 6) sh.position.z -= 72;
           sh.rotation.y += rawDt * 0.02 * (i % 2 ? 1 : -1);
@@ -1007,7 +1100,7 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         {stage.name}
       </span>
       {hud.fire > 0 && (
-        <span className={`px-2 py-0.5 rounded-full text-[11px] font-black animate-pulse ${hud.fire === 2 ? 'bg-orange-500 text-black' : 'bg-black/60 text-orange-300'}`} data-testid="swing-fire">
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap animate-pulse ${hud.fire === 2 ? 'bg-orange-500 text-black' : 'bg-black/60 text-orange-300'}`} data-testid="swing-fire">
           {hud.fire === 2 ? '🔥 FIRE — JUMP!' : 'MOVE!'}
         </span>
       )}
@@ -1018,8 +1111,8 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         ))}
       </span>
       {hud.launch > 0 && (
-        <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${hud.launch === 2 ? 'bg-yellow-300 text-black' : 'bg-black/60 text-yellow-200'}`} data-testid="swing-launch">
-          {hud.launch === 2 ? `⚡ LET GO!${hud.skip > 0 ? ` · OVER ${hud.skip}` : ''}` : 'LAUNCH'}
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap ${hud.launch === 2 ? 'bg-yellow-300 text-black' : 'bg-black/60 text-yellow-200'}`} data-testid="swing-launch">
+          {hud.launch === 2 ? '⚡ LET GO!' : 'LAUNCH'}
         </span>
       )}
       {hud.best > 0 && (
@@ -1044,16 +1137,18 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
       match={match}
       onExit={onExit}
       surface={surface}
-      hint="Hold to fire the hook · let go to fly · keep moving — fire is coming"
+      hint="Tap to fire the hook up the aim line · hold to swing · let go to fly"
       guide={{
         goal: 'Hook vine to vine across the river, left to right. Outrun the fire. Don’t fall in.',
         controls: [
-          { gesture: 'drag', label: 'Hold anywhere: the long-range hook fires at the vine tip in reach (green target)' },
+          { gesture: 'tap', label: 'Press anywhere to fire the hook up the aim line — it bites the first vine it crosses' },
+          { gesture: 'timing', label: 'Fire too early and it falls short (the line shows its range) — reloading costs a moment' },
+          { gesture: 'drag', label: 'Keep holding to swing on the vine' },
           { gesture: 'release', label: 'Let go to fly — you keep all your speed' },
           { gesture: 'timing', label: 'Let go in the LAUNCH window on the upswing (⚡) to be fired off with extra speed' },
           { gesture: 'chain', label: 'Fast catches build FLOW — each level makes launches stronger; hang around and it’s gone' },
           { gesture: 'avoid', label: 'Hang around and a fire wall comes from the left — hook a new vine to escape it' },
-          { gesture: 'auto', label: 'Good momentum? Stay let go and fly right over vines' },
+          { gesture: 'auto', label: 'Good momentum? Hold your fire and fly right over vines' },
         ],
         points: [
           { label: 'Every 2 m you travel', value: '1' },
@@ -1064,11 +1159,11 @@ export default function CanopySwing3DGame({ avatar, onFinish, seed, rival, match
         ends: 'Slow → Middle → Final → Crazy · the fire or one splash ends the run',
       }}
       tutorial={[
-        { icon: <Hand className="w-6 h-6" />, label: 'Hold = fire hook' },
+        { icon: <Hand className="w-6 h-6" />, label: 'Tap = fire hook' },
         { icon: <Crosshair className="w-6 h-6" />, label: 'Let go = fly far' },
         { icon: <Flame className="w-6 h-6" />, label: 'Outrun the fire' },
       ]}
-      scoring="You carry a hook gun. Hold anywhere on the screen and it fires a hook on a rope at the tip of the nearest vine in reach — the target at the bottom of that vine turns green — and you swing on it for as long as you hold. Let go to fly off with all the speed you had — flights are long and floaty, and the swing always flows forward. Let go in the LAUNCH window on the upswing (the ⚡ cue, which also shows how many vines you'll fly over) and you're fired off the vine with extra speed and lift — a PERFECT LAUNCH is worth +1. Fast catches after real flights build FLOW (up to 5 bars), and every bar makes your launches stronger, so a skilled run keeps speeding up and flies over three, four or more vines (+2 for every vine you fly right over). Hang on one vine too long or stall and your flow is lost. A swing fast enough to loop lets go by itself at the top, and if you fall with nothing ahead in reach, the hook can still catch the vine behind you. Don’t hang around: after a few seconds without a new catch a wall of fire sweeps in from the left. Hook a new vine before it reaches you and it dies back; if it touches you, the run is over. Lily pads on the water bounce you back up. Your score counts up with the distance you travel (1 point every 2 m), plus +3 per berry — fly fast, far and over the vines. One splash ends the run too. Stages: Slow, Middle, Final, Crazy. Same jungle for every player; your best is saved on this device."
+      scoring="You carry a hook gun that always fires at the same angle, up and forward along the faint aim line. Press anywhere to fire: the hook flies out and bites the first hanging vine it crosses (or the gem at a vine tip it passes close to). The aim line ends where the rope runs out — fire too early and the hook falls short, and it takes a moment to reel back in before you can fire again. Keep holding to swing; let go to fly off with all the speed you had. Where the hook bites matters: high on a vine gives a long, deep swing, near the tip a short, snappy one. Let go in the LAUNCH window on the upswing (the ⚡ cue) and you're fired off the vine with extra speed and lift — a PERFECT LAUNCH is worth +1. Fast catches after real flights build FLOW (up to 5 bars), and every bar makes your launches stronger, so a skilled run keeps speeding up and flies over several vines (+2 for every vine you fly right over). Hang on one vine too long and your flow is lost, and after a few seconds without a new catch a wall of fire sweeps in from the left — hook a new vine before it reaches you. Lily pads on the water bounce you back up. Your score counts up with the distance you travel (1 point every 2 m), plus +3 per berry. One splash ends the run. Stages: Slow, Middle, Final, Crazy — the catch zone tightens as you go. Same jungle for every player; your best is saved on this device."
     />
   );
 }

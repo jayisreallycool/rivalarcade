@@ -33,6 +33,9 @@ export const pushConfigured = () => !!(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY 
 export function pushUrl(type: string, ref: string) {
   if (type === 'room' && /^[A-HJ-NP-Z2-9]{6}$/.test(ref)) return `/?room=${ref}`;
   if (type === 'friend') return '/?open=friends';
+  if (type === 'spin') return '/?open=spin';
+  if (type === 'streak') return '/?open=rewards';
+  if (type === 'cup') return '/?open=cups';
   return '/?open=results';
 }
 

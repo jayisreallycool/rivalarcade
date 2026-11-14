@@ -90,11 +90,25 @@ function App() {
       if (room && /^[A-HJ-NP-Z2-9]{6}$/.test(room)) window.dispatchEvent(new CustomEvent('ra:open-room', { detail: room }));
       const o = p.get('open');
       if (o === 'results') setTab('results');
+      if (o === 'cups') {
+        setTab('leagues');
+        setLeagueSeg('cups');
+      }
+      if (o === 'rewards') {
+        setTab('rewards');
+        setRewardSeg('challenges');
+      }
+      if (o === 'spin') {
+        setTab('play');
+        setTimeout(() => window.dispatchEvent(new Event('ra:open-spin')), 300);
+      }
       if (o === 'friends') {
         setTab('profile');
         setProfileSeg('friends');
       }
     };
+    const fromApp = (e: Event) => typeof (e as CustomEvent).detail === 'string' && route((e as CustomEvent).detail);
+    window.addEventListener('ra:route', fromApp);
     const fromWorker = (e: MessageEvent) => {
       if (e.data?.type === 'ra-open' && typeof e.data.url === 'string') route(e.data.url);
     };
@@ -111,6 +125,7 @@ function App() {
     }
     return () => {
       window.removeEventListener('ra:open-room', open);
+      window.removeEventListener('ra:route', fromApp);
       navigator.serviceWorker?.removeEventListener('message', fromWorker);
     };
   }, []);

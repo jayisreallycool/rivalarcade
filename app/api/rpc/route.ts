@@ -6,6 +6,7 @@ import { deviceCount, flushPush, pushConfigured, subscribe, unsubscribe, vapidPu
 import type { Store } from '@/lib/server/store';
 import { gameDispatch, int, str } from '@/lib/server/dispatch';
 import { serverEvent } from '@/lib/server/insights';
+import { afterCall, sweepReminders, sweepSoon } from '@/lib/server/reminders';
 import { caller, cashMode, clock, engine, errorResponse, geo, json, siteOrigin, stripe, testBackend, vetPhone } from '@/lib/server/backend';
 
 const CALLS = new Map<string, number[]>();
@@ -89,6 +90,13 @@ export async function POST(req: Request) {
     // Presence: every signed-in call keeps the player "online" (after the response; at most one read per 2 min).
     after(() => new Social(eng).touch(uid).catch(() => {}));
 
+    // Reminders that came due (spin ready, streak ending, cup closing) — at most once a minute per instance.
+    if (sweepSoon(Date.now()))
+      after(async () => {
+        const r = await sweepReminders(eng.store, Date.now()).catch((e) => console.error('[reminders]', e));
+        if (r && r.sent) await sendQueuedPushes(eng.store);
+      });
+
     // Anything this call queued for players' devices goes out once the response is sent.
     after(() => {
       if (!pushQueue.pending) return;
@@ -146,6 +154,7 @@ export async function POST(req: Request) {
         if (out !== undefined) {
           const ev = SERVER_EVENT_OF[fn];
           if (ev) after(() => serverEvent(eng.store, ev, typeof args.game === 'string' ? args.game : undefined));
+          if (fn === 'spin' || fn === 'claimLogin' || fn === 'joinCup') after(() => afterCall(eng.store, uid, fn, args, Date.now()));
           return json(out);
         }
         break;

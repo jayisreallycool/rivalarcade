@@ -439,6 +439,7 @@ export default function ProfileView() {
                 [
                   ['publicProfile', 'Public profile', 'Off: only friends see your stats and history.'],
                   ['showActivity', 'Share activity with friends', 'Wins, rank-ups and new cosmetics.'],
+                  ['reminders', 'Reminder notifications', 'Lucky Spin ready, login streak ending, cup closing.'],
                 ] as const
               ).map(([k, label, hint]) => (
                 <label key={k} className="flex items-center justify-between gap-3 py-1">

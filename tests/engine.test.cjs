@@ -818,6 +818,55 @@ async function play(uid, cid, score, secs = 61) {
     ok('device push: queued in the same transaction, sent once, dead devices removed, push hosts only');
   }
 
+  // reminder pushes
+  {
+    const REM = require('../.test-build/server/reminders');
+    const PUSH = require('../.test-build/server/push');
+    const dev = { endpoint: 'https://fcm.googleapis.com/fcm/send/remindxxxxxxxxxxxx', keys: { p256dh: 'C'.repeat(87), auth: 'b'.repeat(22) } };
+    await PUSH.subscribe(store, 'b', dev, 'test', t);
+    await PUSH.flushPush(store, async () => {}); // empty the outbox
+    const outbox = () => [...store.docs.keys()].filter((k) => k.startsWith('pushOutbox/') && k.includes('remind_'));
+    // spin ready
+    let bu = await store.get('users/b');
+    bu.spin = { nextAt: t + 5 * 3600_000, total: 1 };
+    store.docs.set('users/b', bu);
+    await REM.afterCall(store, 'b', 'spin', {}, t);
+    assert.ok(await store.get('reminders/b_spin'), 'spin reminder scheduled');
+    assert.strictEqual((await REM.sweepReminders(store, t + 3600_000)).sent, 0, 'not due yet');
+    assert.strictEqual((await REM.sweepReminders(store, t + 5 * 3600_000 + 1000)).sent, 1, 'sent when the spin is ready');
+    assert.strictEqual(outbox().length, 1, 'queued for the device');
+    assert.ok(!(await store.get('reminders/b_spin')), 'sent once');
+    // already spun again → skipped
+    await REM.schedule(store, 'b', 'spin', t + 10);
+    bu = await store.get('users/b');
+    bu.spin = { nextAt: t + 9 * 3600_000, total: 2 };
+    store.docs.set('users/b', bu);
+    assert.strictEqual((await REM.sweepReminders(store, t + 6 * 3600_000)).sent, 0, 'skipped when the player spun again since');
+    // streak: due 20:00 UTC tomorrow, skipped if claimed
+    bu = await store.get('users/b');
+    bu.login = { last: utcDay(t), streak: 4 };
+    store.docs.set('users/b', bu);
+    await REM.afterCall(store, 'b', 'claimLogin', {}, t);
+    const due = (await store.get('reminders/b_streak')).due;
+    assert.strictEqual(new Date(due).toISOString(), `${utcDay(t + 86400_000)}T20:00:00.000Z`);
+    assert.strictEqual((await REM.sweepReminders(store, due + 60_000)).sent, 1, 'streak reminder sent the next evening');
+    // turned off in settings → nothing
+    await eng.setSettings('b', { publicProfile: true, showActivity: true, reminders: false });
+    await REM.schedule(store, 'b', 'spin', t);
+    bu = await store.get('users/b');
+    bu.spin = { nextAt: t, total: 2 };
+    store.docs.set('users/b', bu);
+    assert.strictEqual((await REM.sweepReminders(store, t + 1000)).sent, 0, 'reminders off → none sent');
+    await eng.setSettings('b', { publicProfile: true, showActivity: true, reminders: true });
+    // no device → nothing; stale → dropped
+    await REM.schedule(store, 'c', 'spin', t);
+    assert.strictEqual((await REM.sweepReminders(store, t + 1000)).sent, 0, 'players without a device get none');
+    await REM.schedule(store, 'b', 'spin', t - 5 * 3600_000);
+    assert.strictEqual((await REM.sweepReminders(store, t)).sent, 0, 'hours-late reminders dropped');
+    await PUSH.unsubscribe(store, 'b', dev.endpoint);
+    ok('reminders: spin ready / streak ending sent on time, once, re-checked, opt-out + device + staleness respected');
+  }
+
   // analytics + error monitoring
   {
     const INS = require('../.test-build/server/insights');

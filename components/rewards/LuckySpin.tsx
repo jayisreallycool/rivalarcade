@@ -56,6 +56,12 @@ export function useSpinStatus() {
 export function LuckySpinCard() {
   const { ready, left, free, phase } = useSpinStatus();
   const [open, setOpen] = useState(false);
+  // "Your Lucky Spin is ready" notification tapped → open the wheel.
+  useEffect(() => {
+    const go = () => setOpen(true);
+    window.addEventListener('ra:open-spin', go);
+    return () => window.removeEventListener('ra:open-spin', go);
+  }, []);
   if (phase !== 'ready') return null;
   return (
     <>

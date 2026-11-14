@@ -1,5 +1,8 @@
 import { caller, clientIp, engine, errorResponse, json, siteOrigin, testBackend } from '@/lib/server/backend';
 import { HEARTBEAT_MS, heartbeat, leave, onlineCount, validSid } from '@/lib/server/presence';
+import { sweepReminders, sweepSoon } from '@/lib/server/reminders';
+import { flushPush, webPushSender } from '@/lib/server/push';
+import { after } from 'next/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,6 +34,13 @@ export async function POST(req: Request) {
       await leave(eng.store, sid);
       return json({ ok: true });
     }
+
+    // Heartbeats arrive all the time, so they also send reminders that came due (once a minute).
+    if (sweepSoon(now))
+      after(async () => {
+        const r = await sweepReminders(eng.store, Date.now()).catch(() => null);
+        if (r?.sent && !testBackend()) await flushPush(eng.store, await webPushSender()).catch(() => null);
+      });
 
     const ip = clientIp(req) ?? 'local';
     if (sessionsByIp.size > 20_000) sessionsByIp.clear();

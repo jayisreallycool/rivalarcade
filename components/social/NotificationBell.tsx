@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { userStore, useUserStore } from '@/lib/user-store';
 import PushToggle from './PushToggle';
-import { Bell, Swords, UserPlus, TrendingUp, Award, X, Loader2, Radio, ShieldAlert } from 'lucide-react';
+import { Bell, Swords, UserPlus, TrendingUp, Award, X, Loader2, Radio, ShieldAlert, Gift, Flame, Trophy } from 'lucide-react';
 
 interface Note {
   id: string;
@@ -22,7 +22,15 @@ const ICON: Record<string, React.ReactNode> = {
   challenge: <Swords className="w-4 h-4 text-[var(--ra-gold)]" />,
   room: <Radio className="w-4 h-4 text-rose-400" />,
   security: <ShieldAlert className="w-4 h-4 text-amber-300" />,
+  spin: <Gift className="w-4 h-4 text-amber-300" />,
+  streak: <Flame className="w-4 h-4 text-orange-400" />,
+  cup: <Trophy className="w-4 h-4 text-amber-300" />,
+  referral: <UserPlus className="w-4 h-4 text-emerald-300" />,
+  clan: <UserPlus className="w-4 h-4 text-cyan-300" />,
+  bracket: <Trophy className="w-4 h-4 text-cyan-300" />,
 };
+/** Reminder notes open the right screen (handled by the app shell's "ra:route" listener). */
+const OPENS: Record<string, [string, string]> = { spin: ['/?open=spin', 'Spin'], streak: ['/?open=rewards', 'Claim'], cup: ['/?open=cups', 'Play'], bracket: ['/?open=cups', 'View'], clan: ['/?open=friends', 'View'] };
 const ago = (t: number, now: number) => {
   const m = Math.max(1, Math.round((now - t) / 60000));
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
@@ -115,6 +123,18 @@ export default function NotificationBell() {
                       data-testid="note-join-room"
                     >
                       Join
+                    </button>
+                  )}
+                  {OPENS[n.type] && (
+                    <button
+                      onClick={() => {
+                        setOpen(false);
+                        window.dispatchEvent(new CustomEvent('ra:route', { detail: OPENS[n.type][0] }));
+                      }}
+                      className="self-center h-7 px-3 rounded-full ra-gold-btn text-[11px] font-black shrink-0"
+                      data-testid={`note-open-${n.type}`}
+                    >
+                      {OPENS[n.type][1]}
                     </button>
                   )}
                   <span className="text-[10px] text-white/35 shrink-0">{ago(n.at, now)}</span>

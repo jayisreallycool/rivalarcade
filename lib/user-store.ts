@@ -147,7 +147,7 @@ export interface UserState {
   achievements: Achievement[];
   rank: RankState;
   friendsCount: number;
-  settings: { publicProfile: boolean; showActivity: boolean };
+  settings: { publicProfile: boolean; showActivity: boolean; reminders: boolean };
   isAdmin: boolean;
   /** owner (everything) or moderator (players & reports); null for players. Display only — the server decides. */
   adminRole: 'owner' | 'moderator' | null;
@@ -237,7 +237,7 @@ function emptyState(phase: Phase): UserState {
     achievements: [],
     rank: { rating: START_RATING, tier: 'silver', tierName: 'Silver', placed: false, placementLeft: PLACEMENT_MATCHES, next: 'Gold', nextAt: 1250, progress: 0.5, peak: START_RATING, season: '', history: [], seasons: [], gameRatings: {} },
     friendsCount: 0,
-    settings: { publicProfile: true, showActivity: true },
+    settings: { publicProfile: true, showActivity: true, reminders: true },
     isAdmin: false,
     adminRole: null,
     memberSince: null,
@@ -763,7 +763,7 @@ class UserStore {
     if (this.isGuest) throw new ApiError('sign_in_required', 401);
     return this.call<T>(fn, args);
   }
-  async setSettings(settings: { publicProfile: boolean; showActivity: boolean }) {
+  async setSettings(settings: UserState['settings']) {
     this.set({ settings });
     await this.call('setSettings', settings);
     await this.refresh();

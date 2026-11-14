@@ -1,6 +1,7 @@
 'use client';
 
 import { userStore } from '@/lib/user-store';
+import { track } from './insights';
 
 /**
  * Device push notifications (Web Push). Works in Chrome/Edge/Firefox/Android and Safari on Mac;
@@ -49,6 +50,7 @@ export async function enablePush(): Promise<PushState> {
   await navigator.serviceWorker.ready;
   const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(s.publicKey) }));
   await userStore.social('pushSubscribe', { subscription: sub.toJSON() });
+  track('push_enabled');
   return 'on';
 }
 

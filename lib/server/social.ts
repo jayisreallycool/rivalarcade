@@ -8,6 +8,7 @@ import { BUILT_IN, cleanCatalogEdit, invalidateCatalog, loadCatalog, mergeItem, 
 import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
 import { onlineCount } from './presence';
+import { insights, resolveError } from './insights';
 import { ECONOMY } from '../economy';
 
 /**
@@ -366,6 +367,19 @@ export class Social {
   }
 
   /** Platform metrics computed from stored records (no estimates). */
+  /** Analytics + error monitoring (lib/server/insights.ts). Moderators can view; owners resolve. */
+  async adminInsights(uid: string, days: number) {
+    this.admin(uid);
+    return await insights(this.eng.store, days, this.now);
+  }
+
+  async adminResolveError(uid: string, id: string) {
+    this.admin(uid, 'owner');
+    if (!(await resolveError(this.eng.store, id))) fail('not_found', 404);
+    await this.eng.store.run(async (tx) => this.audit(tx, uid, 'resolve_error', id, {}));
+    return { ok: true };
+  }
+
   async adminOverview(uid: string) {
     this.admin(uid);
     const now = this.now;
@@ -890,6 +904,10 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       return await so.adminBroadcast(uid, s(args.title, 'title', 60), s(args.body, 'body', 280), args.audience === 'active' ? 'active' : 'all', args.push === true);
     case 'adminBroadcasts':
       return { rows: await so.adminBroadcasts(uid) };
+    case 'adminInsights':
+      return await so.adminInsights(uid, Number(args.days) || 14);
+    case 'adminResolveError':
+      return await so.adminResolveError(uid, s(args.id, 'id', 40));
     case 'adminNotice':
       await so.adminNotice(uid, typeof args.text === 'string' ? args.text.trim().slice(0, 160) : '', args.level === 'warning' ? 'warning' : 'info', Number(args.hours) || 24);
       return { ok: true };

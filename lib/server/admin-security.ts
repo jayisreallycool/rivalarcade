@@ -51,6 +51,7 @@ const MODERATOR_FNS = new Set([
   'adminAudit',
   'adminCatalog',
   'adminBroadcasts',
+  'adminInsights',
 ]);
 
 /** Read-only calls (everything else counts against the change limit). */
@@ -66,6 +67,7 @@ const READ_FNS = new Set([
   'adminCatalog',
   'adminSales',
   'adminBroadcasts',
+  'adminInsights',
 ]);
 
 export const isAdminFn = (fn: string) => /^admin[A-Z]/.test(fn);

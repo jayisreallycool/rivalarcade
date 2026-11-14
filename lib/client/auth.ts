@@ -7,6 +7,7 @@
  * code 123456, so the whole flow can be tested without sending real texts.
  */
 import type { Auth, ConfirmationResult, RecaptchaVerifier, User } from 'firebase/auth';
+import { track } from './insights';
 
 export interface Session {
   uid: string;
@@ -76,6 +77,7 @@ export function hasGuestProgress() {
 }
 const guestListeners = new Set<() => void>();
 export function startGuest() {
+  track('guest_start');
   try {
     localStorage.setItem(GUEST_FLAG, '1');
   } catch {

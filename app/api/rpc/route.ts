@@ -5,6 +5,7 @@ import { AppError, CONFIG, notify, pushQueue } from '@/lib/server/engine';
 import { deviceCount, flushPush, pushConfigured, subscribe, unsubscribe, vapidPublicKey, webPushSender, type Sender } from '@/lib/server/push';
 import type { Store } from '@/lib/server/store';
 import { gameDispatch, int, str } from '@/lib/server/dispatch';
+import { serverEvent } from '@/lib/server/insights';
 import { caller, cashMode, clock, engine, errorResponse, geo, json, siteOrigin, stripe, testBackend, vetPhone } from '@/lib/server/backend';
 
 const CALLS = new Map<string, number[]>();
@@ -23,6 +24,18 @@ async function sendQueuedPushes(store: Store) {
   }
 }
 let lastSweep = 0;
+
+/** Successful calls that count as product events (Admin → Insights). */
+const SERVER_EVENT_OF: Record<string, string> = {
+  completeProfile: 'signup',
+  claimGuestProgress: 'guest_saved',
+  buyItem: 'purchase_item',
+  submitPractice: 'run_submitted',
+  submitContestScore: 'run_submitted',
+  joinCup: 'cup_join',
+  joinContest: 'cup_join',
+  spin: 'spin',
+};
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -130,7 +143,11 @@ export async function POST(req: Request) {
       }
       default: {
         const out = (await gameDispatch(eng, uid, fn, args, cashOpts)) ?? (await socialDispatch(eng, uid, fn, args));
-        if (out !== undefined) return json(out);
+        if (out !== undefined) {
+          const ev = SERVER_EVENT_OF[fn];
+          if (ev) after(() => serverEvent(eng.store, ev, typeof args.game === 'string' ? args.game : undefined));
+          return json(out);
+        }
         break;
       }
       // ------------------------------------------------------------- cash (Stripe)

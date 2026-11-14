@@ -818,6 +818,37 @@ async function play(uid, cid, score, secs = 61) {
     ok('device push: queued in the same transaction, sent once, dead devices removed, push hosts only');
   }
 
+  // analytics + error monitoring
+  {
+    const INS = require('../.test-build/server/insights');
+    const now = t;
+    await INS.recordClient(store, { sid: 'devA_aaaaaaaaaaaaaaaaaaaaaa', uid: null, events: [{ n: 'app_open' }, { n: 'game_start', g: 'neon_dash' }, { n: 'game_finish', g: 'neon_dash' }, { n: 'evil<script>' }, { n: 'game_start', g: '../../x' }] }, now);
+    await INS.recordClient(store, { sid: 'devA_aaaaaaaaaaaaaaaaaaaaaa', uid: null, events: [{ n: 'app_open' }] }, now);
+    await INS.recordClient(store, { sid: 'devB_bbbbbbbbbbbbbbbbbbbbbb', uid: 'a', events: [{ n: 'game_start', g: 'neon_dash' }] }, now);
+    await INS.serverEvent(store, 'signup', undefined, now);
+    await INS.serverEvent(store, 'app_open', undefined, now); // client-only name: ignored from the server
+    const fp1 = INS.fingerprint('Cannot read properties of undefined (reading 42)', 'TypeError\n    at draw (https://x.app/_next/static/chunks/a.js?v=1:10:20)');
+    const fp2 = INS.fingerprint('Cannot read properties of undefined (reading 7)', 'TypeError\n    at draw (https://y.app/_next/static/chunks/a.js?v=2:99:1)');
+    assert.strictEqual(fp1, fp2, 'same bug → same fingerprint despite numbers, hosts and line numbers');
+    await INS.recordError(store, { msg: 'Boom 1', stack: 'at f (a.js:1:2)', game: 'neon_dash', ua: 'iPhone Safari/1' }, 'client', now);
+    await INS.recordError(store, { msg: 'Boom 2', stack: 'at f (a.js:5:9)', game: 'neon_dash', ua: 'iPhone Safari/1' }, 'client', now + 1);
+    const r = await INS.insights(store, 7, now);
+    const last = r.series[r.series.length - 1];
+    assert.strictEqual(last.dau, 2, 'two devices active today (repeat visits count once)');
+    assert.strictEqual(last.guests, 1);
+    assert.strictEqual(r.totals.app_open, 2);
+    assert.strictEqual(r.totals['game_start:neon_dash'], 2);
+    assert.strictEqual(r.totals.signup, 1);
+    assert.ok(!('evil<script>' in r.totals) && !Object.keys(r.totals).some((k) => k.includes('..')), 'unknown events and bad game names dropped');
+    assert.strictEqual(r.errors.length, 1, 'duplicate crashes grouped');
+    assert.strictEqual(r.errors[0].count, 2);
+    await INS.resolveError(store, r.errors[0].id);
+    assert.strictEqual((await INS.insights(store, 7, now)).errors.length, 0, 'resolved errors hidden');
+    await INS.recordError(store, { msg: 'Boom 3', stack: 'at f (a.js:1:2)' }, 'client', now + 2);
+    assert.strictEqual((await INS.insights(store, 7, now)).errors[0].count, 1, 'a fixed bug that comes back reappears with a fresh count');
+    ok('insights: events allow-listed, DAU per device, crashes grouped by fingerprint, resolve + regressions');
+  }
+
   // ledger is complete: balance = sum of entries
   for (const uid of ['a', 'b', 'c', 'd', 'g']) {
     const u = await store.get(`users/${uid}`);

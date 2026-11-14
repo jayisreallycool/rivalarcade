@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { LayoutDashboard, Users, ShieldAlert, ShoppingBag, BarChart3, Coins, Megaphone, ScrollText, Lock, RefreshCw, ArrowLeft, LogOut, Download } from 'lucide-react';
+import { LayoutDashboard, Users, ShieldAlert, ShoppingBag, BarChart3, Coins, Megaphone, ScrollText, Lock, RefreshCw, Activity, ArrowLeft, LogOut, Download } from 'lucide-react';
 import { useUserStore, userStore, errorText, ApiError } from '@/lib/user-store';
 import { RARITY, RARITY_ORDER, SHOP_ITEMS, findItem } from '@/lib/cosmetics-catalog';
 import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
@@ -11,13 +11,15 @@ import { SalesAdmin, downloadCsv } from '@/components/admin/CatalogAdmin';
 import { api, Btn, Card, ConsoleProvider, Empty, n, Pill, Spinner, Stat } from './ui';
 import PlayersPanel from './PlayersPanel';
 import ItemsPanel from './ItemsPanel';
+import InsightsPanel from './InsightsPanel';
 import { AuditPanel, BroadcastPanel, EconomyPanel, ModerationPanel, SecurityPanel } from './panels';
 
-type Page = 'dashboard' | 'players' | 'moderation' | 'items' | 'sales' | 'economy' | 'broadcast' | 'audit' | 'security';
+type Page = 'dashboard' | 'insights' | 'players' | 'moderation' | 'items' | 'sales' | 'economy' | 'broadcast' | 'audit' | 'security';
 type Me = { uid: string; role: 'owner' | 'moderator'; sessionAgeMs: number; sessionLeftMs: number; ip: string | null };
 
 const NAV: { id: Page; label: string; icon: React.ElementType; owner?: boolean; group: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+  { id: 'insights', label: 'Insights & errors', icon: Activity, group: 'Overview' },
   { id: 'players', label: 'Players', icon: Users, group: 'Community' },
   { id: 'moderation', label: 'Moderation', icon: ShieldAlert, group: 'Community' },
   { id: 'broadcast', label: 'Broadcast', icon: Megaphone, owner: true, group: 'Community' },
@@ -154,6 +156,7 @@ function Shell() {
 
         <main className="px-4 lg:px-8 py-6 max-w-[1200px]">
           {current.id === 'dashboard' && <Dashboard owner={owner} go={go} />}
+          {current.id === 'insights' && <InsightsPanel owner={owner} />}
           {current.id === 'players' && <PlayersPanel owner={owner} openUid={openUid} />}
           {current.id === 'moderation' && <ModerationPanel onOpenPlayer={openPlayer} />}
           {current.id === 'items' && <ItemsPanel owner={owner} />}

@@ -9,6 +9,7 @@ import { timingSafeEqual } from 'crypto';
 import { AppError, Engine } from './engine';
 import { MemoryStore, type Store } from './store';
 import { FirestoreStore, adminAuth, firebaseConfigured } from './firestore-store';
+import { serverError } from './insights';
 
 // Server-only: refuse to load in a browser bundle (keeps keys and admin code off the client).
 if (typeof window !== 'undefined') throw new Error('lib/server is server-only');
@@ -138,5 +139,11 @@ export function errorResponse(e: unknown) {
   const msg = e instanceof Error ? e.message : String(e);
   if (/already exists|ALREADY_EXISTS/i.test(msg)) return json({ error: 'duplicate' }, 409);
   console.error('[api]', e);
+  // Shows up under Admin → Insights → Errors.
+  try {
+    void serverError(engine().store, e, 'api');
+  } catch {
+    // no store configured
+  }
   return json({ error: 'server_error' }, 500);
 }

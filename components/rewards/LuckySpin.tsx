@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { track } from '@/lib/client/insights';
 import { Coins, Gem, ShoppingBag, Star, Shield, Gift, RefreshCw, Zap, Crown, X, Info, Sparkles } from 'lucide-react';
 import { useUserStore, userStore, errorText, type SpinResult } from '@/lib/user-store';
 import { SPIN_SEGMENTS, oddsText, type SpinSegment } from '@/lib/spin';
@@ -97,6 +98,7 @@ const ease = (t: number) => 1 - Math.pow(1 - t, 4);
 
 export function LuckySpinModal({ onClose }: { onClose: () => void }) {
   const s = useUserStore();
+  useEffect(() => track('spin_open'), []);
   const { ready, left } = useSpinStatus();
   const [angle, setAngle] = useState(0);
   const [busy, setBusy] = useState(false);

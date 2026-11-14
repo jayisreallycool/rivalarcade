@@ -9,6 +9,7 @@ import { enableSafeMode, gpuInfo, isSafeMode } from '@/lib/engine/quality';
 import { ENGINE_FAILURE_EVENT, type EngineFailureDetail } from '@/lib/engine/GameEngine';
 import { isIOS, enterGameFullscreen, exitGameFullscreen } from '@/lib/fullscreen';
 import { TEST_AUTH } from '@/lib/client/auth';
+import { reportError, setCurrentGame, track } from '@/lib/client/insights';
 import { MatchExtrasContext } from './GameShell';
 import ResultScreen from './ResultScreen';
 import { X, Swords, Users, Trophy, Loader2 } from 'lucide-react';
@@ -24,6 +25,7 @@ class GameErrorBoundary extends React.Component<{ onRetry: () => void; onClose: 
   }
   componentDidCatch(error: Error) {
     console.warn('[RivalArcade] game crashed', error);
+    reportError(error, 'game_crash');
   }
   render() {
     const { error } = this.state;
@@ -128,10 +130,21 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   // Enter the match on the server (charges the entry, returns the secret seed).
   // Hold guest "save your progress" pop-ups until the player leaves the game.
   useEffect(() => userStore.holdGuestNudge(), []);
+  // Analytics: which games get opened, played to the end or abandoned (Admin → Insights).
+  const finished = useRef(false);
+  useEffect(() => {
+    track('game_open', gameId.replace(/-/g, '_'));
+    setCurrentGame(gameId.replace(/-/g, '_'));
+    return () => {
+      if (!finished.current) track('game_quit', gameId.replace(/-/g, '_'));
+      setCurrentGame(null);
+    };
+  }, [gameId]);
   useEffect(() => {
     let dead = false;
     (async () => {
       try {
+        track('game_start', gameId.replace(/-/g, '_'));
         if (isPractice) {
           const r = await userStore.call<{ runToken: string; seed: number }>('startPractice', { gameId });
           if (!dead) setPhase({ k: 'play', runToken: r.runToken, seed: r.seed, contestId: null });
@@ -220,6 +233,8 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
             setContestResult({ contestId, score: r.score, flagged: r.flagged, breakdown });
           }
           setPhase({ k: 'done' });
+          finished.current = true;
+          track('game_finish', gameId.replace(/-/g, '_'));
           void userStore.refresh();
           return;
         } catch (e) {
@@ -232,7 +247,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
       }
       setPhase({ k: 'error', msg: 'Couldn’t reach the server to submit your score. Your match stays open — check History in a moment.' });
     },
-    [phase],
+    [phase, gameId],
   );
 
   const playAgain = () => {

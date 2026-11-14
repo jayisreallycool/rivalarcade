@@ -4,6 +4,7 @@ import '@fontsource-variable/nunito';
 import './globals.css';
 import { headers } from 'next/headers';
 import { SITE_URL } from '@/lib/site';
+import Insights from '@/components/insights/Insights';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -64,6 +65,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
           }}
         />
         {children}
+        <Insights vercel={!!process.env.VERCEL} />
       </body>
     </html>
   );

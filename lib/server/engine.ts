@@ -188,7 +188,7 @@ export interface UserDoc {
   gameRatings?: Record<string, number>;
   /** Wins this ISO week / month (for weekly & monthly boards). */
   period?: { wk: string; wkWins: number; mo: string; moWins: number };
-  settings?: { publicProfile: boolean; showActivity: boolean };
+  settings?: { publicProfile: boolean; showActivity: boolean; reminders?: boolean };
   friendsCount?: number;
   role?: 'admin';
   /** Has any risk flag (indexable for the moderation queue). */
@@ -267,6 +267,9 @@ export interface ContestDoc {
   challenger?: string | null;
   /** Live room that started this contest (synchronized start). */
   live?: string | null;
+  /** Rating of the player who opened it (Quick Match pairs players of similar skill). */
+  hostRating?: number;
+  hostName?: string;
 }
 
 export interface EntryDoc {
@@ -862,12 +865,54 @@ export class Engine {
           id: uuid(), kind, gameId, currency, entry, size: kind === 'h2h' ? 2 : 5, rakeBps: entry === 0 ? 0 : CONFIG.rakeBps, payoutBps: payoutBps(kind),
           status: 'open', openKey: key, activeCloses: now + CONFIG.contestHours * 3_600_000, title: null, badge: null, description: null, templateId: null, prizeItem: null,
           freePool: kind === 'h2h' ? 40 : 120, startsAt: now, closesAt: now + CONFIG.contestHours * 3_600_000, createdAt: now, settledAt: null, count: 0, players: [], devices: [],
+          hostRating: u.rating, hostName: u.username ?? undefined,
         };
         tx.create(P.seed(c.id), { seed: newSeed() });
       }
       this.addEntry(tx, u, c, now, isNew);
       putUser(tx, u, now);
       return { contestId: c.id };
+    });
+  }
+
+  /**
+   * Quick Match: one tap → a free 1v1 against the closest-rated rival who is waiting in any
+   * game (preferring the game asked for, if any). Nobody waiting → opens a new duel in that
+   * game (or one of the player's favourites) for the next Quick Match player to take.
+   */
+  async quickMatch(uid: string, prefer?: string | null) {
+    if (prefer && !GAME_RULES[prefer]) fail('unknown_game');
+    const now = this.now;
+    const games = Object.keys(GAME_RULES);
+    return this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      rate(u, 'join', 30, 600_000, now);
+      const keys = games.map((g) => matchKey('h2h', g, 'coins', 0));
+      const rows: ContestDoc[] = [];
+      for (let i = 0; i < keys.length; i += 10) rows.push(...(await tx.query<ContestDoc>('contests', { where: [['openKey', 'in', keys.slice(i, i + 10)]], limit: 40 })).map((r) => r.data));
+      const gap = (c: ContestDoc) => Math.abs((c.hostRating ?? u.rating) - u.rating);
+      const cost = (c: ContestDoc) => gap(c) + (prefer && c.gameId !== prefer ? 150 : 0) + Math.min(100, (now - c.createdAt) / 3_600_000) * -1; // older waits get a small boost
+      const pool = rows.filter((c) => c.status === 'open' && !c.invite && c.closesAt > now + 600_000 && !c.players.includes(uid) && !c.devices.some((d) => u.devices.includes(d)) && gap(c) <= 400).sort((a, b) => cost(a) - cost(b));
+      let c = pool[0];
+      const found = !!c;
+      if (!c) {
+        const favourites = Object.entries(u.highScores ?? {})
+          .filter(([g]) => GAME_RULES[g])
+          .map(([g]) => g);
+        const pickFrom = favourites.length ? favourites : games;
+        const gameId = prefer ?? pickFrom[globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % pickFrom.length];
+        c = {
+          id: uuid(), kind: 'h2h', gameId, currency: 'coins', entry: 0, size: 2, rakeBps: 0, payoutBps: payoutBps('h2h'),
+          status: 'open', openKey: matchKey('h2h', gameId, 'coins', 0), activeCloses: now + CONFIG.contestHours * 3_600_000, title: null, badge: null, description: null, templateId: null, prizeItem: null,
+          freePool: 40, startsAt: now, closesAt: now + CONFIG.contestHours * 3_600_000, createdAt: now, settledAt: null, count: 0, players: [], devices: [],
+          hostRating: u.rating, hostName: u.username ?? undefined,
+        };
+        tx.create(P.seed(c.id), { seed: newSeed() });
+      }
+      const rival = found ? { username: c.hostName ?? 'A rival', rating: c.hostRating ?? null } : null;
+      this.addEntry(tx, u, c, now, !found);
+      putUser(tx, u, now);
+      return { contestId: c.id, gameId: c.gameId, found, rival };
     });
   }
 
@@ -1620,11 +1665,11 @@ export class Engine {
     });
   }
 
-  async setSettings(uid: string, settings: { publicProfile: boolean; showActivity: boolean }) {
+  async setSettings(uid: string, settings: { publicProfile: boolean; showActivity: boolean; reminders?: boolean }) {
     const now = this.now;
     await this.store.run(async (tx) => {
       const u = player(await tx.get<UserDoc>(P.user(uid)));
-      u.settings = { publicProfile: settings.publicProfile !== false, showActivity: settings.showActivity !== false };
+      u.settings = { publicProfile: settings.publicProfile !== false, showActivity: settings.showActivity !== false, reminders: settings.reminders !== false };
       putUser(tx, u, now);
     });
   }
@@ -1811,7 +1856,7 @@ export class Engine {
       })(),
       level: levelFor(u.xp),
       friendsCount: u.friendsCount ?? 0,
-      settings: u.settings ?? { publicProfile: true, showActivity: true },
+      settings: { publicProfile: true, showActivity: true, reminders: true, ...u.settings },
       memberSince: u.createdAt,
     };
   }

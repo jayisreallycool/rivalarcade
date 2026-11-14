@@ -50,6 +50,8 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
         const currency = (args.currency === 'usd' ? 'usd' : 'coins') as Currency;
         return (await eng.joinContest(uid, str(args.kind, 'kind', 8) as ContestKind, str(args.gameId, 'game', 32), currency, int(args.entry, 'entry'), opts));
       }
+      case 'quickMatch':
+        return await eng.quickMatch(uid, typeof args.gameId === 'string' && args.gameId ? str(args.gameId, 'gameId', 40) : null);
       case 'joinCup':
         await eng.joinCup(uid, str(args.contestId, 'contest', 80), opts);
         return ({ ok: true });
@@ -105,7 +107,7 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
         await eng.declineChallenge(uid, str(args.contestId, 'contest', 80));
         return { ok: true };
       case 'setSettings':
-        await eng.setSettings(uid, { publicProfile: args.publicProfile !== false, showActivity: args.showActivity !== false });
+        await eng.setSettings(uid, { publicProfile: args.publicProfile !== false, showActivity: args.showActivity !== false, reminders: args.reminders !== false });
         return { ok: true };
       case 'spin':
         return await eng.spin(uid);

@@ -30,7 +30,7 @@ const ICON: Record<string, React.ReactNode> = {
   bracket: <Trophy className="w-4 h-4 text-cyan-300" />,
 };
 /** Reminder notes open the right screen (handled by the app shell's "ra:route" listener). */
-const OPENS: Record<string, [string, string]> = { spin: ['/?open=spin', 'Spin'], streak: ['/?open=rewards', 'Claim'], cup: ['/?open=cups', 'Play'], bracket: ['/?open=cups', 'View'], clan: ['/?open=friends', 'View'] };
+const OPENS: Record<string, [string, string]> = { spin: ['/?open=spin', 'Spin'], streak: ['/?open=rewards', 'Claim'], cup: ['/?open=cups', 'Play'], bracket: ['/?open=knockout', 'View'], clan: ['/?open=crews', 'View'] };
 const ago = (t: number, now: number) => {
   const m = Math.max(1, Math.round((now - t) / 60000));
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;

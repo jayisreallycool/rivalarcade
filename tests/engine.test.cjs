@@ -883,6 +883,116 @@ async function play(uid, cid, score, secs = 61) {
     ok('referrals: welcome bonus, inviter paid once after 3 games, invite-only items, self/same-device/late/duplicate blocked');
   }
 
+  // crews + friends' activity feed
+  {
+    const { Crews, CREATE_COST, MAX_MEMBERS } = require('../.test-build/server/crews');
+    const cr = new Crews(store, () => t);
+    await signup('cw1', '+15550303001', 'CrewBoss');
+    await signup('cw2', '+15550303002', 'CrewMate');
+    await signup('cw3', '+15550303003', 'Outsider');
+    const give = async (uid, n) => {
+      const u = await store.get(`users/${uid}`);
+      store.docs.set(`users/${uid}`, { ...u, coins: u.coins + n, rcEarned: (u.rcEarned ?? 0) + n });
+    };
+    await give('cw1', 5000);
+    await rejects(cr.create('cw1', { name: '<b>', tag: 'X', color: '#fff' }), 'bad_crew_name');
+    const before = (await store.get('users/cw1')).coins;
+    const { id } = await cr.create('cw1', { name: 'Night Owls', tag: 'owl', color: '#22d3ee', about: 'late games', open: false });
+    assert.strictEqual((await store.get('users/cw1')).coins, before - CREATE_COST, 'creating a crew costs coins');
+    await give('cw3', 5000);
+    await rejects(cr.create('cw3', { name: 'night owls', tag: 'NO' }), 'crew_name_taken');
+    await rejects(cr.join('cw2', id, null), 'crew_invite_only');
+    const info = await cr.info('cw1');
+    assert.strictEqual(info.crew.tag, 'OWL');
+    await cr.join('cw2', null, info.crew.code);
+    await rejects(cr.join('cw2', id, null).then(() => cr.create('cw2', { name: 'Other', tag: 'OT' })), 'already_in_crew');
+    // points: 3 per 1v1 win + 1 per match
+    const u2 = await store.get('users/cw2');
+    const { isoWeek } = require('../.test-build/progression');
+    store.docs.set('users/cw2', { ...u2, weekly: { week: isoWeek(t), runs: 0, contests: 4, h2hWins: 2, cupRuns: 1, quests: 0, days: [], claimed: [] } });
+    const i2 = await cr.info('cw2');
+    assert.strictEqual(i2.crew.points, 11, 'crew points from members this week');
+    assert.strictEqual(i2.members[0].username, 'CrewMate', 'members ranked by points');
+    assert.strictEqual(i2.crew.code, i2.crew.isMember ? i2.crew.code : null);
+    assert.strictEqual((await cr.info('cw3', id)).crew.code, null, 'invite code hidden from outsiders');
+    assert.strictEqual((await cr.board())[0].id, id, 'crew leaderboard');
+    assert.strictEqual((await cr.search('nig'))[0].name, 'Night Owls');
+    await rejects(cr.leave('cw2', 'cw1'), 'forbidden');
+    await cr.leave('cw1');
+    assert.strictEqual((await cr.info('cw2')).crew.owner, 'cw2', 'ownership passes on when the owner leaves');
+    assert.deepStrictEqual(await cr.leave('cw2'), { closed: true }, 'last member closes the crew');
+    assert.strictEqual(await store.get(`crews/${id}`), null);
+    ok(`crews: create (${CREATE_COST} RC), invite-only codes, weekly points, board, search, kick rules, owner hand-off (max ${MAX_MEMBERS})`);
+
+    // activity feed: only friends, only shared
+    const ENG = require('../.test-build/server/engine');
+    await store.run(async (tx) => ENG.activity(tx, await tx.get('users/cw1'), 'win', 'won a 1v1 in Neon Dash', t, 'w1'));
+    await so.requestFriend('cw2', 'cw1');
+    await so.respondFriend('cw1', 'cw2', true);
+    assert.strictEqual((await so.feed('cw2'))[0].text, 'won a 1v1 in Neon Dash', 'friends see each other’s activity');
+    assert.strictEqual((await so.feed('cw3')).length, 0, 'non-friends see nothing');
+    await eng.setSettings('cw1', { publicProfile: true, showActivity: false, reminders: true });
+    await store.run(async (tx) => ENG.activity(tx, await tx.get('users/cw1'), 'win', 'hidden', t + 1, 'w2'));
+    assert.ok(!(await so.feed('cw2')).some((a) => a.text === 'hidden'), 'sharing off → nothing new is posted');
+    ok('activity feed: friends only, respects the share-activity setting');
+  }
+
+  // knockout brackets
+  {
+    const BR = require('../.test-build/server/brackets');
+    const br = new BR.Brackets(eng);
+    const ids = [];
+    for (let i = 0; i < 8; i++) {
+      const id = `ko${i}`;
+      await signup(id, `+1555030400${i}`, `Knock${i}`);
+      const u = await store.get(`users/${id}`);
+      store.docs.set(`users/${id}`, { ...u, rating: 1200 + i * 50 });
+      ids.push(id);
+    }
+    for (let i = 0; i < 7; i++) assert.strictEqual((await br.join(ids[i])).started, false);
+    await rejects(br.join(ids[0]), 'already_in_knockout');
+    await br.leave(ids[6]);
+    await br.join(ids[6]);
+    const r = await br.join(ids[7]);
+    assert.ok(r.started, 'starts when 8 have joined');
+    let v = await br.view('ko7');
+    assert.strictEqual(v.bracket.rounds[0].length, 4);
+    assert.deepStrictEqual([v.bracket.rounds[0][0].a.username, v.bracket.rounds[0][0].b.username], ['Knock7', 'Knock0'], 'seed 1 meets seed 8');
+    assert.ok(v.bracket.rounds[0][0].canPlay, 'my quarter-final is ready to play');
+    // play rounds: the lower-rated player wins every match (upsets!), except one no-show (higher seed advances)
+    const playRound = async (round, noShow) => {
+      const b = (await br.view('ko0')).bracket;
+      for (const m of b.rounds[round]) {
+        const lo = m.a.rating < m.b.rating ? m.a.uid : m.b.uid;
+        const hi = lo === m.a.uid ? m.b.uid : m.a.uid;
+        if (noShow && m === b.rounds[round][0]) continue; // nobody plays this one
+        await play(lo, m.contestId, 50);
+        await play(hi, m.contestId, 10);
+      }
+      if (noShow) {
+        t += BR.ROUND_HOURS * 3600_000 + 1000;
+        await eng.tick();
+      }
+      return br.sweep();
+    };
+    assert.strictEqual(await playRound(0, true), 1, 'quarter-finals done → semis open');
+    v = await br.view('ko0');
+    assert.strictEqual(v.bracket.round, 1);
+    assert.strictEqual(v.bracket.rounds[0][0].winner, 'ko7', 'no-show → higher seed advances');
+    assert.strictEqual(await br.sweep(), 0, 'nothing moves while a round is in progress');
+    await playRound(1, false);
+    const coins = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await store.get(`users/${id}`)).coins])));
+    await playRound(2, false);
+    v = await br.view('ko0');
+    assert.strictEqual(v.bracket.status, 'done');
+    const champ = (await br.view('ko0')).bracket.rounds[2][0].winner;
+    assert.ok((await store.get(`users/${champ}`)).coins - coins[champ] >= BR.CHAMPION_RC, 'champion gets the prize');
+    const ru = v.bracket.rounds[2][0].a.uid === champ ? v.bracket.rounds[2][0].b.uid : v.bracket.rounds[2][0].a.uid;
+    assert.ok((await store.get(`users/${ru}`)).coins - coins[ru] >= BR.RUNNER_UP_RC, 'runner-up paid');
+    assert.strictEqual((await br.join('ko3')).started, false, 'players can enter the next knockout');
+    ok('knockout: 8-player seeded bracket, async rounds, upsets, no-show → higher seed, prizes, rejoin');
+  }
+
   // reminder pushes
   {
     const REM = require('../.test-build/server/reminders');

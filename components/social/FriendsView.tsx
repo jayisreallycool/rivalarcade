@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import InviteFriends from './InviteFriends';
+import ActivityFeed from './ActivityFeed';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import AvatarView from '@/components/avatar/AvatarView';
 import { RankPill } from '@/components/brand/RankBadge';
@@ -125,6 +126,7 @@ export default function FriendsView() {
         </div>
       )}
       <ChallengeInbox />
+      <ActivityFeed />
       {open && (
         <PlayerSheet
           uid={open}

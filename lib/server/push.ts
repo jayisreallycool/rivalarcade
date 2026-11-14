@@ -36,6 +36,9 @@ export function pushUrl(type: string, ref: string) {
   if (type === 'spin') return '/?open=spin';
   if (type === 'streak') return '/?open=rewards';
   if (type === 'cup') return '/?open=cups';
+  if (type === 'bracket') return '/?open=knockout';
+  if (type === 'clan') return '/?open=crews';
+  if (type === 'referral') return '/?open=friends';
   return '/?open=results';
 }
 

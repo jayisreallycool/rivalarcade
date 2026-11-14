@@ -1,13 +1,14 @@
 import { Social, socialDispatch } from '@/lib/server/social';
 import { SESSION_HOURS, adminGate, adminRole, isAdminFn } from '@/lib/server/admin-security';
 import { after } from 'next/server';
-import { AppError, CONFIG, notify, pushQueue } from '@/lib/server/engine';
+import { AppError, CONFIG, notify, post, pushQueue, putUser, type UserDoc } from '@/lib/server/engine';
 import { deviceCount, flushPush, pushConfigured, subscribe, unsubscribe, vapidPublicKey, webPushSender, type Sender } from '@/lib/server/push';
 import type { Store } from '@/lib/server/store';
 import { gameDispatch, int, str } from '@/lib/server/dispatch';
 import { serverEvent } from '@/lib/server/insights';
 import { afterCall, sweepReminders, sweepSoon } from '@/lib/server/reminders';
 import { referralProgress } from '@/lib/server/referrals';
+import { Brackets } from '@/lib/server/brackets';
 import { caller, cashMode, clock, engine, errorResponse, geo, json, siteOrigin, stripe, testBackend, vetPhone } from '@/lib/server/backend';
 
 const CALLS = new Map<string, number[]>();
@@ -26,6 +27,7 @@ async function sendQueuedPushes(store: Store) {
   }
 }
 let lastSweep = 0;
+let lastBracketSweep = 0;
 
 /** Successful calls that count as product events (Admin → Insights). */
 const SERVER_EVENT_OF: Record<string, string> = {
@@ -159,6 +161,10 @@ export async function POST(req: Request) {
           if (fn === 'spin' || fn === 'claimLogin' || fn === 'joinCup') after(() => afterCall(eng.store, uid, fn, args, Date.now()));
           if (fn === 'submitPractice' || fn === 'submitContestScore')
             after(async () => {
+              if (fn === 'submitContestScore' && Date.now() - lastBracketSweep > 10_000) {
+                lastBracketSweep = Date.now();
+                if (await new Brackets(eng).sweep().catch(() => 0)) await sendQueuedPushes(eng.store);
+              }
               const r = await referralProgress(eng.store, uid, Date.now());
               if (r?.rewarded) {
                 await serverEvent(eng.store, 'referral');
@@ -259,6 +265,12 @@ export async function POST(req: Request) {
         if (!testBackend()) throw new AppError('unknown_fn', 404);
         if (args.credit) await eng.creditDeposit(uid, int(args.credit), `test-${Date.now()}-${Math.random()}`);
         if (args.advanceMs) clock().offset += int(args.advanceMs);
+        if (args.coins)
+          await eng.store.run(async (tx) => {
+            const u = (await tx.get<UserDoc>(`users/${uid}`))!;
+            post(tx, u, 'coins', int(args.coins), 'test', `${Date.now()}-${Math.random()}`, Date.now());
+            putUser(tx, u, Date.now());
+          });
         if (args.tick) await eng.tick();
         if (args.kyc) {
           await eng.setKyc(uid, 'verified', '1990-01-01');

@@ -10,6 +10,8 @@ import { RARITY } from '../cosmetics-catalog';
 import { onlineCount } from './presence';
 import { insights, resolveError } from './insights';
 import { redeemReferral, referralInfo } from './referrals';
+import { Crews } from './crews';
+import { Brackets } from './brackets';
 import { ECONOMY } from '../economy';
 
 /**
@@ -115,6 +117,19 @@ export class Social {
   }
 
   // ------------------------------------------------------------ friends
+
+  /** Friends' recent activity (each friend's latest few entries, newest first). */
+  async feed(uid: string) {
+    const friends = (await this.store.query<FriendDoc>(`users/${uid}/friends`, { orderBy: ['at', 'desc'], limit: 300 })).map((r) => r.data).filter((f) => f.status === 'friends');
+    const lists = await Promise.all(friends.slice(0, 60).map((f) => this.store.query<Data>(`users/${f.uid}/activity`, { orderBy: ['at', 'desc'], limit: 4 })));
+    const now = this.now;
+    return lists
+      .flat()
+      .map((r) => r.data)
+      .filter((a) => now - Number(a.at) < 14 * 86_400_000)
+      .sort((a, b) => Number(b.at) - Number(a.at))
+      .slice(0, 40);
+  }
 
   async friends(uid: string) {
     const rows = (await this.store.query<FriendDoc>(`users/${uid}/friends`, { orderBy: ['at', 'desc'], limit: 300 })).map((r) => r.data);
@@ -905,6 +920,33 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       return await so.adminBroadcast(uid, s(args.title, 'title', 60), s(args.body, 'body', 280), args.audience === 'active' ? 'active' : 'all', args.push === true);
     case 'adminBroadcasts':
       return { rows: await so.adminBroadcasts(uid) };
+    case 'knockout': {
+      const br = new Brackets(eng);
+      await br.sweep().catch(() => 0);
+      return await br.view(uid);
+    }
+    case 'knockoutJoin':
+      return await new Brackets(eng).join(uid);
+    case 'knockoutLeave':
+      return await new Brackets(eng).leave(uid);
+    case 'feed':
+      return { rows: await so.feed(uid) };
+    case 'crewInfo':
+      return await new Crews(eng.store, () => eng.time()).info(uid, typeof args.id === 'string' ? s(args.id, 'id', 12) : null);
+    case 'crewBoard':
+      return { rows: await new Crews(eng.store, () => eng.time()).board() };
+    case 'crewSearch':
+      return { rows: await new Crews(eng.store, () => eng.time()).search(s(args.q, 'query', 24)) };
+    case 'crewCreate':
+      return await new Crews(eng.store, () => eng.time()).create(uid, { name: args.name, tag: args.tag, color: args.color, about: args.about, open: args.open });
+    case 'crewJoin':
+      return await new Crews(eng.store, () => eng.time()).join(uid, typeof args.id === 'string' ? s(args.id, 'id', 12) : null, typeof args.code === 'string' ? s(args.code, 'code', 6) : null);
+    case 'crewLeave':
+      return await new Crews(eng.store, () => eng.time()).leave(uid);
+    case 'crewKick':
+      return await new Crews(eng.store, () => eng.time()).leave(uid, s(args.uid, 'uid', 128));
+    case 'crewUpdate':
+      return await new Crews(eng.store, () => eng.time()).update(uid, { about: args.about, open: args.open, color: args.color, newCode: args.newCode });
     case 'referralInfo':
       return await referralInfo(eng.store, uid, eng.time());
     case 'redeemReferral':

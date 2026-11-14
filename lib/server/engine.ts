@@ -201,6 +201,8 @@ export interface UserDoc {
   spin?: { nextAt: number; free?: boolean; total: number };
   /** Timed power-ups from the spinner: when each one ends. */
   boosts?: Partial<Record<BoostKind, number>>;
+  /** Crew (clan) id — lib/server/crews.ts. */
+  crew?: string | null;
   /** Welcome tour: the one-time starter bonus after the first finished game. */
   starterClaimed?: boolean;
   /** Streak Shield charges: a 1v1 loss uses one instead of resetting the win streak. */
@@ -272,6 +274,8 @@ export interface ContestDoc {
   /** Rating of the player who opened it (Quick Match pairs players of similar skill). */
   hostRating?: number;
   hostName?: string;
+  /** Knockout bracket this 1v1 belongs to (lib/server/brackets.ts). */
+  bracket?: string | null;
 }
 
 export interface EntryDoc {
@@ -436,6 +440,16 @@ function setRating(u: UserDoc, rating: number, now: number) {
   u.ratedMatches = (u.ratedMatches ?? u.matches) + 1;
   u.peakRating = Math.max(u.peakRating ?? START_RATING, u.rating);
   u.rankHistory = [...(u.rankHistory ?? []), { at: now, rating: u.rating }].slice(-40);
+}
+
+/**
+ * Friends' activity feed entry (users/{uid}/activity/{id}): wins, promotions, cup podiums and
+ * big unlocks. Only for players who share activity (Settings → Privacy) and aren't held.
+ */
+export type ActivityKind = 'win' | 'rank' | 'cup' | 'item' | 'level' | 'streak';
+export function activity(tx: Tx, u: UserDoc, kind: ActivityKind, text: string, now: number, id: string, extra: { game?: string; item?: string } = {}) {
+  if (!u.username || u.settings?.showActivity === false || u.hold || u.banned) return;
+  tx.set(`users/${u.uid}/activity/${id}`, { id, uid: u.uid, username: u.username, avatar: u.avatar ?? null, kind, text, at: now, game: extra.game ?? null, item: extra.item ?? null });
 }
 
 /** In-app notification (users/{uid}/notifications). */
@@ -749,6 +763,7 @@ export class Engine {
       rate(u, 'buy', 20, 60_000, now);
       post(tx, u, 'coins', -it.cost, 'purchase', `item:${itemId}`, now);
       u.inventory.push(itemId);
+      if (['epic', 'legendary', 'mythic'].includes(it.rarity)) activity(tx, u, 'item', `unlocked ${it.name}`, now, `item_${itemId}`, { item: itemId });
       tx.set(`shopStats/${itemId}`, { itemId, sold: ((s0 as { sold?: number } | null)?.sold ?? 0) + 1, at: now });
       tx.create(`sales/${now.toString(36)}_${uid.slice(0, 8)}_${itemId}`, { itemId, uid, price: it.cost, rarity: it.rarity, at: now });
       putUser(tx, u, now);
@@ -1191,7 +1206,7 @@ export class Engine {
     u.lastRegion = opts.region ?? null;
   }
 
-  private addEntry(tx: Tx, u: UserDoc, c: ContestDoc, now: number, isNew: boolean) {
+  private addEntry(tx: Tx, u: UserDoc, c: ContestDoc, now: number, isNew: boolean, writeContest = true) {
     if (c.entry > 0) post(tx, u, c.currency, -c.entry, 'entry', c.id, now);
     const e: EntryDoc = { uid: u.uid, username: u.username!, avatar: u.avatar, joinedAt: now, startedAt: null, finishedAt: null, score: null, flagged: null, rank: null, payout: 0, ratingDelta: 0, runToken: null };
     tx.create(P.entry(c.id, u.uid), e as unknown as Data);
@@ -1202,8 +1217,10 @@ export class Engine {
       c.status = 'full';
       if (c.kind !== 'cup') c.openKey = null;
     }
-    if (isNew) tx.create(P.contest(c.id), c as unknown as Data);
-    else tx.set(P.contest(c.id), c as unknown as Data);
+    if (writeContest) {
+      if (isNew) tx.create(P.contest(c.id), c as unknown as Data);
+      else tx.set(P.contest(c.id), c as unknown as Data);
+    }
     const m: MatchDoc = {
       id: c.id, contestId: c.id, kind: c.kind, gameId: c.gameId, currency: c.currency, entry: c.entry, title: c.title, status: 'joined', at: now, closesAt: c.closesAt,
       score: null, flagged: null, rank: null, size: c.size, payout: 0, ratingDelta: 0, coins: 0, xp: 0, crowns: 0, prizeItem: c.prizeItem, opponents: [],
@@ -1411,6 +1428,14 @@ export class Engine {
         if (levelAfter > levelBefore) notify(tx, u.uid, { type: 'level', title: `Level ${levelAfter}!`, body: 'You levelled up. Keep climbing.' }, now, `lvl_${levelAfter}`);
         const tierAfter = rankFor(u.rating, u.ratedMatches ?? u.matches).tier;
         if (c.kind === 'h2h' && tierAfter.id !== tierBefore.id) notify(tx, u.uid, { type: 'rank', title: `RivalRank: ${tierAfter.name}`, body: tierAfter.min > tierBefore.min ? 'Promoted. Nice work.' : 'Demoted — win it back.' }, now, `rank_${now}`);
+        // Friends' feed: wins, promotions, cup podiums, streaks and level milestones.
+        const gname = (GAME_NAMES as Record<string, string>)[c.gameId] ?? 'a match';
+        if (c.kind === 'h2h' && tierAfter.min > tierBefore.min) activity(tx, u, 'rank', `reached ${tierAfter.name}`, now, `rank_${c.id}`);
+        else if (won && c.kind === 'cup') activity(tx, u, 'cup', `won ${c.title ?? 'a cup'} in ${gname}`, now, `cup_${c.id}`, { game: c.gameId });
+        else if (c.kind === 'cup' && e.rank && e.rank <= 3 && n >= 4) activity(tx, u, 'cup', `finished #${e.rank} in ${c.title ?? 'a cup'}`, now, `cup_${c.id}`, { game: c.gameId });
+        else if (won && u.streak >= 3 && u.streak % 3 === 0) activity(tx, u, 'streak', `is on a ${u.streak}-win streak 🔥`, now, `streak_${c.id}`, { game: c.gameId });
+        else if (won && c.kind !== 'cup') activity(tx, u, 'win', `won a ${c.kind === 'h2h' ? '1v1' : 'live arena'} in ${gname}`, now, `win_${c.id}`, { game: c.gameId });
+        if (levelAfter > levelBefore && levelAfter % 5 === 0) activity(tx, u, 'level', `hit level ${levelAfter}`, now, `lvl_${levelAfter}`);
         const opponents = entries
           .filter((o) => o.uid !== e.uid)
           .slice(0, 9)
@@ -1667,6 +1692,25 @@ export class Engine {
       if (!u || u.rcEarned !== undefined) return;
       tx.merge(P.user(uid), { rcEarned: earned, rcSpent: Math.max(0, spent) });
     });
+  }
+
+  /**
+   * A private free 1v1 between two given players (both entered, same secret seed) — used by
+   * knockout brackets. Call inside a transaction after all reads; `a` and `b` are written.
+   */
+  pairDuel(tx: Tx, a: UserDoc, b: UserDoc, gameId: string, hours: number, title: string, bracket: string, now: number) {
+    if (!GAME_RULES[gameId]) fail('unknown_game');
+    const c: ContestDoc = {
+      id: uuid(), kind: 'h2h', gameId, currency: 'coins', entry: 0, size: 2, rakeBps: 0, payoutBps: payoutBps('h2h'),
+      status: 'open', openKey: null, activeCloses: now + hours * 3_600_000, title, badge: null, description: null, templateId: null, prizeItem: null,
+      freePool: 0, startsAt: now, closesAt: now + hours * 3_600_000, createdAt: now, settledAt: null, count: 0, players: [], devices: [], bracket,
+    };
+    tx.create(P.seed(c.id), { seed: newSeed() });
+    this.addEntry(tx, a, c, now, true, false); // contest written once, by the second entry
+    this.addEntry(tx, b, c, now, true);
+    putUser(tx, a, now);
+    putUser(tx, b, now);
+    return c.id;
   }
 
   /** Welcome tour reward: once per account, after finishing a first game. */

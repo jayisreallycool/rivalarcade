@@ -14,6 +14,8 @@ import GameLibraryView from '@/components/games/GameLibraryView';
 import TournamentView from '@/components/tournaments/TournamentView';
 import DressingRoom from '@/components/wardrobe/DressingRoom';
 import LeaderboardView from '@/components/leaderboards/LeaderboardView';
+import CrewsView from '@/components/leaderboards/CrewsView';
+import KnockoutView from '@/components/tournaments/KnockoutView';
 import StoreView from '@/components/store/StoreView';
 import SeasonView from '@/components/store/SeasonView';
 import ChallengesView from '@/components/rewards/ChallengesView';
@@ -71,7 +73,7 @@ export default function Home() {
 
 function App() {
   const [tab, setTab] = useState<Tab>('play');
-  const [leagueSeg, setLeagueSeg] = useState<'cups' | 'rankings'>('cups');
+  const [leagueSeg, setLeagueSeg] = useState<'cups' | 'knockout' | 'crews' | 'rankings'>('cups');
   const [profileSeg, setProfileSeg] = useState<'profile' | 'friends' | 'wallet' | 'wardrobe' | 'admin'>('profile');
   const [rewardSeg, setRewardSeg] = useState<'shop' | 'challenges' | 'season'>('shop');
   const userState = useUserStore();
@@ -96,6 +98,14 @@ function App() {
       if (o === 'cups') {
         setTab('leagues');
         setLeagueSeg('cups');
+      }
+      if (o === 'knockout') {
+        setTab('leagues');
+        setLeagueSeg('knockout');
+      }
+      if (o === 'crews') {
+        setTab('leagues');
+        setLeagueSeg('crews');
       }
       if (o === 'rewards') {
         setTab('rewards');
@@ -281,12 +291,16 @@ function App() {
               onChange={setLeagueSeg}
               items={[
                 { id: 'cups', label: 'Cups' },
-                { id: 'rankings', label: 'Rankings' },
+                { id: 'knockout', label: 'Knockout' },
+                { id: 'crews', label: 'Crews' },
+                { id: 'rankings', label: 'Ranks' },
               ]}
             />
           </div>
         )}
         {tab === 'leagues' && leagueSeg === 'cups' && <TournamentView />}
+        {tab === 'leagues' && leagueSeg === 'knockout' && <KnockoutView />}
+        {tab === 'leagues' && leagueSeg === 'crews' && <CrewsView />}
         {tab === 'leagues' && leagueSeg === 'rankings' && <LeaderboardView />}
 
         {tab === 'rewards' && (

@@ -818,6 +818,35 @@ async function play(uid, cid, score, secs = 61) {
     ok('device push: queued in the same transaction, sent once, dead devices removed, push hosts only');
   }
 
+  // Quick Match
+  {
+    // clear open free duels from earlier checks so pairing is deterministic
+    for (const [k, v] of [...store.docs.entries()]) if (k.startsWith('contests/') && k.split('/').length === 2 && v.openKey) store.docs.set(k, { ...v, openKey: null });
+    const setRating = async (uid, r) => {
+      const u = await store.get(`users/${uid}`);
+      store.docs.set(`users/${uid}`, { ...u, rating: r });
+    };
+    await signup('qm1', '+15550301001', 'QuickOne');
+    await signup('qm2', '+15550301002', 'QuickTwo');
+    await signup('qm3', '+15550301003', 'QuickThree');
+    await setRating('qm1', 1300);
+    await setRating('qm2', 1350);
+    await setRating('qm3', 2400);
+    const first = await eng.quickMatch('qm1', 'neon-dash');
+    assert.strictEqual(first.found, false, 'nobody waiting → opens a duel');
+    assert.strictEqual(first.gameId, 'neon-dash', 'in the preferred game');
+    const far = await eng.quickMatch('qm3');
+    assert.strictEqual(far.found, false, 'a 2400 player is not paired with a 1300 player');
+    const second = await eng.quickMatch('qm2');
+    assert.ok(second.found && second.contestId === first.contestId, 'the closest-rated waiting rival is taken');
+    assert.strictEqual(second.rival.username, 'QuickOne');
+    const c = await store.get(`contests/${first.contestId}`);
+    assert.strictEqual(c.status, 'full');
+    assert.deepStrictEqual(c.players.sort(), ['qm1', 'qm2']);
+    await rejects(eng.quickMatch('qm1', 'no-such-game'), 'unknown_game');
+    ok('quick match: pairs closest-rated waiting rival across games, opens a duel otherwise, never wide skill gaps');
+  }
+
   // reminder pushes
   {
     const REM = require('../.test-build/server/reminders');

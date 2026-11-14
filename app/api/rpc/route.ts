@@ -36,6 +36,7 @@ const SERVER_EVENT_OF: Record<string, string> = {
   joinCup: 'cup_join',
   joinContest: 'cup_join',
   spin: 'spin',
+  quickMatch: 'quick_match_paired',
 };
 
 export const runtime = 'nodejs';

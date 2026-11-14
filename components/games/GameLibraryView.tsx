@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useUserStore, userStore, usd } from '@/lib/user-store';
 import GameArt from './GameArt';
 import GameModal from './GameModal';
+import QuickMatchCard, { quickMatchLine } from './QuickMatch';
 import { sound } from '@/lib/sound';
 import { ARENA_SIZE, GameId, MatchMode, arenaPrizes, duelPrize } from '@/lib/game-types';
 import { Swords, Users, Target, X, ChevronRight, Lock, Sparkles, DollarSign } from 'lucide-react';
@@ -68,7 +69,7 @@ export default function GameLibraryView() {
   const [currency, setCurrency] = useState<'coins' | 'usd'>('coins');
   const [entry, setEntry] = useState<number>(0);
   const [chip, setChip] = useState<(typeof CHIPS)[number]['id']>('all');
-  const [activeGame, setActiveGame] = useState<{ gameId: GameId; mode: MatchMode; entry: number; currency: 'coins' | 'usd' } | null>(null);
+  const [activeGame, setActiveGame] = useState<{ gameId: GameId; mode: MatchMode; entry: number; currency: 'coins' | 'usd'; contestId?: string; intro?: string } | null>(null);
   const coins = userState.stats.coins;
   const cash = userState.cash;
   const cashOn = cash.mode !== 'off';
@@ -111,6 +112,7 @@ export default function GameLibraryView() {
           <span className="font-black">Guest mode</span> — play every game in practice, earn Rival Coins and unlock gear. Progress is saved on this device. 1v1s, arenas and cups against real players open when sign-in goes live.
         </div>
       )}
+      <QuickMatchCard onMatched={(m) => setActiveGame({ gameId: m.gameId, mode: 'duel', entry: 0, currency: 'coins', contestId: m.contestId, intro: quickMatchLine(m) })} />
       {/* Category chips */}
       <div className="sticky top-16 z-30 -mt-1 pb-3 pt-1 bg-gradient-to-b from-[#0b0b10]/0 via-[#0b0b10]/0 to-transparent">
         <div className="flex gap-2 overflow-x-auto px-4 py-1 no-scrollbar" role="tablist" aria-label="Game categories">
@@ -290,7 +292,7 @@ export default function GameLibraryView() {
         </div>
       )}
 
-      {activeGame && <GameModal gameId={activeGame.gameId} mode={activeGame.mode} entry={activeGame.entry} currency={activeGame.currency} onClose={() => setActiveGame(null)} />}
+      {activeGame && <GameModal gameId={activeGame.gameId} mode={activeGame.mode} entry={activeGame.entry} currency={activeGame.currency} contestId={activeGame.contestId} intro={activeGame.intro} onClose={() => setActiveGame(null)} />}
     </div>
   );
 }

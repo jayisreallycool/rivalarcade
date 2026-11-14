@@ -95,6 +95,8 @@ export interface GameModalProps {
   contestId?: string;
   /** Live room: score hook + scoreboard merged into the match extras. */
   live?: Pick<MatchExtras, 'onLiveScore' | 'liveBoard'>;
+  /** Shown on the start screen instead of the usual stake line (e.g. Quick Match's rival). */
+  intro?: string;
   onClose: () => void;
 }
 
@@ -111,7 +113,7 @@ type Phase = { k: 'entering' } | { k: 'error'; msg: string } | { k: 'play'; runT
 const kindOf = (mode: MatchMode) => (mode === 'duel' ? 'h2h' : mode === 'arena' ? 'arena' : 'cup');
 
 /** Runs one match against the game server: enter → play (server-timed, secret seed) → submit → results. */
-export default function GameModal({ gameId, mode, entry = 0, currency = 'coins', contestId: givenContest, live, onClose }: GameModalProps) {
+export default function GameModal({ gameId, mode, entry = 0, currency = 'coins', contestId: givenContest, live, intro, onClose }: GameModalProps) {
   const userState = useUserStore();
   const [phase, setPhase] = useState<Phase>({ k: 'entering' });
   const [runKey, setRunKey] = useState(0);
@@ -150,7 +152,8 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
           if (!dead) setPhase({ k: 'play', runToken: r.runToken, seed: r.seed, contestId: null });
           return;
         }
-        let cid = givenContest ?? null;
+        // Play again after a Quick Match duel → a normal free 1v1 in the same game.
+        let cid = attempt > 0 && mode === 'duel' ? null : givenContest ?? null;
         if (mode === 'tournament' && cid) {
           await userStore.call('joinCup', { contestId: cid }).catch((e) => {
             if (!(e instanceof ApiError && e.code === 'already_joined')) throw e;
@@ -271,9 +274,10 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
     }
     if (mode === 'practice') e.stakeLine = 'Solo practice · earn Rival Coins & XP';
     if (mode === 'tournament') e.stakeLine = 'One run counts · best score wins the cup';
+    if (intro) e.stakeLine = intro;
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, entry, currency]);
+  }, [mode, entry, currency, intro]);
   const matchExtras = useMemo(() => (live ? { ...extras, ...live } : extras), [extras, live]);
 
   const Game3D = GAMES_3D[gameId];

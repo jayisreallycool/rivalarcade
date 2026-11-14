@@ -1,8 +1,7 @@
 /**
  * Vibration feedback on supporting phones (Android Chrome; iOS Safari ignores it silently).
- * Follows the sound mute switch so a muted player also gets a quiet phone.
+ * On/off in Settings (independent of sound).
  */
-import { sound } from './sound';
 
 const PATTERNS = {
   tap: 8,
@@ -16,8 +15,29 @@ const PATTERNS = {
 
 export type HapticKind = keyof typeof PATTERNS;
 
+let hapticsOn: boolean | null = null;
+/** Settings → Vibration (separate from sound; on by default). */
+export function hapticsEnabled() {
+  if (hapticsOn === null) {
+    try {
+      hapticsOn = localStorage.getItem('ra_haptics') !== 'off';
+    } catch {
+      hapticsOn = true;
+    }
+  }
+  return hapticsOn;
+}
+export function setHaptics(on: boolean) {
+  hapticsOn = on;
+  try {
+    localStorage.setItem('ra_haptics', on ? 'on' : 'off');
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function haptic(kind: HapticKind) {
-  if (!sound.enabled || typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
+  if (!hapticsEnabled() || typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
   try {
     navigator.vibrate(PATTERNS[kind] as number | number[]);
   } catch {

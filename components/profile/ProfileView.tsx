@@ -1,6 +1,7 @@
 'use client';
 
 import ChangePhone from '@/components/profile/ChangePhone';
+import MoreSettings from './MoreSettings';
 import { InstallRow } from '@/components/pwa/InstallApp';
 import PushToggle from '@/components/social/PushToggle';
 import React, { useState, useEffect } from 'react';
@@ -393,6 +394,8 @@ export default function ProfileView() {
               <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${isMuted ? 'left-0.5' : 'left-6'}`} />
             </button>
           </div>
+
+          <MoreSettings muted={isMuted} />
 
           <div className="flex items-center justify-between pt-4 border-t border-white/[0.06]">
             <div>

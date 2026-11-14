@@ -548,3 +548,17 @@ canvas {
 .ra-mark-trace { animation: ra-trace 1.6s linear infinite; }
 @keyframes ra-trace { to { stroke-dashoffset: -200; } }
 @media (prefers-reduced-motion: reduce) { .ra-mark-trace { animation: none; } }
+
+/* Settings → Reduced motion (forced on, independent of the phone's setting). */
+html.ra-reduce-motion *,
+html.ra-reduce-motion *::before,
+html.ra-reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+html.ra-reduce-motion .animate-spin {
+  animation-duration: 1s !important;
+  animation-iteration-count: infinite !important;
+}

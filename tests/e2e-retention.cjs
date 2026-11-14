@@ -56,6 +56,58 @@ const tag = Math.random().toString(36).slice(2, 6);
   const info = await rpc(inv, 'referralInfo');
   ok(info.invited === 1 && info.friends[0].status === 'pending', 'inviter sees the friend as pending');
 
+  // ---- welcome tour: intro → pick a game → practice → +250 RC starter bonus
+  const oc = await b.newContext(mobile);
+  await oc.addInitScript(() => {
+    if (!localStorage.getItem('ra_onboard')) localStorage.setItem('ra_onboard', 'intro1');
+  });
+  const o = await oc.newPage();
+  o.on('pageerror', (e) => errs.push(e.message));
+  await login(o, URL, { name: `Tour${tag}` });
+  await o.waitForSelector('[data-testid=onboarding][data-step=intro1]', { timeout: 15000 });
+  await o.screenshot({ path: `${OUT}/tour-1.png` });
+  await o.click('[data-testid=onboard-next]');
+  await o.click('[data-testid=onboard-next]');
+  await o.waitForSelector('[data-testid=onboarding][data-step=pick]');
+  await o.screenshot({ path: `${OUT}/tour-pick.png` });
+  await o.click('[data-testid=onboard-game-sky-stack]');
+  await o.waitForSelector('[data-testid=game-modal][data-phase=play]', { timeout: 30000 });
+  ok(!(await o.locator('[data-testid=onboarding]').count()), 'tour steps aside while the first game is played');
+  const coins0 = (await rpc(o, 'me')).me.coins;
+  ok((await rpc(o, 'claimStarter')).status === 409, 'starter bonus needs a finished game first');
+  // finish the practice run through the test hook every game exposes
+  await o.evaluate(() => localStorage.setItem('ra_test_score', '12'));
+  await o.waitForTimeout(2500);
+  await o.click('[data-testid=test-finish]', { force: true });
+  await o.waitForSelector('[data-testid=match-results]', { timeout: 20000 });
+  await o.click('[data-testid=results-continue]');
+  await o.waitForSelector('[data-testid=onboarding][data-step=reward]', { timeout: 30000 });
+  await o.click('[data-testid=onboard-claim]');
+  await o.waitForSelector('[data-testid=onboard-claimed]');
+  await o.screenshot({ path: `${OUT}/tour-reward.png` });
+  ok((await rpc(o, 'me')).me.coins >= coins0 + 250, 'starter bonus credited');
+  ok((await rpc(o, 'claimStarter')).status === 409, 'starter bonus is once per account');
+  await o.click('[data-testid=onboard-done]');
+  ok(!(await o.locator('[data-testid=onboarding]').count()), 'tour finished');
+
+  // ---- settings: volume, vibration, reduced motion
+  await o.click('text=Profile');
+  await o.waitForSelector('[data-testid=more-settings]');
+  await o.fill('[data-testid=vol-music]', '30').catch(async () => {
+    await o.locator('[data-testid=vol-music]').evaluate((el) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(el, '30');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+  await o.click('[data-testid=motion-reduce]');
+  ok(await o.evaluate(() => document.documentElement.classList.contains('ra-reduce-motion')), 'reduced motion applies immediately');
+  ok(await o.evaluate(() => JSON.parse(localStorage.getItem('ra_volume')).music === 0.3), 'music volume saved');
+  await o.screenshot({ path: `${OUT}/settings.png`, fullPage: true });
+  await o.reload();
+  await o.waitForSelector('[data-testid=lobby]');
+  ok(await o.evaluate(() => document.documentElement.classList.contains('ra-reduce-motion')), 'reduced motion remembered after reload');
+
   // ---- reminder setting persists
   await a.goto(URL);
   await a.waitForSelector('[data-testid=lobby]');

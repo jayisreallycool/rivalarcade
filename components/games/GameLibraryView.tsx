@@ -96,6 +96,15 @@ export default function GameLibraryView() {
     setSheet(null);
     setActiveGame({ gameId, mode, entry: mode === 'practice' ? 0 : stake, currency: mode === 'practice' ? 'coins' : currency });
   };
+  // The welcome tour starts a first practice game.
+  useEffect(() => {
+    const play = (e: Event) => {
+      const d = (e as CustomEvent<{ gameId: GameId; mode: MatchMode }>).detail;
+      if (d && TILES[d.gameId]) setActiveGame({ gameId: d.gameId, mode: d.mode, entry: 0, currency: 'coins' });
+    };
+    window.addEventListener('ra:play', play);
+    return () => window.removeEventListener('ra:play', play);
+  }, []);
   const pickCurrency = (c: 'coins' | 'usd') => {
     sound.playTap();
     setCurrency(c);

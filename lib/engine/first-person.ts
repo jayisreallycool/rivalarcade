@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reducedMotion } from '../motion';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AvatarConfig } from '../avatar-types';
@@ -176,11 +177,13 @@ export function createFirstPersonRig(engine: GameEngine, avatar: AvatarConfig, o
 export class CameraFeel {
   shake = 0;
   private readonly offset = new THREE.Vector3();
+  private readonly calm = reducedMotion();
   kick(amount: number) {
-    this.shake = Math.max(this.shake, amount);
+    this.shake = Math.max(this.shake, this.calm ? amount * 0.2 : amount);
   }
   /** Returns a camera-space offset for this frame. */
   update(dt: number, t: number, bob: number) {
+    if (this.calm) bob *= 0.25;
     this.shake = Math.max(0, this.shake - dt * 1.6);
     const s = this.shake * this.shake * 0.35;
     this.offset.set(Math.sin(t * 9) * bob * 0.5 + (Math.random() - 0.5) * s, Math.abs(Math.sin(t * 9)) * bob + (Math.random() - 0.5) * s, 0);

@@ -14,6 +14,8 @@ class ArcadeAudioEngine {
       try {
         const saved = window.localStorage.getItem('rival_audio_enabled');
         if (saved !== null) this.enabled = saved === 'true';
+        const vol = JSON.parse(window.localStorage.getItem('ra_volume') ?? 'null') as { sfx?: number; music?: number } | null;
+        if (vol && typeof vol.sfx === 'number' && typeof vol.music === 'number') this.volume = { sfx: Math.max(0, Math.min(1, vol.sfx)), music: Math.max(0, Math.min(1, vol.music)) };
       } catch {
         /* storage unavailable: keep default */
       }
@@ -35,6 +37,42 @@ class ArcadeAudioEngine {
   }
 
   private listeners = new Set<() => void>();
+
+  // Volume buses (Settings → Sound): every effect goes through sfxBus, the music loop through musicBus.
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  public volume = { sfx: 1, music: 0.7 };
+  private bus(kind: 'sfx' | 'music'): AudioNode {
+    const ctx = this.ctx!;
+    let b = kind === 'sfx' ? this.sfxBus : this.musicBus;
+    if (!b) {
+      b = ctx.createGain();
+      b.gain.value = this.volume[kind];
+      b.connect(ctx.destination);
+      if (kind === 'sfx') this.sfxBus = b;
+      else this.musicBus = b;
+    }
+    return b;
+  }
+  private sfxNode() {
+    return this.bus('sfx');
+  }
+  private musicNode() {
+    return this.bus('music');
+  }
+
+  /** 0…1 for sound effects or music; saved on this device. */
+  public setVolume(kind: 'sfx' | 'music', v: number) {
+    this.volume = { ...this.volume, [kind]: Math.max(0, Math.min(1, v)) };
+    const b = kind === 'sfx' ? this.sfxBus : this.musicBus;
+    if (b && this.ctx) b.gain.setTargetAtTime(this.volume[kind], this.ctx.currentTime, 0.03);
+    try {
+      localStorage.setItem('ra_volume', JSON.stringify(this.volume));
+    } catch {
+      /* storage unavailable */
+    }
+    this.listeners.forEach((fn) => fn());
+  }
 
   public subscribe(fn: () => void) {
     this.listeners.add(fn);
@@ -84,7 +122,7 @@ class ArcadeAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxNode());
 
     osc.start(t);
     osc.stop(t + 0.05);
@@ -107,7 +145,7 @@ class ArcadeAudioEngine {
     lp.frequency.setValueAtTime(Math.min(9000, f * 6), t);
     lp.frequency.exponentialRampToValueAtTime(Math.max(300, f * 1.5), t + length);
     lp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.sfxNode());
     for (const [type, mul, a] of [['triangle', 1, 1], ['sine', 2, 0.35], ['square', 1, 0.08]] as const) {
       const o = ctx.createOscillator();
       const og = ctx.createGain();
@@ -136,7 +174,7 @@ class ArcadeAudioEngine {
     g.gain.setValueAtTime(0.22, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
     o.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.sfxNode());
     o.start(t);
     o.stop(t + 0.16);
   }
@@ -156,7 +194,7 @@ class ArcadeAudioEngine {
     og.gain.setValueAtTime(blocked ? 0.08 : heavy ? 0.3 : 0.18, t);
     og.gain.exponentialRampToValueAtTime(0.0001, t + (heavy ? 0.26 : 0.15));
     o.connect(og);
-    og.connect(ctx.destination);
+    og.connect(this.sfxNode());
     o.start(t);
     o.stop(t + 0.3);
     const len = Math.floor(ctx.sampleRate * 0.08);
@@ -172,7 +210,7 @@ class ArcadeAudioEngine {
     g.gain.setValueAtTime(blocked ? 0.12 : heavy ? 0.22 : 0.15, t);
     src.connect(bp);
     bp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.sfxNode());
     src.start(t);
   }
 
@@ -197,7 +235,7 @@ class ArcadeAudioEngine {
     g.gain.value = 0.07;
     src.connect(bp);
     bp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.sfxNode());
     src.start(t);
   }
 
@@ -212,7 +250,7 @@ class ArcadeAudioEngine {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.14, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-      g.connect(ctx.destination);
+      g.connect(this.sfxNode());
       for (const [f, a] of [[1180, 1], [2950, 0.45], [4100, 0.25]] as const) {
         const o = ctx.createOscillator();
         const og = ctx.createGain();
@@ -242,7 +280,7 @@ class ArcadeAudioEngine {
     lp.type = 'lowpass';
     lp.frequency.value = 1800;
     lp.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxNode());
     for (const f of [196, 203, 392]) {
       const o = this.ctx.createOscillator();
       o.type = 'square';
@@ -266,7 +304,7 @@ class ArcadeAudioEngine {
     g.gain.setValueAtTime(0.05, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     o.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(this.sfxNode());
     o.start(t);
     o.stop(t + 0.13);
   }
@@ -291,7 +329,7 @@ class ArcadeAudioEngine {
     g.gain.setValueAtTime(0.12, t);
     src.connect(hp);
     hp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.sfxNode());
     src.start(t);
     const o = ctx.createOscillator();
     const og = ctx.createGain();
@@ -301,7 +339,7 @@ class ArcadeAudioEngine {
     og.gain.setValueAtTime(0.14, t);
     og.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
     o.connect(og);
-    og.connect(ctx.destination);
+    og.connect(this.sfxNode());
     o.start(t);
     o.stop(t + 0.3);
   }
@@ -324,7 +362,7 @@ class ArcadeAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxNode());
 
     osc.start(t);
     osc.stop(t + 0.15);
@@ -348,7 +386,7 @@ class ArcadeAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxNode());
 
     osc.start(t);
     osc.stop(t + 0.12);
@@ -382,7 +420,7 @@ class ArcadeAudioEngine {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxNode());
 
     noise.start(t);
 
@@ -395,7 +433,7 @@ class ArcadeAudioEngine {
     chimeGain.gain.setValueAtTime(0.1, t + 0.05);
     chimeGain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     osc.connect(chimeGain);
-    chimeGain.connect(this.ctx.destination);
+    chimeGain.connect(this.sfxNode());
     osc.start(t + 0.05);
     osc.stop(t + 0.2);
   }
@@ -419,7 +457,7 @@ class ArcadeAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxNode());
 
     osc.start(t);
     osc.stop(t + 0.1);
@@ -446,7 +484,7 @@ class ArcadeAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxNode());
 
     osc.start(t);
     osc.stop(t + 0.2);
@@ -474,7 +512,7 @@ class ArcadeAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.15);
 
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.sfxNode());
 
       osc.start(noteTime);
       osc.stop(noteTime + 0.15);
@@ -507,7 +545,7 @@ class ArcadeAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, curTime + note.d);
 
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.sfxNode());
 
       osc.start(curTime);
       osc.stop(curTime + note.d);
@@ -537,7 +575,7 @@ class ArcadeAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, curTime + 0.18);
 
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.sfxNode());
 
       osc.start(curTime);
       osc.stop(curTime + 0.18);
@@ -595,7 +633,7 @@ class ArcadeAudioEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + 1.2);
-    gain.connect(ctx.destination);
+    gain.connect(this.musicNode());
     this.music.gain = gain;
     this.music.step = 0;
     this.music.next = ctx.currentTime + 0.1;

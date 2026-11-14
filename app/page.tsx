@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Onboarding from '@/components/onboarding/Onboarding';
 import { InviteWelcome } from '@/components/social/InviteFriends';
 import { SEASON_TIERS, useUserStore, userStore, usd } from '@/lib/user-store';
 import AuthGate from '@/components/auth/AuthGate';
@@ -91,6 +92,7 @@ function App() {
       if (room && /^[A-HJ-NP-Z2-9]{6}$/.test(room)) window.dispatchEvent(new CustomEvent('ra:open-room', { detail: room }));
       const o = p.get('open');
       if (o === 'results') setTab('results');
+      if (o === 'play') setTab('play');
       if (o === 'cups') {
         setTab('leagues');
         setLeagueSeg('cups');
@@ -228,6 +230,7 @@ function App() {
       <GuestNudge />
       <GuestCarried />
       <InviteWelcome />
+      <Onboarding />
 
       <main className="relative flex-1 w-full max-w-5xl mx-auto pt-2">
         {tab === 'play' && (

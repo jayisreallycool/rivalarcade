@@ -201,6 +201,8 @@ export interface UserDoc {
   spin?: { nextAt: number; free?: boolean; total: number };
   /** Timed power-ups from the spinner: when each one ends. */
   boosts?: Partial<Record<BoostKind, number>>;
+  /** Welcome tour: the one-time starter bonus after the first finished game. */
+  starterClaimed?: boolean;
   /** Streak Shield charges: a 1v1 loss uses one instead of resetting the win streak. */
   shields?: number;
   /** Guest progress moved onto this account (once). */
@@ -601,6 +603,8 @@ function questProgress(u: UserDoc, questId: string, now: number) {
   return d.stat[m] ?? 0;
 }
 
+/** Welcome-tour bonus after the first game (on top of that game's normal reward). */
+export const STARTER_RC = 250;
 const matchKey = (kind: string, gameId: string, currency: Currency, entry: number) => `${kind}|${gameId}|${currency}|${entry}`;
 const payoutBps = (kind: ContestKind) => (kind === 'h2h' ? [10000] : kind === 'arena' ? [5000, 3000, 2000] : CUP_BPS);
 
@@ -1662,6 +1666,20 @@ export class Engine {
       const u = await tx.get<UserDoc>(P.user(uid));
       if (!u || u.rcEarned !== undefined) return;
       tx.merge(P.user(uid), { rcEarned: earned, rcSpent: Math.max(0, spent) });
+    });
+  }
+
+  /** Welcome tour reward: once per account, after finishing a first game. */
+  async claimStarter(uid: string) {
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      if (u.starterClaimed) fail('already_claimed', 409);
+      if (!Object.keys(u.highScores ?? {}).length && !u.matches) fail('play_first', 409);
+      u.starterClaimed = true;
+      post(tx, u, 'coins', STARTER_RC, 'starter', 'welcome', now);
+      putUser(tx, u, now);
+      return { coins: STARTER_RC, balance: u.coins };
     });
   }
 

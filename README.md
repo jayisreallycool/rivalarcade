@@ -106,6 +106,12 @@ Device notifications (Web Push, `public/sw.js`): players turn them on in Profile
 
 **Admin Console** (`/admin`, owners in `ADMIN_UIDS`, moderators in `MODERATOR_UIDS`) — dashboard, players (give/revoke items, RC adjustments with typed confirmation over 10,000), moderation, items & pricing (filters, bulk sale %, band position, retire/restore — prices always clamped into the rarity band), sales, economy reference, broadcasts + site notice, filterable audit log, security page. Every admin call passes a server gate (role per call, verified phone, recent sign-in, same origin, optional IP allowlist, rate limits — `lib/server/admin-security.ts`). In-app admin tab: moderation queue (flag/clear/hold/release, audited), result lookup,  real metrics (players, DAU/WAU/MAU, retention, matches, RC earned/spent/circulating, cosmetics sold, reports), player search and detail, suspend/restore, RC adjustments (reason required, ledger + audit entry), report resolution, audit log.
 
+**Insights & errors** (Admin → Insights) — daily actives, games started/finished/quit per game, funnel, engagement, and grouped crash/error reports from phones and the server (`lib/server/insights.ts`, `/api/events`). Vercel Web Analytics + Speed Insights load on Vercel deployments.
+
+**Retention** — reminder pushes (`lib/server/reminders.ts`: spin ready, streak ending, cup closing), Quick Match (`Engine.quickMatch`), invite links (`lib/server/referrals.ts`), welcome tour (`components/onboarding`), settings (volume, vibration, reduced motion).
+
+**Competition** — Knockout brackets (`lib/server/brackets.ts`), Crews (`lib/server/crews.ts`), friends' activity feed (`users/{uid}/activity`).
+
 ## Data (Firestore)
 
 ```
@@ -123,6 +129,12 @@ announcements/{contestId}         winners ticker (create-only)
 catalog/{itemId}, catalogAssets/{id}, sales/{id}   marketplace CMS + sales
 contests/{id}, contests/{id}/entries/{uid}, runs/{token}
 shopStats/{itemId}, reports/{id}, audit/{id}, support/{id}
+metrics/{day}_{shard}, active/{day}_{id}, errors/{fingerprint}   analytics + crash reports
+reminders/{uid}_{kind}            pending reminder pushes
+refcodes/{code}, referrals/{uid}  invite codes + invited players
+crews/{id}, crewNames/{lower}     crews
+brackets/{id}                     knockout brackets
+users/{uid}/activity/{id}         friends' activity feed entries
 ```
 
 New fields are added lazily and older accounts are upgraded on first load (lifetime RC is rebuilt from the ledger), so no migration script is needed. Clients only ever read their own `users/{uid}` (Firestore rules); every write goes through the server.
@@ -130,8 +142,8 @@ New fields are added lazily and older accounts are upgraded on first load (lifet
 ## Known limitations
 
 - Email/password sign-up, password recovery and email verification aren't enabled (sign-in is phone + Google). Adding them means turning on the Email provider in Firebase.
-- No direct messaging, teams/clans or activity feed yet.
-- Tournaments are score-attack cups (one run each, top 7 paid); bracket formats (single/double elimination, round robin, teams) aren't built.
+- No direct messaging or crew chat yet.
+- Knockouts are 8-player single elimination; double elimination, round robin and crew-vs-crew events aren't built.
 - Anti-cheat validates runs by time, score caps and rate; there's no deterministic input-replay verification yet.
 - New marketplace items reuse an existing 3D model with new artwork/colour; brand-new 3D models still ship in code.
 - No email notifications (device push + in-app only).

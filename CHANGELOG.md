@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-11-14 — Insights, reminders, Quick Match, invites, welcome tour, settings, Knockout, Crews, activity feed
+
+**See how it's going (Admin → Insights & errors)**
+- Daily active players (devices and accounts, guests counted separately), games started / finished / quit per game, a funnel (opened → played → finished → signed up → bought), and engagement counts (spins, cup entries, Quick Matches, invites, tutorial).
+- **Crash & error monitoring:** uncaught errors and promise rejections on players' phones, 3D engine failures, game crashes and server 500s are grouped by fingerprint with count, first/last seen, device, game, build and stack trace. Owners can mark them fixed; a fixed bug that comes back reappears.
+- Vercel Web Analytics + Speed Insights on Vercel deployments (page views, countries, real-device load times). Turn them on in the Vercel project (Analytics and Speed Insights tabs).
+- First-party only: an anonymous device id, event names and the game played. Nothing is sent to third parties.
+
+**Reminder notifications** (for players with notifications on; off switch in Profile → Settings)
+- "Your Lucky Spin is ready" when the 5-hour cooldown ends, "Keep your N-day streak" the evening after a claim if today isn't claimed yet, and "Your cup ends in 1 hour" if a joined cup hasn't been played. Re-checked before sending, at most 3 a day, tapping opens the right screen.
+- Sent within a minute while anyone has the app open, and by the scheduled sweep. Vercel's free cron runs once a day, so a GitHub Actions workflow (`.github/workflows/sweep.yml`) calls `/api/cron` every 15 minutes once you add repository secrets `SITE_URL` and `CRON_SECRET`.
+
+**Quick Match** (Play tab): one tap → a free ranked 1v1 against the closest-rated rival waiting in any game (never more than 400 rating apart). Nobody waiting → you open the duel and the next Quick Match player takes it.
+
+**Invite friends** (Profile → Friends): a personal code and share link. New players who sign up through it get **500 RC**. When they've played 3 games the inviter gets **1,000 RC**, and both unlock the invite-only **Rival Link** banner. Five friends unlock the **Ally Aegis** back shield. Invite-only items can't be bought or won. Codes only work on accounts under 7 days old, once per account, never from the inviter's device, and coin rewards are capped at 20 friends a month.
+
+**Welcome tour** for brand-new players: two quick intro cards, pick a first game (free practice), then a **+250 RC starter bonus** (once per account) and where to go next. Skippable, replayable from Settings; existing players never see it.
+
+**Settings** (Profile → Settings): effects and music volume sliders, vibration on/off (separate from sound), reduced motion (phone setting / on / off: cuts menu animations and softens camera shake in games), reminder notifications, replay the welcome tour.
+
+**Knockout** (Leagues → Knockout): free 8-player single-elimination brackets. Seeded by rating (1v8, 4v5, 3v6, 2v7), each round is a private 1v1 on the same secret seed with 8 hours to play; a tie or no-show goes to the higher seed. Champion 3,000 RC + 3 crowns, runner-up 1,000 RC, semi-finalists 300 RC. Notifications at every round.
+
+**Crews** (Leagues → Crews): teams of up to 20 with a name, 2–4 letter tag and colour (2,000 RC to start one). Open or invite-code only; owners can kick, change the code and the privacy setting; ownership passes on if the owner leaves. Weekly crew leaderboard: 3 points per member 1v1 win + 1 per match or cup run.
+
+**Friends' activity** (Profile → Friends): friends' wins, promotions, cup podiums, win streaks, level milestones and Epic+ unlocks. Respects "Share activity with friends".
+
 ## 2026-11-13 — Canopy Swing: aimed hook gun, smoother physics, graphics fixes
 
 **Skill, not autopilot.** Holding used to grab the nearest vine within 6.6 m automatically (it even caught vines behind you), and the game drew a lock-on target and a "LET GO · OVER n" cue — so holding was enough. Now:

@@ -199,7 +199,7 @@ function Locked({ code, onRetry }: { code: string; onRetry: () => void }) {
 
 type Overview = {
   players: number; newLast7d: number; dau: number; wau: number; mau: number; competitiveMatches: number; rcEarned: number; rcSpent: number; rcCirculating: number;
-  cosmeticsSold: number; openReports: number; bannedPlayers: number; avgRcPerPlayer: number; retentionPct: { d1: number | null; d7: number | null; d30: number | null }; generatedAt: number;
+  cosmeticsSold: number; openReports: number; onlineNow?: number; bannedPlayers: number; avgRcPerPlayer: number; retentionPct: { d1: number | null; d7: number | null; d30: number | null }; generatedAt: number;
 };
 
 function Dashboard({ owner, go }: { owner: boolean; go: (p: Page) => void }) {
@@ -245,7 +245,7 @@ function Dashboard({ owner, go }: { owner: boolean; go: (p: Page) => void }) {
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="admin-metrics">
         <Stat label="Players" value={n(ov.players)} hint={`+${n(ov.newLast7d)} this week`} />
-        <Stat label="Active today" value={n(ov.dau)} hint={`${n(ov.wau)} 7d · ${n(ov.mau)} 30d`} />
+        <Stat label="Online now" value={n(ov.onlineNow ?? 0)} hint={`${n(ov.dau)} today · ${n(ov.wau)} 7d · ${n(ov.mau)} 30d`} tone="good" />
         <Stat label="Retention D1 / D7 / D30" value={<span className="text-lg">{pct(ov.retentionPct.d1)} · {pct(ov.retentionPct.d7)} · {pct(ov.retentionPct.d30)}</span>} />
         <Stat label="Competitive matches" value={n(ov.competitiveMatches)} />
         <Stat label="RC in circulation" value={n(ov.rcCirculating)} hint={`${n(ov.avgRcPerPlayer)} earned per player`} />

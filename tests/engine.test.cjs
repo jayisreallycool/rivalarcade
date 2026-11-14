@@ -691,22 +691,26 @@ async function play(uid, cid, score, secs = 61) {
     ok('change phone number: same account, old number released, other players’ numbers refused, player notified');
   }
 
-  // players online: a count of players seen in the last 4 minutes (count query, cached 20 s)
+  // players online: live heartbeats from every open app (guests too); leaving drops off at once
   {
-    const { playersOnline, ONLINE_NOW_MS } = require('../.test-build/server/social');
-    const now = Date.now() + 10 * 60_000; // nobody touched in the future window yet
-    const pubs = await store.query('public', { limit: 1000 });
-    const expect = pubs.filter((r) => (r.data.lastSeen ?? 0) >= now - ONLINE_NOW_MS).length;
-    assert.strictEqual(await store.count('public', [['lastSeen', '>=', now - ONLINE_NOW_MS]]), expect, 'count matches');
-    await store.run(async (tx) => {
-      for (const id of ['p1', 'p2']) tx.merge(`public/${id}`, { lastSeen: now - 1000 });
-    });
-    const n = await playersOnline(store, now);
-    assert.strictEqual(n, expect + 2 - pubs.filter((r) => ['p1', 'p2'].includes(r.id) && (r.data.lastSeen ?? 0) >= now - ONLINE_NOW_MS).length, 'recently seen players are online');
-    await store.run(async (tx) => tx.merge('public/p3', { lastSeen: now - 1000 }));
-    assert.strictEqual(await playersOnline(store, now + 5000), n, 'cached for 20 s');
-    assert.ok((await playersOnline(store, now + 21_000)) >= n, 'refreshes after the cache window');
-    ok('players online: counts players seen in the last 4 minutes, cached briefly');
+    const PR = require('../.test-build/server/presence');
+    const now = Date.now();
+    const base = await PR.onlineCount(store, now, true);
+    const sids = ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'cccccccccccccccccccccccc'];
+    assert.strictEqual(await PR.heartbeat(store, sids[0], 'p1', now), base + 1, 'the arriving player is counted straight away');
+    await PR.heartbeat(store, sids[1], null, now);
+    await PR.heartbeat(store, sids[2], null, now);
+    assert.strictEqual(await PR.onlineCount(store, now + 6000, true), base + 3, 'guests count too');
+    await PR.heartbeat(store, sids[0], 'p1', now + 30_000);
+    assert.strictEqual(await PR.onlineCount(store, now + 30_000, true), base + 3, 'a repeat heartbeat is the same player');
+    await PR.leave(store, sids[1]);
+    assert.strictEqual(await PR.onlineCount(store, now + 30_000, true), base + 2, 'closing the app drops off immediately');
+    assert.strictEqual(await PR.onlineCount(store, now + PR.WINDOW_MS + 1000, true), base + 1, 'a silent device drops off after the window; the one still beating stays');
+    assert.strictEqual(await PR.onlineCount(store, now + 30_000 + PR.WINDOW_MS + 1000, true), base, 'and everyone is gone once heartbeats stop');
+    assert.ok(!PR.validSid('short') && !PR.validSid('../../users/p1') && PR.validSid(sids[0]));
+    await PR.heartbeat(store, 'dddddddddddddddddddddddd', null, now - 2 * 3_600_000);
+    assert.ok((await PR.sweepPresence(store, now)) >= 1, 'old sessions are cleaned up');
+    ok('players online: heartbeats from signed-in players and guests, leave drops off, silent devices time out');
   }
 
   // winners ticker: outright winners with a prize are announced (newest first), with score and prize

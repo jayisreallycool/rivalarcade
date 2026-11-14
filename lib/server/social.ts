@@ -7,6 +7,7 @@ import { GAME_IDS } from '../game-types';
 import { BUILT_IN, cleanCatalogEdit, invalidateCatalog, loadCatalog, mergeItem, publicCatalog, type CatalogDoc } from './catalog';
 import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
+import { onlineCount } from './presence';
 import { ECONOMY } from '../economy';
 
 /**
@@ -30,16 +31,6 @@ interface FriendDoc {
 const F = (uid: string, other: string) => `users/${uid}/friends/${other}`;
 const ONLINE_MS = 5 * 60_000;
 const TOUCHED = new Map<string, number>();
-/** Players counted as online right now: seen in the last 4 minutes (active players check in every ≤2). */
-export const ONLINE_NOW_MS = 4 * 60_000;
-let onlineCache: { at: number; n: number } | null = null;
-/** Signed-in players online now (cached 20 s per server instance; one count query, no documents read). */
-export async function playersOnline(store: Store, now: number) {
-  if (onlineCache && now - onlineCache.at < 20_000) return onlineCache.n;
-  const n = await store.count('public', [['lastSeen', '>=', now - ONLINE_NOW_MS]]);
-  onlineCache = { at: now, n };
-  return n;
-}
 export const REPORT_REASONS = ['cheating', 'harassment', 'exploit', 'spam', 'suspicious_result', 'other'] as const;
 
 /** Limits on guest progress moved to a new account (it was played on-device, so it's unverified). */
@@ -407,6 +398,7 @@ export class Social {
       bannedPlayers: users.filter((u) => u.banned).length,
       retentionPct: { d1: retention(1), d7: retention(7), d30: retention(30) },
       avgRcPerPlayer: players ? Math.round(sum(users.map((u) => u.rcEarned ?? 0)) / players) : 0,
+      onlineNow: await onlineCount(this.store, now, true),
       generatedAt: now,
     };
   }

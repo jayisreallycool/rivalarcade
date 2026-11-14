@@ -1,5 +1,6 @@
 import { engine, errorResponse, json, safeEqual } from '@/lib/server/backend';
 import { flushPush, webPushSender } from '@/lib/server/push';
+import { sweepPresence } from '@/lib/server/presence';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,8 @@ export async function GET(req: Request) {
     const settled = await eng.tick();
     // Send anything still queued (e.g. results settled by this sweep).
     const push = await flushPush(eng.store, await webPushSender()).catch(() => null);
-    return json({ settled, push });
+    const presence = await sweepPresence(eng.store, Date.now()).catch(() => null);
+    return json({ settled, push, presence });
   } catch (e) {
     return errorResponse(e);
   }

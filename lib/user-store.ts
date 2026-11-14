@@ -463,6 +463,12 @@ class UserStore {
   }
   private claiming = false;
 
+  /** Sign-in token for side requests (presence); null for guests and signed-out visitors. */
+  async authToken(): Promise<string | null> {
+    if (!this.session || this.isGuest) return null;
+    return this.session.token().catch(() => null);
+  }
+
   /** Call the game server. */
   async call<T = Record<string, unknown>>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
     if (!this.session) throw new ApiError('signed_out', 401);

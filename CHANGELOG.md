@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-13 — Live "players online" counter
+
+- **Why it was wrong:** the old count only included signed-in players who had made a server call in the last 4 minutes. Players idling in the lobby or in a long practice run (the app uses live sync, so it rarely calls the server), and every guest, were missing; closed tabs stayed "online" for minutes; and the number could be up to ~2 minutes stale (CDN + server + 30 s poll caches).
+- **Now:** every open, on-screen copy of the app — signed-in or guest — sends a heartbeat every 30 s (`/api/presence`) and is counted while its last one is under 75 s old. Closing the tab, locking the phone or switching apps sends a goodbye so the player drops off immediately; a crashed or offline device drops off when the window runs out. One count per device (tabs share it). Each heartbeat returns the fresh total, so every open counter updates live.
+- Abuse limits: same-origin only, one write per session per 15 s, at most 8 sessions per IP per 10 minutes; old sessions are cleaned up by the daily cron.
+- Admin dashboard shows **Online now**.
+- Tests: presence unit checks; `tests/e2e-online.cjs` (players arriving, guests, live updates, closing, switching away and back).
+
 ## 2026-11-13 — Security hardening
 
 - **Strict CSP with per-request nonces** (`middleware.ts`): only scripts Next.js stamps with that load's nonce (and what they load, e.g. Firebase sign-in, reCAPTCHA) can run. Injected `<script>` tags, inline handlers like `onerror=` and `javascript:` URLs are blocked on desktop and mobile; `'unsafe-eval'` is gone outside local dev; `base-uri 'none'`, `upgrade-insecure-requests`. Every page now renders per request so it gets a fresh nonce.

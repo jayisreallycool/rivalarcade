@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Trophy } from 'lucide-react';
 import { GAME_NAMES, type GameId } from '@/lib/game-types';
 import { COSMETICS_CATALOG } from '@/lib/cosmetics-catalog';
+import { onOnline, startPresence } from '@/lib/client/presence';
 
 interface Win {
   id: string;
@@ -39,16 +40,22 @@ export default function WinnersTicker() {
           if (!live) return;
           setNotice(d.notice && typeof d.notice.text === 'string' ? d.notice : null);
           setRows(Array.isArray(d.rows) ? d.rows : []);
-          setOnline(typeof d.online === 'number' ? d.online : null);
+          // First paint only; the live heartbeat count below takes over.
+          setOnline((cur) => cur ?? (typeof d.online === 'number' ? d.online : null));
         })
         .catch(() => {});
     void load();
     const t = setInterval(load, 30_000);
+    // This device counts as online while the app is open; each heartbeat returns the live count.
+    const stop = startPresence();
+    const off = onOnline((n) => live && n !== null && setOnline(n));
     const vis = () => document.visibilityState === 'visible' && void load();
     document.addEventListener('visibilitychange', vis);
     return () => {
       live = false;
       clearInterval(t);
+      stop();
+      off();
       document.removeEventListener('visibilitychange', vis);
     };
   }, []);

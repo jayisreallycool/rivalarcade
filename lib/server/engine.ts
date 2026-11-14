@@ -10,6 +10,7 @@ import { itemsOn } from '../avatar-slots';
 import { SEASON_TIERS } from '../season';
 import { questsForDay } from '../quests';
 import { ECONOMY, loginReward, practiceReward } from '../economy';
+import { BOOST_MAX_MS, SPIN_COOLDOWN_MS, SPIN_SEGMENTS, SPIN_TOTAL_WEIGHT, boostLeft, pickSegment, type BoostKind } from '../spin';
 import { mergeItem, type CatalogDoc } from './catalog';
 import { GAME_NAMES } from '../game-types';
 import { START_RATING, elo, levelFor, rankFor, rankSeasonOf, seasonReset } from '../rivalrank';
@@ -196,6 +197,12 @@ export interface UserDoc {
   hold?: boolean;
   phoneChangedAt?: number;
   lastSeen?: number;
+  /** Lucky Spin: when the next free spin unlocks, and a pending free respin. */
+  spin?: { nextAt: number; free?: boolean; total: number };
+  /** Timed power-ups from the spinner: when each one ends. */
+  boosts?: Partial<Record<BoostKind, number>>;
+  /** Streak Shield charges: a 1v1 loss uses one instead of resetting the win streak. */
+  shields?: number;
   /** Guest progress moved onto this account (once). */
   guestClaimed?: { at: number; coins: number; items: string[]; xp: number };
   rate: Record<string, number[]>;
@@ -502,7 +509,19 @@ function earn(tx: Tx, u: UserDoc, amount: number, kind: string, ref: string, now
   post(tx, u, 'coins', got, kind, ref, now);
   const d = daily(u, now);
   d.earned = (d.earned ?? 0) + got;
+  // 2× Coins power-up: the same again as a bonus (outside the daily cap — the boost is the point).
+  if (boostLeft(u.boosts, 'coins2x', now) > 0) {
+    post(tx, u, 'coins', got, 'boost', `${kind}:${ref}`, now);
+    return got * 2;
+  }
   return got;
+}
+
+/** Add XP (doubled while a 2× XP power-up is running). Returns what was added. */
+function gainXp(u: UserDoc, xp: number, now: number) {
+  const add = boostLeft(u.boosts, 'xp2x', now) > 0 ? xp * 2 : xp;
+  u.xp += add;
+  return add;
 }
 
 function achievementValue(u: UserDoc, metric: (typeof ACHIEVEMENTS)[number]['metric']) {
@@ -544,8 +563,7 @@ function cleanStats(stats: unknown): Record<string, number> {
 /** Shared bookkeeping for any finished run: xp, high score, quest stats, risk flags. */
 function finishRun(u: UserDoc, run: RunDoc, score: number, stats: Record<string, number>, verdict: string | null, now: number) {
   const rejected = verdict !== null && !verdict.startsWith('review:');
-  const xp = rejected ? 0 : run.mode === 'practice' ? 30 : run.mode === 'cup' ? 60 : 40;
-  u.xp += xp;
+  const xp = gainXp(u, rejected ? 0 : run.mode === 'practice' ? 30 : run.mode === 'cup' ? 60 : 40, now);
   const d = daily(u, now);
   d.runs += 1;
   if (run.mode === 'cup') d.cupRuns += 1;
@@ -1325,10 +1343,13 @@ export class Engine {
         if (won) u.wins += 1;
         else if (lost) u.losses += 1;
         u.crowns += crowns;
-        u.streak = won ? u.streak + 1 : lost ? 0 : u.streak;
+        // A Streak Shield (from the spinner) absorbs one loss.
+        const shielded = lost && u.streak > 0 && (u.shields ?? 0) > 0;
+        if (shielded) u.shields = (u.shields ?? 0) - 1;
+        u.streak = won ? u.streak + 1 : lost && !shielded ? 0 : u.streak;
         u.bestStreak = Math.max(u.bestStreak, u.streak);
         if (won) {
-          u.xp += 60;
+          gainXp(u, 60, now);
           if (c.kind === 'cup') u.cupsWon += 1;
           if (c.kind === 'h2h') {
             daily(u, now).h2hWins += 1;
@@ -1432,12 +1453,12 @@ export class Engine {
       const d = daily(u, now);
       if (d.claimed.includes(questId)) fail('already_claimed', 409);
       if (questProgress(u, questId, now) < q.target) fail('quest_not_complete');
-      earn(tx, u, q.rewardCoins, 'reward', `quest:${questId}:${d.day}`, now, true);
+      const coinsGot = earn(tx, u, q.rewardCoins, 'reward', `quest:${questId}:${d.day}`, now, true);
       d.claimed.push(questId);
       weekly(u, now).quests += 1;
-      u.xp += q.rewardXp;
+      const xpGot = gainXp(u, q.rewardXp, now);
       putUser(tx, u, now);
-      return { coins: q.rewardCoins, xp: q.rewardXp };
+      return { coins: coinsGot, xp: xpGot };
     });
   }
 
@@ -1456,6 +1477,77 @@ export class Engine {
       u.seasonClaims[key] = [...u.seasonClaims[key], tier];
       putUser(tx, u, now);
       return { reward };
+    });
+  }
+
+  /**
+   * Lucky Spin (free every 5 hours). The result is chosen here with a secure random number —
+   * the wheel on screen only animates to it. See lib/spin.ts for the segments and odds.
+   */
+  async spin(uid: string) {
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const u = player(await tx.get<UserDoc>(P.user(uid)));
+      const st = u.spin ?? { nextAt: 0, total: 0 };
+      const free = st.free === true;
+      if (!free && now < st.nextAt) fail('spin_not_ready', 429);
+      rate(u, 'spin', 6, 60_000, now);
+      // Unbiased pick in [0, total): reject the top sliver of the 32-bit range.
+      const lim = Math.floor(0x1_0000_0000 / SPIN_TOTAL_WEIGHT) * SPIN_TOTAL_WEIGHT;
+      let r = 0;
+      do r = globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
+      while (r >= lim);
+      const index = pickSegment(r % SPIN_TOTAL_WEIGHT);
+      const seg = SPIN_SEGMENTS[index];
+      const ref = `${now.toString(36)}${(st.total ?? 0).toString(36)}`;
+      const out: { index: number; segment: string; coins: number; xp: number; item: string | null; boosts: BoostKind[]; boostMs: number; shields: number; respin: boolean } = {
+        index, segment: seg.id, coins: 0, xp: 0, item: null, boosts: [], boostMs: 0, shields: 0, respin: false,
+      };
+      const rw = seg.reward;
+      if (rw.kind === 'coins') {
+        post(tx, u, 'coins', rw.amount, 'spin', ref, now);
+        out.coins = rw.amount;
+      } else if (rw.kind === 'xp') {
+        u.xp += rw.amount;
+        out.xp = rw.amount;
+      } else if (rw.kind === 'boost') {
+        u.boosts = { ...(u.boosts ?? {}) };
+        for (const b of rw.boosts) {
+          // Stacks: a running boost is extended (up to BOOST_MAX_MS from now).
+          const from = Math.max(now, u.boosts[b] ?? 0);
+          u.boosts[b] = Math.min(now + BOOST_MAX_MS, from + rw.ms);
+        }
+        out.boosts = rw.boosts;
+        out.boostMs = rw.ms;
+      } else if (rw.kind === 'shield') {
+        u.shields = Math.min(3, (u.shields ?? 0) + rw.charges);
+        out.shields = rw.charges;
+      } else if (rw.kind === 'item') {
+        // A random cosmetic of those rarities the player doesn't own, still on sale; coins if none.
+        const pool = COSMETICS_CATALOG.filter(
+          (i) => rw.rarities.includes(i.rarity as never) && !i.isUnlockedDefault && i.id !== 'none' && i.cost > 0 && !i.disabled && !i.availableUntil && !this.owns(u, i.id),
+        );
+        for (let tries = 0; tries < 6 && pool.length && !out.item; tries++) {
+          const k = globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % pool.length;
+          const ov = await tx.get<CatalogDoc>(`catalog/${pool[k].id}`);
+          if (ov?.disabled) {
+            pool.splice(k, 1);
+            continue;
+          }
+          out.item = pool[k].id;
+        }
+        if (out.item) u.inventory.push(out.item);
+        else {
+          post(tx, u, 'coins', rw.fallbackCoins, 'spin', ref, now);
+          out.coins = rw.fallbackCoins;
+        }
+      } else if (rw.kind === 'respin') {
+        out.respin = true;
+      }
+      u.spin = { nextAt: free ? st.nextAt : now + SPIN_COOLDOWN_MS, free: out.respin, total: (st.total ?? 0) + 1 };
+      tx.create(`users/${uid}/spins/${ref}`, { at: now, ...out });
+      putUser(tx, u, now);
+      return { ...out, nextAt: u.spin.nextAt, free: out.respin, balance: u.coins, boostsUntil: u.boosts ?? {}, shieldsTotal: u.shields ?? 0 };
     });
   }
 
@@ -1684,6 +1776,9 @@ export class Engine {
         lifetimeEarned: u.rcEarned ?? 0,
         lifetimeSpent: u.rcSpent ?? 0,
       },
+      spin: { nextAt: u.spin?.nextAt ?? 0, ready: (u.spin?.free ?? false) || now >= (u.spin?.nextAt ?? 0), free: u.spin?.free === true, total: u.spin?.total ?? 0, cooldownMs: SPIN_COOLDOWN_MS },
+      boosts: { coins2x: boostLeft(u.boosts, 'coins2x', now) > 0 ? u.boosts!.coins2x! : 0, xp2x: boostLeft(u.boosts, 'xp2x', now) > 0 ? u.boosts!.xp2x! : 0 },
+      shields: u.shields ?? 0,
       login: {
         claimedToday: u.login?.last === day,
         streak: u.login?.last === day || u.login?.last === utcDay(now - 86_400_000) ? u.login.streak : 0,

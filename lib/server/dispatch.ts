@@ -107,6 +107,8 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
       case 'setSettings':
         await eng.setSettings(uid, { publicProfile: args.publicProfile !== false, showActivity: args.showActivity !== false });
         return { ok: true };
+      case 'spin':
+        return await eng.spin(uid);
       case 'claimLogin':
         return (await eng.claimLogin(uid));
       case 'claimWeekly':

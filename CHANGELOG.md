@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-13 — Lucky Spin
+
+A free prize wheel every 5 hours (Play and Rewards tabs; the Rewards tab gets a badge when a spin is ready). 12 rewards, odds shown in the app under **Odds**:
+
+| Reward | Odds |
+|---|---|
+| 50 RC | 20% |
+| 100 RC | 16% |
+| 250 RC | 8% |
+| 500 RC | 4% |
+| **Jackpot 2,500 RC** | 0.5% |
+| 2× Coins for 1 h 30 min | 11% |
+| 2× XP for 1 h 30 min | 12% |
+| +300 XP | 11% |
+| Streak Shield (next 1v1 loss keeps your win streak) | 6% |
+| Mystery item (Common/Uncommon/Rare you don't own; 400 RC if you own them all) | 5% |
+| Free respin | 5% |
+| **Frenzy:** 2× Coins + 2× XP for 45 min | 1.5% |
+
+- The server picks every result with a secure, unbiased random number; the wheel only animates to it, so results can't be forced from the browser. Spins are free and can't be bought.
+- 2× Coins doubles every game reward and quest/login claim (the bonus doesn't count toward the daily cap); 2× XP doubles run, win and quest XP. Boosts stack by extending (up to 6 h). Running power-ups show as live countdown chips under the header.
+- Spinner coins don't count toward the daily cap. Every spin is logged (`users/{uid}/spins`) and in the coin ledger.
+- Guests can spin too (on their device).
+- Tests: published odds match the server's pick exactly; 5-hour lock; respins; boosts double rewards and expire; `tests/e2e-spin.cjs` on mobile, desktop and guest.
+
 ## 2026-11-13 — Live "players online" counter
 
 - **Why it was wrong:** the old count only included signed-in players who had made a server call in the last 4 minutes. Players idling in the lobby or in a long practice run (the app uses live sync, so it rarely calls the server), and every guest, were missing; closed tabs stayed "online" for minutes; and the number could be up to ~2 minutes stale (CDN + server + 30 s poll caches).

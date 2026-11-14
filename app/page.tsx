@@ -24,6 +24,7 @@ import ResultsView from '@/components/results/ResultsView';
 import LiveRoom, { LiveHub } from '@/components/live/LiveRoom';
 import { syncPush } from '@/lib/client/push';
 import { GuestCarried, GuestNudge, GuestStrip } from '@/components/auth/GuestNotice';
+import { BoostStrip, LuckySpinCard, useSpinStatus } from '@/components/rewards/LuckySpin';
 import WinnersTicker from '@/components/ticker/WinnersTicker';
 import { InstallBanner, useServiceWorker } from '@/components/pwa/InstallApp';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
@@ -140,6 +141,7 @@ function App() {
 
   const cupBadge = false;
   const resultsBadge = userState.serverMatches.some((m) => m.status === 'settled' && m.kind !== 'practice' && Date.now() - m.at < 3_600_000);
+  const spinStatus = useSpinStatus();
   const passBadge = SEASON_TIERS.some((t) => userState.seasonXp >= t.xpRequired && !userState.claimedFreeTiers.includes(t.tier));
   const questBadge =
     !userState.login.claimedToday ||
@@ -151,7 +153,7 @@ function App() {
     { id: 'results', label: 'Results', icon: Trophy, badge: resultsBadge },
     { id: 'leagues', label: 'Leagues', icon: Crown, badge: cupBadge },
     { id: 'play', label: 'Play', icon: Gamepad2 },
-    { id: 'rewards', label: 'Rewards', icon: Gift, badge: passBadge || (questBadge && !userState.guest) },
+    { id: 'rewards', label: 'Rewards', icon: Gift, badge: passBadge || spinStatus.ready || (questBadge && !userState.guest) },
     { id: 'profile', label: 'Profile', icon: CircleUser },
   ];
 
@@ -206,6 +208,7 @@ function App() {
       </header>
       <GuestStrip />
       <WinnersTicker />
+      <BoostStrip />
       <GuestNudge />
       <GuestCarried />
 
@@ -214,6 +217,7 @@ function App() {
           <>
             <div className="px-4 max-w-3xl mx-auto">
               <InstallBanner />
+              <LuckySpinCard />
               <LiveHub onOpen={setRoomCode} />
             </div>
             <GameLibraryView />
@@ -267,6 +271,7 @@ function App() {
 
         {tab === 'rewards' && (
           <div className="px-4 max-w-3xl mx-auto">
+            <LuckySpinCard />
             <Segments
               value={rewardSeg}
               onChange={setRewardSeg}

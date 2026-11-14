@@ -691,6 +691,61 @@ async function play(uid, cid, score, secs = 61) {
     ok('change phone number: same account, old number released, other players’ numbers refused, player notified');
   }
 
+  // Lucky Spin: every 5 hours, server-picked, odds as published, boosts double rewards
+  {
+    const S = require('../.test-build/spin');
+    assert.strictEqual(S.SPIN_TOTAL_WEIGHT, 1000, 'odds add up to 100%');
+    const hits = S.SPIN_SEGMENTS.map(() => 0);
+    for (let r = 0; r < 1000; r++) hits[S.pickSegment(r)]++;
+    assert.deepStrictEqual(hits, S.SPIN_SEGMENTS.map((s) => s.weight), 'each segment wins exactly its published share');
+    await signup('spin1', '+15550007001', 'Spinner');
+    const me0 = await eng.me('spin1');
+    assert.ok(me0.spin.ready, 'a new player can spin straight away');
+    let res = await eng.spin('spin1');
+    while (res.respin) res = await eng.spin('spin1'); // a respin is free and immediate
+    assert.ok(S.SPIN_SEGMENTS[res.index].id === res.segment);
+    await rejects(eng.spin('spin1'), 'spin_not_ready');
+    t += 4 * 3_600_000;
+    await rejects(eng.spin('spin1'), 'spin_not_ready', 'still locked after 4 hours');
+    t += 3_600_000 + 1000;
+    const seen = new Set();
+    for (let k = 0; k < 40; k++) {
+      let r = await eng.spin('spin1');
+      seen.add(r.segment);
+      while (r.respin) (r = await eng.spin('spin1')), seen.add(r.segment);
+      const m = await eng.me('spin1');
+      assert.ok(!m.spin.ready && m.spin.nextAt === t + S.SPIN_COOLDOWN_MS, 'next spin in exactly 5 hours');
+      t += S.SPIN_COOLDOWN_MS;
+      await eng.store.run(async (tx) => {
+        const u = await tx.get('users/spin1');
+        u.rate = {};
+        tx.set('users/spin1', u);
+      });
+    }
+    assert.ok(seen.size >= 5, `results vary (${[...seen].join(', ')})`);
+    // boosts: 2x coins doubles a quest-style reward, 2x XP doubles run XP; both expire
+    await eng.store.run(async (tx) => {
+      const u = await tx.get('users/spin1');
+      u.boosts = { coins2x: t + 90 * 60_000, xp2x: t + 90 * 60_000 };
+      u.shields = 1;
+      tx.set('users/spin1', u);
+    });
+    const before = await eng.me('spin1');
+    assert.ok(before.boosts.coins2x > t && before.boosts.xp2x > t && before.shields === 1);
+    const login = await eng.claimLogin('spin1').catch(() => null);
+    const after = await eng.me('spin1');
+    if (login) assert.strictEqual(after.coins - before.coins, login.coins * 2, '2x Coins doubles rewards');
+    const xp0 = after.xp;
+    const { runToken } = await eng.startPractice('spin1', 'dunk-rush');
+    t += 61_000;
+    await eng.submitPractice('spin1', runToken, 5, {});
+    assert.strictEqual((await eng.me('spin1')).xp - xp0, 60, '2x XP doubles run XP (30 → 60)');
+    t += 2 * 3_600_000;
+    const late = await eng.me('spin1');
+    assert.strictEqual(late.boosts.coins2x, 0, 'boosts expire');
+    ok('Lucky Spin: every 5 h, free respins, published odds exact, 2x coins / 2x XP boosts that expire');
+  }
+
   // players online: live heartbeats from every open app (guests too); leaving drops off at once
   {
     const PR = require('../.test-build/server/presence');

@@ -135,6 +135,14 @@ export interface UserState {
   leaderboard: LeaderRow[];
   wallet: WalletInfo;
   login: { claimedToday: boolean; streak: number; nextReward: number };
+  /** Lucky Spin: when the next spin unlocks (server clock), and a pending free respin. */
+  spin: { nextAt: number; ready: boolean; free: boolean; total: number; cooldownMs: number };
+  /** Power-ups from the spinner: when each ends (ms since epoch, 0 = off). */
+  boosts: { coins2x: number; xp2x: number };
+  /** Streak Shield charges. */
+  shields: number;
+  /** Server time minus this device's clock (so countdowns are right even if the phone's clock is off). */
+  clockSkew: number;
   weekly: { week: string; challenges: WeeklyChallenge[] };
   achievements: Achievement[];
   rank: RankState;
@@ -221,6 +229,10 @@ function emptyState(phase: Phase): UserState {
     leaderboard: [],
     wallet: { dailyCap: ECONOMY.dailyCap, earnedToday: 0, remainingToday: ECONOMY.dailyCap, lifetimeEarned: 0, lifetimeSpent: 0 },
     login: { claimedToday: true, streak: 0, nextReward: 0 },
+    spin: { nextAt: 0, ready: false, free: false, total: 0, cooldownMs: 5 * 3_600_000 },
+    boosts: { coins2x: 0, xp2x: 0 },
+    shields: 0,
+    clockSkew: 0,
     weekly: { week: '', challenges: [] },
     achievements: [],
     rank: { rating: START_RATING, tier: 'silver', tierName: 'Silver', placed: false, placementLeft: PLACEMENT_MATCHES, next: 'Gold', nextAt: 1250, progress: 0.5, peak: START_RATING, season: '', history: [], seasons: [], gameRatings: {} },
@@ -234,6 +246,20 @@ function emptyState(phase: Phase): UserState {
 }
 
 const SERVER_SNAPSHOT = emptyState('loading');
+
+export interface SpinResult {
+  index: number;
+  segment: string;
+  coins: number;
+  xp: number;
+  item: string | null;
+  boosts: ('coins2x' | 'xp2x')[];
+  boostMs: number;
+  shields: number;
+  respin: boolean;
+  nextAt: number;
+  free: boolean;
+}
 
 export class ApiError extends Error {
   constructor(public code: string, public status: number) {
@@ -294,6 +320,7 @@ export function errorText(e: unknown): string {
     signin_required: 'Matches against real players need an account — sign-in is coming soon.',
     network: 'Can’t reach the server. Check your connection.',
     payout_failed: 'The payout failed and your balance was returned.',
+    spin_not_ready: 'Your next spin isn’t ready yet.',
     forbidden_role: 'Your admin role can’t do that (owners only).',
     reauth_required: 'For security, sign in again to keep using Admin.',
     admin_needs_phone: 'Admin needs an account with a verified phone number.',
@@ -357,7 +384,7 @@ type MeResponse = {
     streak: number; bestStreak: number; cupsWon: number; highScores: Record<GameId, number>; isVip: boolean; seasonClaims: { free: number[]; vip: number[] };
     kycStatus: Account['kycStatus']; payoutsEnabled: boolean; depositLimitCents: number | null; selfExcludedUntil: number | null; underReview: boolean;
     quests: DailyQuest[]; questDay: string;
-    wallet?: WalletInfo; login?: UserState['login']; weekly?: UserState['weekly']; achievements?: Achievement[];
+    wallet?: WalletInfo; login?: UserState['login']; spin?: UserState['spin']; boosts?: UserState['boosts']; shields?: number; serverTime?: number; weekly?: UserState['weekly']; achievements?: Achievement[];
     rank?: RankState; friendsCount?: number; settings?: UserState['settings']; isAdmin?: boolean; adminRole?: 'owner' | 'moderator' | null; memberSince?: number;
   };
   cash: CashInfo;
@@ -543,6 +570,10 @@ class UserStore {
         coinEntries: r.coinEntries,
         ...(me.wallet ? { wallet: me.wallet } : {}),
         ...(me.login ? { login: me.login } : {}),
+        ...(me.spin ? { spin: me.spin } : {}),
+        ...(me.boosts ? { boosts: me.boosts } : {}),
+        ...(typeof me.shields === 'number' ? { shields: me.shields } : {}),
+        ...(typeof me.serverTime === 'number' ? { clockSkew: me.serverTime - Date.now() } : {}),
         ...(me.weekly ? { weekly: me.weekly } : {}),
         ...(me.achievements ? { achievements: me.achievements } : {}),
         ...(me.rank ? { rank: me.rank } : {}),
@@ -707,6 +738,10 @@ class UserStore {
 
   // ------------------------------------------------------------- rewards
 
+  /** Spin the Lucky Spin wheel. The server decides the result; refresh happens after the animation. */
+  async spinWheel() {
+    return this.call<SpinResult>('spin');
+  }
   async claimLogin() {
     const r = await this.call<{ coins: number; streak: number }>('claimLogin');
     await this.refresh();

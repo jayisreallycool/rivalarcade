@@ -562,3 +562,10 @@ html.ra-reduce-motion .animate-spin {
   animation-duration: 1s !important;
   animation-iteration-count: infinite !important;
 }
+
+/* Coin shop "+ GET" button: a soft glow pulse every few seconds. */
+@keyframes ra-coin-cta {
+  0%, 80%, 100% { box-shadow: 0 0 14px rgba(251, 191, 36, 0.45); transform: scale(1); }
+  88% { box-shadow: 0 0 26px rgba(251, 191, 36, 0.9); transform: scale(1.07); }
+}
+.ra-coin-cta { animation: ra-coin-cta 4s ease-in-out infinite; }

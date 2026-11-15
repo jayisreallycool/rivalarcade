@@ -9,8 +9,8 @@ import ItemImage from '@/components/items/ItemImage';
 import { findItem } from '@/lib/cosmetics-catalog';
 import { track } from '@/lib/client/insights';
 
-/** Opens the coin shop from anywhere (header balance, Store tab). */
-export const openCoinShop = () => window.dispatchEvent(new Event('ra:open-coins'));
+/** Opens the coin shop from anywhere. `need` = coins the player is short (highlights the pack that covers it). */
+export const openCoinShop = (need?: number) => window.dispatchEvent(new CustomEvent('ra:open-coins', { detail: typeof need === 'number' ? need : null }));
 
 const STACKS = [1, 2, 3, 4, 5];
 
@@ -58,10 +58,12 @@ export default function CoinShop() {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<{ coins: number; item: string | null } | 'pending' | null>(null);
-  const [firstBonus, setFirstBonus] = useState(true);
+  const firstBonus = s.firstPackBonus;
+  const [need, setNeed] = useState<number | null>(null);
 
   useEffect(() => {
-    const go = () => {
+    const go = (e: Event) => {
+      setNeed((e as CustomEvent<number | null>).detail ?? null);
       setOpen(true);
       track('shop_open');
     };
@@ -101,14 +103,6 @@ export default function CoinShop() {
       live = false;
     };
   }, [s.phase]);
-
-  useEffect(() => {
-    if (!open || s.guest) return;
-    void userStore
-      .call<{ rows: unknown[] }>('coinPurchases')
-      .then((r) => setFirstBonus(r.rows.length === 0))
-      .catch(() => {});
-  }, [open, s.guest]);
 
   const buy = async (p: CoinPack) => {
     setBusy(p.id);
@@ -177,6 +171,11 @@ export default function CoinShop() {
           <RivalCoin size={28} detail="full" /> Get Rival Coins
         </h2>
         <p className="mt-1 text-[12.5px] text-white/55">Spend coins on outfits, trails, banners, emotes and other items. You have {s.stats.coins.toLocaleString()} RC.</p>
+        {need !== null && need > 0 && (
+          <p className="mt-2 text-[12.5px] font-bold text-amber-200" data-testid="coin-need">
+            You need {need.toLocaleString()} more RC for that item.
+          </p>
+        )}
         {firstBonus && !s.guest && (
           <div className="mt-3 rounded-xl bg-emerald-400/10 ring-1 ring-emerald-300/30 px-3 py-2 text-[12px] text-emerald-100" data-testid="first-bonus">
             <b className="font-black">First purchase: +{FIRST_BONUS_PCT}% coins</b> on any pack.
@@ -199,15 +198,20 @@ export default function CoinShop() {
           <div className="mt-4 space-y-2.5">
             {COIN_PACKS.map((p, i) => {
               const bonus = firstBonus ? Math.round((p.coins * FIRST_BONUS_PCT) / 100) : 0;
+              const covers = need !== null && need > 0 && COIN_PACKS.find((x) => x.coins + (firstBonus ? Math.round((x.coins * FIRST_BONUS_PCT) / 100) : 0) >= need)?.id === p.id;
               return (
                 <button
                   key={p.id}
                   onClick={() => buy(p)}
                   disabled={!!busy}
-                  className={`relative w-full text-left rounded-2xl p-3 flex items-center gap-3 ring-1 transition active:scale-[0.99] disabled:opacity-60 ${i === COIN_PACKS.length - 1 ? 'ring-fuchsia-400/50 bg-gradient-to-r from-fuchsia-500/15 to-amber-400/10' : 'ring-white/10 bg-white/[0.04] hover:ring-amber-300/50'}`}
+                  className={`relative w-full text-left rounded-2xl p-3 flex items-center gap-3 ring-1 transition active:scale-[0.99] disabled:opacity-60 ${covers ? 'ring-2 ring-emerald-300 bg-emerald-400/10' : i === COIN_PACKS.length - 1 ? 'ring-fuchsia-400/50 bg-gradient-to-r from-fuchsia-500/15 to-amber-400/10' : 'ring-white/10 bg-white/[0.04] hover:ring-amber-300/50'}`}
                   data-testid={`pack-${p.id}`}
                 >
-                  {p.tag && <span className="absolute -top-2 right-3 rounded-full bg-amber-400 text-black text-[10px] font-black px-2 py-0.5">{p.tag.toUpperCase()}</span>}
+                  {covers ? (
+                    <span className="absolute -top-2 right-3 rounded-full bg-emerald-300 text-black text-[10px] font-black px-2 py-0.5">GETS YOU THAT ITEM</span>
+                  ) : (
+                    p.tag && <span className="absolute -top-2 right-3 rounded-full bg-amber-400 text-black text-[10px] font-black px-2 py-0.5">{p.tag.toUpperCase()}</span>
+                  )}
                   <PackArt i={i} />
                   <div className="flex-1 min-w-0">
                     <div className="text-[11px] font-bold text-white/50">{p.name}</div>
@@ -237,12 +241,72 @@ export default function CoinShop() {
   );
 }
 
-/** Small "+" button next to a coin balance that opens the coin shop. */
+/** Glowing "+" next to the header coin balance; shows a "+50%" flag until the first purchase. */
 export function AddCoinsButton({ className = '' }: { className?: string }) {
+  const s = useUserStore();
   return (
-    <button onClick={openCoinShop} aria-label="Get more Rival Coins" className={`w-7 h-7 rounded-full bg-amber-400 text-black flex items-center justify-center ${className}`} data-testid="add-coins">
-      <Plus className="w-4 h-4" strokeWidth={3} />
+    <button onClick={() => openCoinShop()} aria-label="Get more Rival Coins" className={`relative h-9 pl-2 pr-2.5 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-black flex items-center gap-1 font-black text-[12px] shadow-[0_0_18px_rgba(251,191,36,0.55)] ra-coin-cta ${className}`} data-testid="add-coins">
+      <Plus className="w-4 h-4" strokeWidth={3.5} />
+      <span className="hidden min-[400px]:inline">GET</span>
+      {s.firstPackBonus && <span className="absolute -top-2 -right-1.5 rounded-full bg-emerald-400 text-black text-[9px] font-black px-1 leading-[14px] ring-2 ring-[#0b0b10]">+50%</span>}
     </button>
   );
 }
 
+/**
+ * Big coin-shop promo card (Store tab and lobby). On the lobby it can be dismissed for 3 days.
+ */
+export function CoinShopBanner({ dismissible = false }: { dismissible?: boolean }) {
+  const s = useUserStore();
+  const [hidden, setHidden] = useState(() => {
+    if (!dismissible || typeof window === 'undefined') return false;
+    try {
+      return Number(localStorage.getItem('ra_coinpromo_hide') ?? 0) > Date.now();
+    } catch {
+      return false;
+    }
+  });
+  if (s.guest || s.phase !== 'ready' || hidden) return null;
+  const hide = () => {
+    try {
+      localStorage.setItem('ra_coinpromo_hide', String(Date.now() + 3 * 86_400_000));
+    } catch {
+      /* ignore */
+    }
+    setHidden(true);
+  };
+  return (
+    <div className="relative">
+      <button
+        onClick={() => openCoinShop()}
+        className="relative w-full overflow-hidden rounded-3xl p-4 pr-3 flex items-center gap-3 text-left ring-1 ring-amber-300/50 active:scale-[0.99] transition"
+        style={{ background: 'radial-gradient(120% 140% at 0% 0%, #7a4b06 0%, #2a1704 45%, #0f0b06 100%)' }}
+        data-testid="coin-banner"
+      >
+        <span className="pointer-events-none absolute -right-8 -top-10 w-40 h-40 rounded-full bg-amber-400/20 blur-2xl" aria-hidden />
+        <span className="relative w-20 h-16 shrink-0" aria-hidden>
+          <span className="absolute left-0 bottom-0">
+            <RivalCoin size={40} detail="full" />
+          </span>
+          <span className="absolute left-6 bottom-3">
+            <RivalCoin size={44} detail="full" className="ra-coin-spin" />
+          </span>
+          <span className="absolute left-11 bottom-0">
+            <RivalCoin size={36} detail="full" />
+          </span>
+        </span>
+        <span className="relative flex-1 min-w-0">
+          <span className="block text-[11px] font-black tracking-[0.18em] text-amber-300">COIN SHOP</span>
+          <span className="block text-[17px] leading-tight font-black text-white">{s.firstPackBonus ? `+${FIRST_BONUS_PCT}% coins on your first pack` : 'Stock up on Rival Coins'}</span>
+          <span className="block text-[12px] text-white/60">Packs from $0.99 · up to 140,000 RC</span>
+        </span>
+        <span className="relative shrink-0 h-10 px-4 rounded-xl bg-amber-400 text-black font-black flex items-center text-sm">Shop</span>
+      </button>
+      {dismissible && (
+        <button onClick={hide} aria-label="Hide for now" className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/40 text-white/50 flex items-center justify-center">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}

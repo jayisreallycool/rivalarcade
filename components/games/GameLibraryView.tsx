@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { CoinShopBanner } from '@/components/store/CoinShop';
 import { useUserStore, userStore, usd } from '@/lib/user-store';
 import GameArt from './GameArt';
 import GameModal from './GameModal';
@@ -122,6 +123,9 @@ export default function GameLibraryView() {
         </div>
       )}
       <QuickMatchCard onMatched={(m) => setActiveGame({ gameId: m.gameId, mode: 'duel', entry: 0, currency: 'coins', contestId: m.contestId, intro: quickMatchLine(m) })} />
+      <div className="mx-4 mb-3">
+        <CoinShopBanner dismissible />
+      </div>
       {/* Category chips */}
       <div className="sticky top-16 z-30 -mt-1 pb-3 pt-1 bg-gradient-to-b from-[#0b0b10]/0 via-[#0b0b10]/0 to-transparent">
         <div className="flex gap-2 overflow-x-auto px-4 py-1 no-scrollbar" role="tablist" aria-label="Game categories">

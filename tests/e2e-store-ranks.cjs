@@ -66,7 +66,35 @@ const tag = Math.random().toString(36).slice(2, 6);
   const r = await rpc(p, 'gameRanking', { gameId: 'sky-stack', page: 0 });
   ok(r.rows.every((x, i, a) => i === 0 || a[i - 1].score >= x.score), 'list is in descending order');
 
-  // ---- coin shop
+  // ---- coin shop entry points: header GET (+50% flag), lobby banner, store banner, "Get N more" on an item
+  await p.click('nav button:has-text("Play")');
+  await p.waitForSelector('[data-testid=coin-banner]');
+  ok((await p.locator('[data-testid=add-coins]').innerText()).includes('+50%'), 'header button flags the first-purchase bonus');
+  await p.screenshot({ path: `${OUT}/lobby-banner.png` });
+  await p.click('nav button:has-text("Rewards")');
+  await p.click('[data-testid=seg-shop]');
+  await p.waitForSelector('[data-testid=item-shop] [data-testid=coin-banner]');
+  ok(true, 'store opens with the coin shop banner');
+  // an item the player can't afford offers to top up, and the shop highlights the pack that covers it
+  await p.locator('[data-testid=item-shop] button:has-text("Lock")').first().click().catch(() => {});
+  const pricey = await p.evaluate(() => {
+    const el = [...document.querySelectorAll('[data-testid=item-shop] [aria-label="Not enough Rival Coins"]')][0];
+    el?.closest('button')?.click();
+    return !!el;
+  });
+  if (pricey) {
+    await p.waitForSelector('[data-testid=insufficient]');
+    await p.screenshot({ path: `${OUT}/item-short.png` });
+    await p.click('[data-testid=insufficient]');
+    await p.waitForSelector('[data-testid=coin-need]');
+    ok(await p.locator('text=GETS YOU THAT ITEM').count(), '"Get N more" opens the shop with the right pack highlighted');
+    await p.screenshot({ path: `${OUT}/coin-shop-need.png` });
+    await p.keyboard.press('Escape');
+    await p.click('[data-testid=coin-shop] [aria-label=Close] >> nth=0').catch(() => {});
+    await p.reload();
+    await p.waitForSelector('[data-testid=lobby]');
+    await p.waitForTimeout(2500);
+  } else ok(false, 'found an item the player cannot afford');
   const before = (await rpc(p, 'me')).me.coins;
   await p.click('[data-testid=add-coins]');
   await p.waitForSelector('[data-testid=coin-shop]');

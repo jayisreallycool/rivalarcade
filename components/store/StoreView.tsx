@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { openCoinShop } from './CoinShop';
+import { CoinShopBanner, openCoinShop } from './CoinShop';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import { COLLECTIONS, RARITY, RARITY_ORDER, SHOP_ITEMS, collectionOf } from '@/lib/cosmetics-catalog';
 import type { CosmeticCategory, CosmeticItem, Rarity } from '@/lib/avatar-types';
@@ -13,7 +13,7 @@ import { hashSeed, mulberry32 } from '@/lib/rng';
 import { isoWeek } from '@/lib/progression';
 import { formatRc } from '@/lib/economy';
 import { sound } from '@/lib/sound';
-import { Check, Sparkles, X, ArrowUpDown, TrendingUp, CalendarDays, Gem, Clock, Lock } from 'lucide-react';
+import { Check, Sparkles, X, ArrowUpDown, TrendingUp, CalendarDays, Gem, Clock, Lock, Plus } from 'lucide-react';
 import { Rc, RivalCoin } from '@/components/brand/RivalCoin';
 
 const CATEGORY_LABEL: Record<CosmeticCategory, string> = {
@@ -147,6 +147,8 @@ export default function StoreView() {
         </div>
       )}
 
+      <CoinShopBanner />
+
       {/* Balance strip */}
       <div className="ra-panel rounded-2xl p-4 flex items-center gap-4">
         <RivalCoin size={52} detail="full" className="ra-coin-spin" />
@@ -155,9 +157,6 @@ export default function StoreView() {
           <div className="text-3xl font-black text-white tabular-nums leading-tight" data-testid="shop-balance">
             {balance.toLocaleString()} <span className="text-base ra-gold-text">RC</span>
           </div>
-          <button onClick={openCoinShop} className="mt-1.5 mb-1 h-8 px-3 rounded-full bg-amber-400 text-black text-xs font-black" data-testid="shop-get-coins">
-            Get more coins
-          </button>
           <div className="text-[11px] text-white/45">
             {userState.wallet.remainingToday > 0 ? `${userState.wallet.remainingToday.toLocaleString()} RC left to earn today` : 'Daily earning limit reached — resets 00:00 UTC'}
           </div>
@@ -380,9 +379,9 @@ export default function StoreView() {
                   </div>
                 )}
                 {balance < detail.cost ? (
-                  <div className="mt-3 w-full h-12 rounded-full bg-white/5 border border-white/10 text-white/60 font-black flex items-center justify-center gap-2" data-testid="insufficient">
-                    <Lock className="w-4 h-4" /> Need {formatRc(detail.cost - balance)} more
-                  </div>
+                  <button onClick={() => openCoinShop(detail.cost - balance)} className="mt-3 w-full h-12 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-black font-black flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(251,191,36,0.4)]" data-testid="insufficient">
+                    <Plus className="w-4 h-4" strokeWidth={3} /> Get {formatRc(detail.cost - balance)} more
+                  </button>
                 ) : (
                   <div className="mt-3 flex gap-2">
                     {confirming && (

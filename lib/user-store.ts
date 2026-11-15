@@ -144,6 +144,8 @@ export interface UserState {
   boosts: { coins2x: number; xp2x: number };
   /** Streak Shield charges. */
   shields: number;
+  /** No coin pack bought yet → first purchase gets +50%. */
+  firstPackBonus: boolean;
   /** Server time minus this device's clock (so countdowns are right even if the phone's clock is off). */
   clockSkew: number;
   weekly: { week: string; challenges: WeeklyChallenge[] };
@@ -236,6 +238,7 @@ function emptyState(phase: Phase): UserState {
     spin: { nextAt: 0, ready: false, free: false, total: 0, cooldownMs: 5 * 3_600_000 },
     boosts: { coins2x: 0, xp2x: 0 },
     shields: 0,
+    firstPackBonus: true,
     clockSkew: 0,
     weekly: { week: '', challenges: [] },
     achievements: [],
@@ -401,7 +404,7 @@ type MeResponse = {
     streak: number; bestStreak: number; cupsWon: number; highScores: Record<GameId, number>; isVip: boolean; seasonClaims: { free: number[]; vip: number[] };
     kycStatus: Account['kycStatus']; payoutsEnabled: boolean; depositLimitCents: number | null; selfExcludedUntil: number | null; underReview: boolean;
     quests: DailyQuest[]; questDay: string;
-    wallet?: WalletInfo; login?: UserState['login']; spin?: UserState['spin']; boosts?: UserState['boosts']; shields?: number; serverTime?: number; weekly?: UserState['weekly']; achievements?: Achievement[];
+    wallet?: WalletInfo; login?: UserState['login']; spin?: UserState['spin']; boosts?: UserState['boosts']; shields?: number; firstPackBonus?: boolean; serverTime?: number; weekly?: UserState['weekly']; achievements?: Achievement[];
     rank?: RankState; friendsCount?: number; settings?: UserState['settings']; isAdmin?: boolean; adminRole?: 'owner' | 'moderator' | null; memberSince?: number;
   };
   cash: CashInfo;
@@ -590,6 +593,7 @@ class UserStore {
         ...(me.spin ? { spin: me.spin } : {}),
         ...(me.boosts ? { boosts: me.boosts } : {}),
         ...(typeof me.shields === 'number' ? { shields: me.shields } : {}),
+        ...(typeof me.firstPackBonus === 'boolean' ? { firstPackBonus: me.firstPackBonus } : {}),
         ...(typeof me.serverTime === 'number' ? { clockSkew: me.serverTime - Date.now() } : {}),
         ...(me.weekly ? { weekly: me.weekly } : {}),
         ...(me.achievements ? { achievements: me.achievements } : {}),

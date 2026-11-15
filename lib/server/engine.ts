@@ -1965,6 +1965,7 @@ export class Engine {
       spin: { nextAt: u.spin?.nextAt ?? 0, ready: (u.spin?.free ?? false) || now >= (u.spin?.nextAt ?? 0), free: u.spin?.free === true, total: u.spin?.total ?? 0, cooldownMs: SPIN_COOLDOWN_MS },
       boosts: { coins2x: boostLeft(u.boosts, 'coins2x', now) > 0 ? u.boosts!.coins2x! : 0, xp2x: boostLeft(u.boosts, 'xp2x', now) > 0 ? u.boosts!.xp2x! : 0 },
       shields: u.shields ?? 0,
+      firstPackBonus: !u.packBonusUsed,
       login: {
         claimedToday: u.login?.last === day,
         streak: u.login?.last === day || u.login?.last === utcDay(now - 86_400_000) ? u.login.streak : 0,

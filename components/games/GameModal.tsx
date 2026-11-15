@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MatchRecorder, replayVideoEnabled, uploadRecording } from '@/lib/client/recorder';
 import dynamic from 'next/dynamic';
 import { userStore, useUserStore, errorText, ApiError, usd, type ServerMatch } from '@/lib/user-store';
 import { ARENA_SIZE, GAME_NAMES, GameId, GameProps, MatchExtras, MatchMode, RunStats, arenaPrizes, duelPrize } from '@/lib/game-types';
@@ -128,6 +129,11 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   const failures = useRef(0);
   const inAppBrowser = typeof navigator !== 'undefined' && /Instagram|FBAN|FBAV|TikTok|musical_ly|Bytedance|Snapchat|Line\//i.test(navigator.userAgent);
   const isPractice = mode === 'practice';
+  // Player-vs-player matches (1v1s, live arenas) are recorded — video + score timeline — for the
+  // replay & analytics screens. Practice and cups aren't.
+  const recordMatch = mode === 'duel' || mode === 'arena';
+  const recorder = useRef<MatchRecorder | null>(null);
+  const [replayState, setReplayState] = useState<'none' | 'saving' | 'saved' | 'failed'>('none');
 
   // Enter the match on the server (charges the entry, returns the secret seed).
   // Hold guest "save your progress" pop-ups until the player leaves the game.
@@ -220,11 +226,33 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
     };
   }, [leave, phase.k]);
 
+  // A fresh recorder for each run of a recorded match; dropped if the player leaves mid-game.
+  const runToken = phase.k === 'play' ? phase.runToken : null;
+  useEffect(() => {
+    if (!recordMatch || !runToken) return;
+    let live = true;
+    const r = new MatchRecorder({ game: GAME_NAMES[gameId], player: userStore.getState().username || 'You', accent: '#22d3ee' }, true);
+    recorder.current = r;
+    void replayVideoEnabled().then((on) => {
+      if (live && !on) r.disableVideo();
+    });
+    return () => {
+      live = false;
+      if (recorder.current === r) {
+        r.cancel();
+        recorder.current = null;
+      }
+    };
+  }, [recordMatch, runToken, gameId]);
+
   const submit = useCallback(
     async (score: number, stats: RunStats = {}) => {
       if (phase.k !== 'play') return;
       const { runToken, contestId } = phase;
       setPhase({ k: 'submitting', score });
+      const rec = recorder.current;
+      recorder.current = null;
+      const recording = rec ? await rec.stop() : null;
       const { breakdown, ...numbers } = stats;
       for (let i = 0; i < 4; i++) {
         try {
@@ -234,6 +262,13 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
           } else {
             const r = await userStore.call<{ score: number; flagged: string | null }>('submitContestScore', { runToken, score, stats: numbers });
             setContestResult({ contestId, score: r.score, flagged: r.flagged, breakdown });
+            if (recording) {
+              setReplayState('saving');
+              void userStore
+                .authToken()
+                .then((t) => uploadRecording(runToken, recording, t))
+                .then((ok) => setReplayState(ok || !recording.video ? 'saved' : 'failed'));
+            }
           }
           setPhase({ k: 'done' });
           finished.current = true;
@@ -254,6 +289,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   );
 
   const playAgain = () => {
+    setReplayState('none');
     setPractice(null);
     setContestResult(null);
     failures.current = 0;
@@ -267,6 +303,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   const modeLabel = mode === 'practice' ? 'Practice' : mode === 'duel' ? `1v1 · ${entryLabel}` : mode === 'arena' ? `Live Arena · ${entryLabel}` : 'Cup';
   const extras: MatchExtras = useMemo(() => {
     const e: MatchExtras = { mode, entry: currency === 'usd' ? 0 : entry };
+    if (recordMatch) e.recorder = { start: () => recorder.current?.start(), setScore: (n) => recorder.current?.setScore(n) };
     if (mode === 'duel') e.stakeLine = `${entry ? `Entry ${entryLabel} · ` : ''}Winner takes ${prize(duelPrize(entry))}`;
     if (mode === 'arena') {
       const p = arenaPrizes(entry);
@@ -277,7 +314,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
     if (intro) e.stakeLine = intro;
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, entry, currency, intro]);
+  }, [mode, entry, currency, intro, recordMatch]);
   const matchExtras = useMemo(() => (live ? { ...extras, ...live } : extras), [extras, live]);
 
   const Game3D = GAMES_3D[gameId];
@@ -332,6 +369,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
           best={userState.stats.highScores[gameId] ?? 0}
           onAgain={mode === 'tournament' ? onClose : playAgain}
           onClose={onClose}
+          replay={replayState}
         />
       ) : no3D || failed ? (
         <div className="relative h-full flex flex-col items-center justify-center gap-3 px-6 text-center bg-[#070810]" data-testid="no-3d">

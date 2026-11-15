@@ -4,6 +4,7 @@ import { sweepPresence } from '@/lib/server/presence';
 import { sweepInsights } from '@/lib/server/insights';
 import { sweepReminders } from '@/lib/server/reminders';
 import { Brackets } from '@/lib/server/brackets';
+import { sweepReplays } from '@/lib/server/replays';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,8 @@ export async function GET(req: Request) {
     const push = await flushPush(eng.store, await webPushSender()).catch(() => null);
     const presence = await sweepPresence(eng.store, Date.now()).catch(() => null);
     const insights = await sweepInsights(eng.store, Date.now()).catch(() => null);
-    return json({ settled, knockouts, reminders, push, presence, insights });
+    const replays = await sweepReplays(eng.store, Date.now()).catch(() => null);
+    return json({ settled, knockouts, reminders, push, presence, insights, replays });
   } catch (e) {
     return errorResponse(e);
   }

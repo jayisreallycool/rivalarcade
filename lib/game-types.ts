@@ -135,6 +135,8 @@ export interface MatchExtras {
   field?: RivalInfo[];
   /** Streak: which round of how many, and how many already cleared. */
   round?: { index: number; total: number };
+  /** Coin PvP matches: records the run (video + score timeline) from GO until the score is submitted. */
+  recorder?: { start(): void; setScore(n: number): void };
 }
 
 export interface MatchInfo {

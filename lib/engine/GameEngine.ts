@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { frameTaps } from './frame-tap';
 import { toStandard } from './materials';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -389,6 +390,14 @@ export class GameEngine {
       if (this.useLiteMaterials) this.liteSwap();
       if (this.composer) this.composer.render(dt);
       else this.renderer.render(this.scene, this.camera);
+      if (frameTaps.size)
+        for (const tap of frameTaps) {
+          try {
+            tap(this.renderer.domElement);
+          } catch {
+            frameTaps.delete(tap); // a broken recorder must never stop the game
+          }
+        }
       this.frameErrors = 0;
     } catch (err) {
       // A driver/GPU error mid-game: stop the loop after a few in a row and hand off to the fallback.

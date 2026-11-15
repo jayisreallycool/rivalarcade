@@ -242,6 +242,7 @@ export default function GameShell(props: GameShellProps) {
   // Live room: report the score as it changes (the room throttles what it sends).
   useEffect(() => {
     extrasRef.current?.onLiveScore?.(score);
+    extrasRef.current?.recorder?.setScore(score);
   }, [score, extrasRef]);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   // iPhone Safari can't hide its bars from a web page; installing to the Home Screen can.
@@ -264,6 +265,7 @@ export default function GameShell(props: GameShellProps) {
             haptic('go');
             onStart();
             extrasRef.current?.onStarted?.();
+            extrasRef.current?.recorder?.start();
             setShowHint(true);
             setReminder('fading');
             timers.current.push(setTimeout(() => setReminder('off'), 750));

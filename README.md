@@ -42,6 +42,7 @@ Signed-in mode needs the Firebase web config (built in) and a service account (b
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` | for device notifications | Web Push keys. Generate once with `npx web-push generate-vapid-keys`; keep the private key secret. Without them the app works and notifications stay in-app. |
 | `VAPID_SUBJECT_EMAIL` | optional | Contact address sent to push services (defaults to support@rivalarcade.app). |
 
+| `BLOB_READ_WRITE_TOKEN` | for replay videos | Vercel Blob store for match recordings (Vercel → Storage → Create → Blob, connect it to the project; the token is added for you). Without it, matches still get score timelines and analytics, just no video. |
 | `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` | for coin packs | Sells Rival Coin packs ($0.99–$99.99, `lib/coin-packs.ts`) through Stripe Checkout. Webhook endpoint: `https://<your-domain>/api/stripe/webhook` with events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`. Without these keys the coin shop shows "not available". |
 
 Real-money *play* (cash entries and prizes) is switched off in code (`cashMode()` returns `off` outside tests). Coin packs are separate: coins are a virtual currency for items only and can never be cashed out.
@@ -136,6 +137,7 @@ reminders/{uid}_{kind}            pending reminder pushes
 refcodes/{code}, referrals/{uid}  invite codes + invited players
 crews/{id}, crewNames/{lower}     crews
 brackets/{id}                     knockout brackets
+replays/{contestId}_{uid}         match recording: score timeline + video address (kept 30 days)
 users/{uid}/activity/{id}         friends' activity feed entries
 ```
 

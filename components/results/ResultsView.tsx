@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { ReplaySheet, isRecorded } from '@/components/replays/MatchReplay';
 import { timeAgo, useUserStore, userStore, usd, type ServerMatch } from '@/lib/user-store';
 import ChallengeInbox from '@/components/social/ChallengeInbox';
 import GameModal from '@/components/games/GameModal';
 import { MODE_LABEL } from '@/lib/game-types';
 import GameArt from '@/components/games/GameArt';
-import { Trophy } from 'lucide-react';
+import { Film, Trophy } from 'lucide-react';
 import { RivalCoin } from '@/components/brand/RivalCoin';
 
 type Filter = 'all' | 'wins' | 'paid';
@@ -17,6 +18,7 @@ export default function ResultsView({ onPlay }: { onPlay: () => void }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [now, setNow] = useState(() => Date.now());
   const [resume, setResume] = useState<ServerMatch | null>(null);
+  const [replay, setReplay] = useState<{ contestId: string; title: string } | null>(null);
   const waiting = userState.serverMatches.some((m) => m.status !== 'settled' && m.status !== 'cancelled' && m.kind !== 'practice');
   useEffect(() => {
     void userStore.refreshHistory();
@@ -83,6 +85,7 @@ export default function ResultsView({ onPlay }: { onPlay: () => void }) {
             const usdMatch = m.currency === 'usd';
             const net = m.result === 'pending' ? 0 : m.result === 'cancelled' ? 0 : usdMatch ? (m.payout ?? 0) - (m.entry ?? 0) : m.entry ? m.coinsEarned - m.entry : m.coinsEarned;
             const open = unplayed(m.id);
+            const recorded = !open && !!m.contestId && m.result !== 'cancelled' && isRecorded(m);
             const tone =
               m.result === 'pending'
                 ? { label: open ? 'PLAY NOW' : 'PENDING', cls: 'bg-cyan-400 text-black' }
@@ -93,9 +96,9 @@ export default function ResultsView({ onPlay }: { onPlay: () => void }) {
             return (
               <div
                 key={m.id}
-                onClick={() => open && setResume(open)}
-                role={open ? 'button' : undefined}
-                className={`flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.05] ring-1 ${open ? 'ring-cyan-400/50 cursor-pointer' : 'ring-white/5'}`}
+                onClick={() => (open ? setResume(open) : recorded ? setReplay({ contestId: m.contestId!, title: `${m.gameName} · ${m.mode === 'duel' ? `vs ${m.opponentName}` : MODE_LABEL[m.mode]}` }) : undefined)}
+                role={open || recorded ? 'button' : undefined}
+                className={`flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.05] ring-1 ${open ? 'ring-cyan-400/50 cursor-pointer' : recorded ? 'ring-white/10 cursor-pointer hover:bg-white/[0.08]' : 'ring-white/5'}`}
                 data-testid="result-row"
                 data-result={m.result}
               >
@@ -106,6 +109,11 @@ export default function ResultsView({ onPlay }: { onPlay: () => void }) {
                   <div className="flex items-center gap-2">
                     <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${tone.cls}`}>{tone.label}</span>
                     <span className="text-[11px] font-bold text-white/45">{MODE_LABEL[m.mode]}</span>
+                    {recorded && (
+                      <span className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-black text-white/80" data-testid="replay-badge">
+                        <Film className="w-3 h-3" /> REPLAY
+                      </span>
+                    )}
                   </div>
                   <div className="text-white font-bold truncate">{m.gameName}</div>
                   <div className="text-[11px] text-white/45 truncate" suppressHydrationWarning>
@@ -133,6 +141,7 @@ export default function ResultsView({ onPlay }: { onPlay: () => void }) {
           })}
         </div>
       )}
+      {replay && <ReplaySheet contestId={replay.contestId} title={replay.title} onClose={() => setReplay(null)} />}
       {resume && (
         <GameModal
           gameId={resume.gameId}

@@ -12,6 +12,7 @@ import { insights, resolveError } from './insights';
 import { redeemReferral, referralInfo } from './referrals';
 import { Crews } from './crews';
 import { Brackets } from './brackets';
+import { saveTimeline, videoStorage, viewReplays } from './replays';
 import { ECONOMY } from '../economy';
 
 /**
@@ -995,6 +996,12 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       return await new Brackets(eng).join(uid);
     case 'knockoutLeave':
       return await new Brackets(eng).leave(uid);
+    case 'replayConfig':
+      return { video: !!videoStorage() };
+    case 'replayTimeline':
+      return await saveTimeline(eng.store, uid, s(args.runToken, 'runToken', 80), args.timeline, args.durMs, eng.time());
+    case 'replays':
+      return await viewReplays(eng.store, uid, s(args.contestId, 'contestId', 80));
     case 'gameTops':
       return { games: await so.gameTops() };
     case 'gameRankSearch':

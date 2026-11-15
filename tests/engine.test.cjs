@@ -1057,6 +1057,50 @@ async function play(uid, cid, score, secs = 61) {
     ok('game rankings: top 3 per game, full descending list, shared places, my place');
   }
 
+  // match recordings (replays) for coin PvP matches
+  {
+    process.env.RA_TEST_BACKEND = 'memory';
+    const RP = require('../.test-build/server/replays');
+    await signup('rp1', '+15550307001', 'Recorder1');
+    await signup('rp2', '+15550307002', 'Recorder2');
+    for (const [k, v] of [...store.docs.entries()]) if (k.startsWith('contests/') && k.split('/').length === 2 && v.openKey) store.docs.set(k, { ...v, openKey: null });
+    const { contestId } = await eng.joinContest('rp1', 'h2h', 'beat-tiles', 'coins', 0);
+    const r1 = await eng.startContestRun('rp1', contestId);
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(200, 1)]);
+    await rejects(RP.saveVideo(store, 'rp1', r1.runToken, webm, 'video/webm', t), 'run_not_finished');
+    t += 61_000;
+    await eng.submitContestScore('rp1', r1.runToken, 30, {});
+    await RP.saveTimeline(store, 'rp1', r1.runToken, [0, 5, 12, 20, 26, 999], 5000, t);
+    await RP.saveVideo(store, 'rp1', r1.runToken, webm, 'video/webm', t);
+    await rejects(RP.saveVideo(store, 'rp1', r1.runToken, webm, 'video/webm', t), 'already_uploaded');
+    await rejects(RP.saveVideo(store, 'rp2', r1.runToken, webm, 'video/webm', t), 'unknown_run');
+    await rejects(RP.saveTimeline(store, 'rp2', r1.runToken, [1], 1, t), 'unknown_run');
+    let v = await RP.viewReplays(store, 'rp1', contestId);
+    assert.ok(v.recordable && !v.settled && v.players.length === 1, 'before the rival plays you only see your own run');
+    assert.strictEqual(v.players[0].timeline[v.players[0].timeline.length - 1], 30, 'timeline ends on the verified score');
+    assert.ok(v.players[0].video.url, 'own video available right away');
+    // rival joins + plays → settled → both visible
+    const j2 = await eng.joinContest('rp2', 'h2h', 'beat-tiles', 'coins', 0);
+    assert.strictEqual(j2.contestId, contestId);
+    await rejects(RP.viewReplays(store, 'rp3x', contestId), 'not_found');
+    const r2 = await eng.startContestRun('rp2', contestId);
+    t += 61_000;
+    await eng.submitContestScore('rp2', r2.runToken, 18, {});
+    await RP.saveTimeline(store, 'rp2', r2.runToken, [0, 9, 18], 3000, t);
+    v = await RP.viewReplays(store, 'rp2', contestId);
+    assert.ok(v.settled && v.players.length === 2, 'after settling both runs are visible');
+    assert.strictEqual(v.players[0].username, 'Recorder1', 'winner first');
+    // not recorded: practice (training)
+    const pr = await eng.startPractice('rp1', 'sky-stack');
+    t += 61_000;
+    await eng.submitPractice('rp1', pr.runToken, 5, {});
+    await rejects(RP.saveTimeline(store, 'rp1', pr.runToken, [1], 1, t), 'unknown_run');
+    await rejects(RP.saveVideo(store, 'rp1', r1.runToken, Buffer.alloc(300), 'video/webm', t), 'bad_video');
+    // cleanup after 30 days
+    assert.strictEqual(await RP.sweepReplays(store, t + 31 * 86400_000), 2, 'old replays deleted');
+    ok('replays: PvP only (not practice), owner-only upload once, file check, rival hidden until settled, 30-day cleanup');
+  }
+
   // reminder pushes
   {
     const REM = require('../.test-build/server/reminders');

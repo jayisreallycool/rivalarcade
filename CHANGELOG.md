@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-15 — Match replays & analytics
+
+Every player-vs-player match (1v1s — including Quick Match, challenges and knockouts — and live arenas) is now recorded, Triumph-style. Practice and cups aren't.
+- **Recording on the device:** while you play, the game screen is copied into a small portrait video (360 px wide, 15 fps, about 220 kbps) with the game, your name, the score and the clock burned in, plus your score once a second. It never touches gameplay: frames are copied right after each 3D frame is drawn, at most 15 times a second, and any recording problem just stops the video. Phones that can't record video still send the score timeline.
+- **End-of-match screen:** a **Match Replay** player (switch between you and your rival) and **Match Analytics**: score-over-time chart for both players (with a marker that follows the video), time in the lead, lead changes, and a head-to-head table (final score, points per minute, best 10 seconds, when you reached half your points, run length).
+- **Results tab:** recorded matches have a **REPLAY** badge; tap one to open the replay and analytics.
+- **Fair play:** your rival's replay and numbers unlock only after the match settles, so nobody can study a run before playing the same level.
+- **Privacy & storage:** only the players in a match get the video address (stored in Vercel Blob at an unguessable address). Replays are deleted after 30 days by the daily sweep. Uploads are checked on the server (owner of the run, finished run, PvP match, real MP4/WebM file, ≤ 4.2 MB, once per run).
+- **Setup:** create a Vercel Blob store and connect it to the project (adds `BLOB_READ_WRITE_TOKEN`). Without it, matches still get timelines and analytics, just no video.
+
 ## 2026-11-15 — Global game rankings and coin packs
 
 **Global rankings** (Leagues → Ranks → Game rankings), Triumph-style: pick a game from the strip of game icons, then one leaderboard lists every ranked player by name with their rank and best score, top 3 highlighted with gold/silver/bronze. It loads more as you scroll. Search finds any player by name and shows their place. Your own rank is pinned at the bottom when you're off-screen. Equal scores share a place; only verified runs count; banned and held accounts never appear. The RivalRank card is hidden on this tab so the leaderboard gets the screen. Player boards (season rating, weekly wins, etc.) are under "Player boards".

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import MatchReplay from '@/components/replays/MatchReplay';
 import confetti from 'canvas-confetti';
 import type { AvatarConfig } from '@/lib/avatar-types';
 import type { MatchMode, RunStats } from '@/lib/game-types';
@@ -103,8 +104,10 @@ export default function ResultScreen(props: {
   best: number;
   onAgain: () => void;
   onClose: () => void;
+  /** Coin PvP match: recording upload state ('none' = not recorded). */
+  replay?: 'none' | 'saving' | 'saved' | 'failed';
 }) {
-  const { gameName, mode, practice, contest, avatar, username, best, onAgain, onClose } = props;
+  const { gameName, mode, practice, contest, avatar, username, best, onAgain, onClose, replay = 'none' } = props;
   const m = useMatch(contest?.contestId ?? null);
   const settled = m?.status === 'settled';
   const cancelled = m?.status === 'cancelled';
@@ -223,6 +226,8 @@ export default function ResultScreen(props: {
           )}
 
           <Breakdown rows={practice?.breakdown ?? contest?.breakdown} total={score} />
+
+          {contest && replay !== 'none' && <MatchReplay contestId={contest.contestId} saving={replay === 'saving'} />}
 
           <div className="w-full grid grid-cols-3 gap-2 my-4">
             {practice ? (

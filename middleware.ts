@@ -1,4 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { BYPASS_COOKIE, bypassOk, maintenanceOn } from './lib/maintenance';
+
+/** API routes players use; closed while the site is under construction (unless unlocked). */
+const PLAYER_API = /^\/api\/(rpc|events|presence|replay|support|announcements|item-image)(\/|$)/;
 
 /**
  * Strict Content-Security-Policy with a fresh nonce on every page load.
@@ -9,7 +13,15 @@ import { NextResponse, type NextRequest } from 'next/server';
  * slipped into the page unescaped, it could not run code. Older browsers that don't understand
  * nonces fall back to the https: allowlist.
  */
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  // Under construction: everything except /maintenance shows the construction page until the
+  // owner unlocks it with the password (cookie). Payments webhook, cron and health stay open.
+  const closed = maintenanceOn() && !(await bypassOk(req.cookies.get(BYPASS_COOKIE)?.value));
+  if (path.startsWith('/api/')) {
+    if (closed && PLAYER_API.test(path)) return NextResponse.json({ error: 'maintenance' }, { status: 503, headers: { 'Retry-After': '3600' } });
+    return NextResponse.next();
+  }
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV !== 'production';
   const csp = [
@@ -34,14 +46,21 @@ export function middleware(req: NextRequest) {
   const headers = new Headers(req.headers);
   headers.set('x-nonce', nonce);
   headers.set('content-security-policy', csp);
-  const res = NextResponse.next({ request: { headers } });
+  const showConstruction = closed && path !== '/maintenance';
+  const res = showConstruction ? NextResponse.rewrite(new URL('/maintenance', req.url), { request: { headers } }) : NextResponse.next({ request: { headers } });
   res.headers.set('Content-Security-Policy', csp);
+  if (showConstruction || path === '/maintenance') {
+    res.headers.set('X-Robots-Tag', 'noindex');
+    res.headers.set('Cache-Control', 'no-store');
+  }
   return res;
 }
 
 export const config = {
-  // Pages only: not API routes, Next's static files, Firebase's proxied sign-in pages, or public files.
+  // Pages (plus the player API routes, for the construction lock) — not Next's static files,
+  // Firebase's proxied sign-in pages, or public files.
   matcher: [
+    '/api/:path*',
     {
       source: '/((?!api/|_next/static|_next/image|__/|favicon|icon-|sw\\.js|manifest|robots\\.txt|sitemap\\.xml|items/|offline\\.html|.*\\.(?:png|jpg|jpeg|webp|svg|ico|txt|xml|json|webmanifest)$).*)',
       missing: [

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-15 — Under construction page
+
+The site now shows an **Under construction** page to everyone (every page, including /admin), and the game API is closed. To get in, tap **Admin access** at the bottom and enter the password; you stay unlocked on that browser for 30 days (HttpOnly cookie signed with HMAC-SHA256; forged or expired cookies are ignored). Wrong passwords: 10 tries per 15 minutes per IP. The Stripe webhook, cron and health check keep working.
+- Open the site to everyone: Vercel env var `MAINTENANCE=off`, redeploy.
+- Change the password: `MAINTENANCE_PASSWORD` env var (signs everyone out of the bypass).
+
 ## 2026-11-15 — Match replays & analytics
 
 Every player-vs-player match (1v1s — including Quick Match, challenges and knockouts — and live arenas) is now recorded, Triumph-style. Practice and cups aren't.

@@ -129,6 +129,8 @@ function friendlyAuthMessage(e: unknown): string {
     if (/OPERATION_NOT_ALLOWED|provider is disabled/i.test(raw)) return 'Google sign-in isn’t switched on yet (Firebase → Authentication → Sign-in method → Google).';
     if (/invalid_client|OAUTH/i.test(raw)) return 'Google sign-in needs a support email: Firebase → Authentication → Sign-in method → Google → save.';
     if (/redirect_uri|UNAUTHORIZED_DOMAIN/i.test(raw)) return 'This web address isn’t allowed to sign in yet (add it in Firebase → Authentication → Settings).';
+    if (/REFERER|REFERRER|are-blocked|API_KEY_HTTP|API_KEY_SERVICE_BLOCKED/i.test(raw)) return 'Google sign-in is blocked by the Firebase API key’s website restrictions. Add rivalarcadedev.firebaseapp.com/* to the key’s allowed websites (Google Cloud → APIs & Services → Credentials).';
+    if (/APP_CHECK|app-check/i.test(raw)) return 'Sign-in was refused by App Check. Turn App Check enforcement off for Authentication until the app sends App Check tokens.';
     const detail = raw.match(/[A-Z][A-Z_]{5,}/)?.[0];
     return `Google sign-in hit a problem${detail ? ` (${detail})` : ''}. Reload and try again.`;
   }
@@ -163,6 +165,8 @@ function friendlyAuthMessage(e: unknown): string {
     phone_in_use: 'This phone number already has an account.',
     voip_not_allowed: 'Internet / VoIP and toll-free numbers can’t be used. Use your mobile number.',
   };
+  if (/^auth\/requests-from-referer-.*-are-blocked/.test(code)) return 'Sign-in is blocked by the Firebase API key’s website restrictions. Add this site and rivalarcadedev.firebaseapp.com/* to the key’s allowed websites (Google Cloud → APIs & Services → Credentials).';
+  if (/app-check/i.test(code)) return 'Sign-in was refused by App Check. Turn App Check enforcement off for Authentication until the app sends App Check tokens.';
   // unknown problems still say which one it was, so it can be fixed
   return map[code] ?? (code && code !== '[object Object]' ? `Sign-in failed (${code.replace(/^auth\//, '')}). Try again.` : 'Something went wrong. Try again.');
 }

@@ -306,6 +306,54 @@ export class Social {
     return take(rows).map((r, i) => ({ ...r, value: Number((rows[i] as Record<string, unknown>)[field] ?? 0) }));
   }
 
+  // ------------------------------------------------------------ global per-game rankings
+
+  /** Top 3 players (best verified score) in every game — the rankings overview. */
+  async gameTops() {
+    const now = this.now;
+    const out: Record<string, (ReturnType<typeof card> & { place: number; score: number })[]> = {};
+    await Promise.all(
+      (GAME_IDS as readonly string[]).map(async (g) => {
+        const f = `hs_${g.replace(/-/g, '_')}`;
+        const rows = (await this.store.query<Pub>('public', { orderBy: [f, 'desc'], limit: 10 })).map((r) => r.data).filter((p) => !p.banned && !p.hold && p.username);
+        out[g] = rows.slice(0, 3).map((p, i) => ({ ...card(p, now), place: i + 1, score: Number((p as Record<string, unknown>)[f]) }));
+      }),
+    );
+    return out;
+  }
+
+  /**
+   * Everyone with a verified score in one game, best first, PAGE players at a time. Equal scores
+   * share a place. Also returns the total and the caller's own place.
+   */
+  async gameRanking(uid: string, gameId: string, page: number) {
+    if (!(GAME_IDS as readonly string[]).includes(gameId)) fail('bad_board');
+    const PAGE = 50;
+    page = Math.max(0, Math.min(400, Math.floor(page) || 0));
+    const now = this.now;
+    const f = `hs_${gameId.replace(/-/g, '_')}`;
+    const score = (p: Pub | null) => Number((p as Record<string, unknown> | null)?.[f] ?? 0);
+    const [raw, total, mine] = await Promise.all([
+      this.store.query<Pub>('public', { orderBy: [f, 'desc'], limit: PAGE, offset: page * PAGE }),
+      this.store.count('public', [[f, '>', 0]]),
+      this.store.get<Pub>(P.pub(uid)),
+    ]);
+    const list = raw.map((r) => r.data);
+    // Place of the first row on this page = players with a strictly higher score + 1.
+    const firstPlace = list.length ? (page === 0 ? 1 : (await this.store.count('public', [[f, '>', score(list[0])]])) + 1) : 0;
+    let place = firstPlace;
+    const rows = list
+      .map((p, i) => {
+        if (i > 0 && score(p) < score(list[i - 1])) place = firstPlace + i;
+        return { p, place };
+      })
+      .filter(({ p }) => !p.banned && !p.hold && p.username)
+      .map(({ p, place }) => ({ ...card(p, now), place, score: score(p), level: p.level, crowns: p.crowns }));
+    const myScore = score(mine);
+    const me = myScore > 0 ? { place: (await this.store.count('public', [[f, '>', myScore]])) + 1, score: myScore } : null;
+    return { gameId, page, pageSize: PAGE, total, rows, hasMore: (page + 1) * PAGE < total, me };
+  }
+
   // ------------------------------------------------------------ privacy: export & delete
 
   /** Everything stored about the player, as JSON (GDPR/CCPA-style access request). */
@@ -929,6 +977,10 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       return await new Brackets(eng).join(uid);
     case 'knockoutLeave':
       return await new Brackets(eng).leave(uid);
+    case 'gameTops':
+      return { games: await so.gameTops() };
+    case 'gameRanking':
+      return await so.gameRanking(uid, s(args.gameId, 'gameId', 40), Number(args.page) || 0);
     case 'feed':
       return { rows: await so.feed(uid) };
     case 'crewInfo':

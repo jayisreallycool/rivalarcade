@@ -175,6 +175,54 @@ export async function POST(req: Request) {
         }
         break;
       }
+      // ------------------------------------------------- coin packs (real money → Rival Coins)
+      // Separate from cash play: works whenever Stripe is configured. Coins can't be cashed out.
+      case 'buyCoins': {
+        const { pack, user, firstBonus } = await eng.coinPackAllowed(uid, str(args.packId, 'pack', 20));
+        const s = stripe();
+        if (!s) {
+          if (!testBackend()) throw new AppError('payments_unavailable', 503);
+          // Test builds without Stripe: pretend checkout succeeded so the flow can be exercised.
+          const sid = `test_${uid}_${Date.now()}`;
+          await eng.creditCoinPack(uid, pack.id, sid, pack.cents);
+          return json({ url: `/?coins=success&session=${encodeURIComponent(sid)}`, test: true });
+        }
+        let customer = user.stripeCustomerId;
+        if (!customer) {
+          customer = (await s.customers.create({ phone: user.phone, metadata: { uid } }, { idempotencyKey: `cust-${uid}` })).id;
+          await eng.setStripe(uid, { customerId: customer });
+        }
+        const origin = siteOrigin(req);
+        const meta = { uid, kind: 'coins', pack: pack.id };
+        const session = await s.checkout.sessions.create({
+          mode: 'payment',
+          customer,
+          client_reference_id: uid,
+          metadata: meta,
+          payment_intent_data: { metadata: meta, description: `RivalArcade ${pack.name}` },
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency: 'usd',
+                unit_amount: pack.cents,
+                product_data: { name: `${pack.name} — ${pack.coins.toLocaleString('en-US')} Rival Coins${firstBonus ? ' (+50% first-purchase bonus)' : ''}`, description: 'Virtual coins for cosmetics and in-game items. Not redeemable for cash.' },
+              },
+            },
+          ],
+          success_url: `${origin}/?coins=success&session={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${origin}/?coins=cancelled`,
+        });
+        return json({ url: session.url });
+      }
+      case 'coinPackStatus': {
+        const sid = str(args.session, 'session', 200);
+        const p = await eng.store.get<{ uid: string; coins: number; pack: string; status: string; item: string | null }>(`purchases/${sid}`);
+        if (p && p.uid !== uid) throw new AppError('not_found', 404);
+        return json(p ? { status: p.status, coins: p.coins, pack: p.pack, item: p.item } : { status: 'pending' });
+      }
+      case 'coinPurchases':
+        return json({ rows: await eng.coinPurchases(uid) });
       // ------------------------------------------------------------- cash (Stripe)
       case 'deposit': {
         const s = stripe();

@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-11-15 — Global game rankings and coin packs
+
+**Global rankings** (Leagues → Ranks → Game rankings): every game's top 3 players by best verified score on one screen, and a full ranking per game listing every player with a score, best first (50 at a time, "show next 50"). Equal scores share a place, and you always see your own place ("#37 of 1,204"). Only verified runs count; banned and held accounts never appear. Player boards (season rating, weekly wins, etc.) moved to the "Player boards" tab.
+
+**Coin packs** (the **+** next to your coin balance, or "Get more coins" in the Store):
+
+| Pack | Price | Rival Coins | Extras |
+|---|---|---|---|
+| Pocket Change | $0.99 | 1,000 | |
+| Coin Stack | $5.99 | 6,500 (+9%) | |
+| Coin Vault | $19.99 | 24,000 (+20%) | 2× XP for 3 h |
+| Treasury | $49.99 | 65,000 (+30%) | 2× XP for 6 h, 2 Streak Shields |
+| Kingpin Hoard | $99.99 | 140,000 (+40%) | 2× XP + 2× Coins for 6 h, 3 Streak Shields, exclusive Patron Crown banner |
+
+- **First purchase: +50% coins** on any pack (once per account).
+- Paid through Stripe Checkout; prices are set on the server (the app only sends a pack id). Coins arrive from Stripe's signed webhook, exactly once per payment, and bypass the daily earning cap.
+- Refunds and chargebacks take the pack's coins (and the exclusive banner) back automatically; an account that already spent them is flagged for review.
+- Spending limits: $500 a day; players under 18 $50 per 30 days.
+- Coins are for cosmetics and in-game items only: they can't be cashed out, sold or transferred (stated at checkout).
+
 ## 2026-11-14 — Insights, reminders, Quick Match, invites, welcome tour, settings, Knockout, Crews, activity feed
 
 **See how it's going (Admin → Insights & errors)**

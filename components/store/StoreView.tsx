@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { openCoinShop } from './CoinShop';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import { COLLECTIONS, RARITY, RARITY_ORDER, SHOP_ITEMS, collectionOf } from '@/lib/cosmetics-catalog';
 import type { CosmeticCategory, CosmeticItem, Rarity } from '@/lib/avatar-types';
@@ -154,6 +155,9 @@ export default function StoreView() {
           <div className="text-3xl font-black text-white tabular-nums leading-tight" data-testid="shop-balance">
             {balance.toLocaleString()} <span className="text-base ra-gold-text">RC</span>
           </div>
+          <button onClick={openCoinShop} className="mt-1.5 mb-1 h-8 px-3 rounded-full bg-amber-400 text-black text-xs font-black" data-testid="shop-get-coins">
+            Get more coins
+          </button>
           <div className="text-[11px] text-white/45">
             {userState.wallet.remainingToday > 0 ? `${userState.wallet.remainingToday.toLocaleString()} RC left to earn today` : 'Daily earning limit reached — resets 00:00 UTC'}
           </div>

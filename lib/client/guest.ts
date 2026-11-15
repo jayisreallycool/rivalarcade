@@ -11,7 +11,7 @@ import { getStarterAvatar } from '../cosmetics-catalog';
 
 const KEY = 'ra_guest_db_v1';
 const GUEST_PHONE = '+19990000000';
-const ONLINE_ONLY = new Set(['quickMatch', 'joinContest', 'joinCup', 'startContestRun', 'submitContestScore', 'cups']);
+const ONLINE_ONLY = new Set(['buyCoins', 'coinPackStatus', 'coinPurchases', 'quickMatch', 'joinContest', 'joinCup', 'startContestRun', 'submitContestScore', 'cups']);
 
 let store: MemoryStore | null = null;
 let eng: Engine | null = null;

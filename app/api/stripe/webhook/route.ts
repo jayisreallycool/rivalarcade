@@ -12,8 +12,6 @@ export async function POST(req: Request) {
   const s = stripe();
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!s || !secret) return json({ error: 'not_configured' }, 503);
-  // Real-money play is off: never move balances from Stripe events, even correctly signed ones.
-  if (cashMode() === 'off') return json({ error: 'cash_disabled' }, 403);
   let event: Stripe.Event;
   try {
     event = s.webhooks.constructEvent(await req.text(), req.headers.get('stripe-signature') ?? '', secret);
@@ -22,6 +20,28 @@ export async function POST(req: Request) {
   }
   try {
     const eng = engine();
+    // Coin packs (virtual currency) are handled whatever the cash-play mode is.
+    if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+      const cs = event.data.object as Stripe.Checkout.Session;
+      if (cs.metadata?.kind === 'coins') {
+        if (cs.payment_status === 'paid' && cs.metadata.uid && cs.metadata.pack && cs.amount_total) await eng.creditCoinPack(cs.metadata.uid, cs.metadata.pack, cs.id, cs.amount_total);
+        return json({ received: true });
+      }
+    }
+    if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
+      const pi = event.type === 'charge.refunded' ? (event.data.object as Stripe.Charge).payment_intent : (event.data.object as Stripe.Dispute).payment_intent;
+      const piId = typeof pi === 'string' ? pi : pi?.id;
+      if (piId) {
+        const sessions = await s.checkout.sessions.list({ payment_intent: piId, limit: 1 });
+        const cs = sessions.data[0];
+        if (cs?.metadata?.kind === 'coins') {
+          await eng.reverseCoinPack(cs.id, event.type === 'charge.refunded' ? 'refund' : 'dispute');
+          return json({ received: true });
+        }
+      }
+    }
+    // Real-money play is off: never move cash balances from Stripe events, even correctly signed ones.
+    if (cashMode() === 'off') return json({ received: true, ignored: 'cash_disabled' });
     switch (event.type) {
       case 'checkout.session.completed':
       case 'checkout.session.async_payment_succeeded': {

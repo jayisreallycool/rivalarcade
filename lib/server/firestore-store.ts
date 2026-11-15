@@ -60,6 +60,7 @@ function buildQuery(fs: Firestore, collection: string, q: QueryOpts): Query {
   let ref: Query = fs.collection(collection);
   for (const [f, op, v] of q.where ?? []) ref = ref.where(f, op, v);
   if (q.orderBy) ref = ref.orderBy(q.orderBy[0], q.orderBy[1]);
+  if (q.offset) ref = ref.offset(q.offset);
   return ref.limit(q.limit);
 }
 

@@ -12,6 +12,8 @@ export interface QueryOpts {
   where?: Where[];
   orderBy?: [field: string, dir: 'asc' | 'desc'];
   limit: number;
+  /** Skip this many matches first (paging through long rankings). */
+  offset?: number;
 }
 export interface Row<T = Data> {
   id: string;
@@ -93,7 +95,8 @@ export class MemoryStore implements Store {
         return (x < y ? -1 : x > y ? 1 : 0) * (dir === 'desc' ? -1 : 1);
       });
     }
-    return rows.slice(0, q.limit);
+    const from = q.offset ?? 0;
+    return rows.slice(from, from + q.limit);
   }
 
   async get<T>(path: string) {

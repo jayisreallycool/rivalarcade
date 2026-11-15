@@ -13,6 +13,7 @@ import { ECONOMY, loginReward, practiceReward } from '../economy';
 import { BOOST_MAX_MS, SPIN_COOLDOWN_MS, SPIN_SEGMENTS, SPIN_TOTAL_WEIGHT, boostLeft, pickSegment, type BoostKind } from '../spin';
 import { mergeItem, type CatalogDoc } from './catalog';
 import { GAME_NAMES } from '../game-types';
+import { FIRST_BONUS_PCT, LIMITS, packById } from '../coin-packs';
 import { START_RATING, elo, levelFor, rankFor, rankSeasonOf, seasonReset } from '../rivalrank';
 import { ACHIEVEMENTS, freshWeekly, isoWeek, weeklyFor, weeklyProgress, type WeeklyStats } from '../progression';
 import type { Data, Row, Store, Tx } from './store';
@@ -201,6 +202,9 @@ export interface UserDoc {
   spin?: { nextAt: number; free?: boolean; total: number };
   /** Timed power-ups from the spinner: when each one ends. */
   boosts?: Partial<Record<BoostKind, number>>;
+  /** Real-money coin pack purchases in the last 30 days (spending limits) + first-purchase bonus used. */
+  coinBuys?: { at: number; cents: number }[];
+  packBonusUsed?: boolean;
   /** Crew (clan) id — lib/server/crews.ts. */
   crew?: string | null;
   /** Welcome tour: the one-time starter bonus after the first finished game. */
@@ -409,6 +413,8 @@ export const INTEGRITY = {
 export function publicView(u: UserDoc) {
   const gr: Record<string, number> = {};
   for (const [g, r] of Object.entries(u.gameRatings ?? {})) gr[`gr_${g.replace(/-/g, '_')}`] = r;
+  // Best verified score per game → global per-game rankings (one single-field index each).
+  for (const [g, sc] of Object.entries(u.highScores ?? {})) if (typeof sc === 'number' && sc > 0) gr[`hs_${g.replace(/-/g, '_')}`] = sc;
   return {
     uid: u.uid, username: u.username, uname: (u.username ?? '').toLowerCase(), avatar: u.avatar, rating: u.rating, crowns: u.crowns, wins: u.wins, losses: u.losses,
     matches: u.matches, bestStreak: u.bestStreak, highScores: u.highScores, banned: u.banned,
@@ -1711,6 +1717,79 @@ export class Engine {
     putUser(tx, a, now);
     putUser(tx, b, now);
     return c.id;
+  }
+
+  // ----------------------------------------------------------- coin packs (real money → RC)
+
+  /** May this player start a checkout for `packId`? Returns the pack (price comes from the server table). */
+  async coinPackAllowed(uid: string, packId: string) {
+    const pack = packById(packId) ?? fail('bad_pack');
+    const now = this.now;
+    const u = player(await this.store.get<UserDoc>(P.user(uid)));
+    if (u.banned) fail('account_suspended', 403);
+    if (!u.username) fail('no_profile', 403);
+    const buys = (u.coinBuys ?? []).filter((b) => b.at > now - 30 * 86_400_000);
+    const day = buys.filter((b) => b.at > now - 86_400_000).reduce((a, b) => a + b.cents, 0);
+    if (day + pack.cents > LIMITS.dailyCents) fail('purchase_limit', 403);
+    const minor = !u.dob || ageOn(u.dob, now) < 18;
+    if (minor && buys.reduce((a, b) => a + b.cents, 0) + pack.cents > LIMITS.minorMonthlyCents) fail('purchase_limit_minor', 403);
+    return { pack, user: u, firstBonus: !u.packBonusUsed };
+  }
+
+  /**
+   * Stripe says a coin pack was paid → credit it. Idempotent per checkout session (ledger id
+   * coinpack:<session>), so webhook retries never credit twice. Coins bypass the daily earning cap.
+   */
+  async creditCoinPack(uid: string, packId: string, sessionId: string, paidCents: number) {
+    const pack = packById(packId) ?? fail('bad_pack');
+    if (paidCents < pack.cents) fail('bad_amount'); // never credit more than was paid for
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const [u0, prior] = await tx.getAll([P.user(uid), P.ledger(uid, `coinpack:${sessionId}`)]);
+      const u = u0 as UserDoc | null;
+      if (!u) fail('no_profile', 404);
+      if (prior) return { credited: false, coins: 0, balance: u!.coins };
+      const bonus = u!.packBonusUsed ? 0 : Math.round((pack.coins * FIRST_BONUS_PCT) / 100);
+      u!.packBonusUsed = true;
+      post(tx, u!, 'coins', pack.coins, 'coinpack', sessionId, now);
+      if (bonus) post(tx, u!, 'coins', bonus, 'coinpack_bonus', sessionId, now);
+      if (pack.boosts?.length) {
+        u!.boosts = { ...(u!.boosts ?? {}) };
+        for (const b of pack.boosts) u!.boosts[b.kind] = Math.min(now + BOOST_MAX_MS, Math.max(now, u!.boosts[b.kind] ?? 0) + b.hours * 3_600_000);
+      }
+      if (pack.shields) u!.shields = (u!.shields ?? 0) + pack.shields;
+      const gotItem = pack.item && !u!.inventory.includes(pack.item) ? pack.item : null;
+      if (gotItem) u!.inventory.push(gotItem);
+      u!.coinBuys = [...(u!.coinBuys ?? []).filter((b) => b.at > now - 30 * 86_400_000), { at: now, cents: pack.cents }];
+      putUser(tx, u!, now);
+      tx.set(`purchases/${sessionId}`, { id: sessionId, uid, pack: pack.id, cents: paidCents, coins: pack.coins + bonus, item: gotItem, at: now, status: 'paid' });
+      notify(tx, uid, { type: 'purchase', title: `+${(pack.coins + bonus).toLocaleString('en-US')} Rival Coins`, body: `${pack.name}${bonus ? ` · includes your +${FIRST_BONUS_PCT}% first-purchase bonus` : ''}. Thanks for supporting RivalArcade!` }, now, `coinpack_${sessionId}`);
+      return { credited: true, coins: pack.coins + bonus, balance: u!.coins };
+    });
+  }
+
+  /** Refund or chargeback: take the pack's coins back (as many as are left) and flag the account if short. */
+  async reverseCoinPack(sessionId: string, reason: 'refund' | 'dispute') {
+    const now = this.now;
+    const p = await this.store.get<{ uid: string; coins: number; item: string | null; status: string }>(`purchases/${sessionId}`);
+    if (!p || p.status !== 'paid') return { reversed: false };
+    return this.store.run(async (tx) => {
+      const [u0, cur] = await tx.getAll([P.user(p.uid), `purchases/${sessionId}`]);
+      const u = u0 as UserDoc | null;
+      if (!u || (cur as { status: string } | null)?.status !== 'paid') return { reversed: false };
+      const take = Math.min(u.coins, p.coins);
+      if (take > 0) post(tx, u, 'coins', -take, `coinpack_${reason}`, sessionId, now);
+      if (take < p.coins) flag(u, 'chargeback_short');
+      if (p.item) u.inventory = u.inventory.filter((i) => i !== p.item);
+      putUser(tx, u, now);
+      tx.merge(`purchases/${sessionId}`, { status: reason === 'refund' ? 'refunded' : 'disputed', reversedAt: now, clawedBack: take });
+      return { reversed: true, clawedBack: take };
+    });
+  }
+
+  async coinPurchases(uid: string) {
+    const rows = await this.store.query<{ pack: string; cents: number; coins: number; at: number; status: string }>('purchases', { where: [['uid', '==', uid]], limit: 50 });
+    return rows.map((r) => r.data).sort((a, b) => b.at - a.at);
   }
 
   /** Welcome tour reward: once per account, after finishing a first game. */

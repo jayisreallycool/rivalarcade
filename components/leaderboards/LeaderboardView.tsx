@@ -7,6 +7,7 @@ import PlayerSheet from '@/components/social/PlayerSheet';
 import { RankPill } from '@/components/brand/RankBadge';
 import { GAME_IDS, GAME_NAMES, type GameId } from '@/lib/game-types';
 import { Loader2, Crown, Users } from 'lucide-react';
+import GameRankings from './GameRankings';
 import type { AvatarConfig } from '@/lib/avatar-types';
 
 interface Row {
@@ -37,6 +38,35 @@ const BOARDS: { id: string; label: string; unit: string; signedIn?: boolean }[] 
 
 /** Leaderboards from verified, server-settled results only. Banned players never appear. */
 export default function LeaderboardView() {
+  const [mode, setMode] = useState<'games' | 'players'>('games');
+  return (
+    <div className="w-full max-w-3xl mx-auto p-4 pb-0" data-testid="ranks">
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-white/[0.04] mb-1" role="tablist">
+        {(
+          [
+            ['games', 'Game rankings'],
+            ['players', 'Player boards'],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={mode === id} onClick={() => setMode(id)} className={`h-9 rounded-xl text-sm font-black ${mode === id ? 'bg-white text-black' : 'text-white/60'}`} data-testid={`ranks-${id}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'games' ? (
+        <div className="pt-3 pb-4">
+          <GameRankings />
+        </div>
+      ) : (
+        <div className="-mx-4">
+          <PlayerBoards />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlayerBoards() {
   const s = useUserStore();
   const [board, setBoard] = useState('rating');
   const [game, setGame] = useState<GameId | ''>('');

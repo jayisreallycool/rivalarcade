@@ -993,6 +993,70 @@ async function play(uid, cid, score, secs = 61) {
     ok('knockout: 8-player seeded bracket, async rounds, upsets, no-show → higher seed, prizes, rejoin');
   }
 
+  const ENG_putUser = require('../.test-build/server/engine').putUser;
+  // coin packs (real money → RC) + global per-game rankings
+  {
+    const CP = require('../.test-build/coin-packs');
+    await signup('cp1', '+15550305001', 'Buyer');
+    const u0 = await store.get('users/cp1');
+    store.docs.set('users/cp1', { ...u0, dob: '1990-01-01' });
+    const vault = CP.packById('pack_1999');
+    const bal0 = (await store.get('users/cp1')).coins;
+    const r1 = await eng.creditCoinPack('cp1', 'pack_1999', 'cs_1', 1999);
+    assert.strictEqual(r1.coins, vault.coins + Math.round(vault.coins * CP.FIRST_BONUS_PCT / 100), 'first purchase gets the bonus');
+    assert.strictEqual((await eng.creditCoinPack('cp1', 'pack_1999', 'cs_1', 1999)).credited, false, 'webhook retries never credit twice');
+    const r2 = await eng.creditCoinPack('cp1', 'pack_099', 'cs_2', 99);
+    assert.strictEqual(r2.coins, 1000, 'bonus only once');
+    let u = await store.get('users/cp1');
+    assert.strictEqual(u.coins, bal0 + r1.coins + r2.coins);
+    assert.ok(u.boosts.xp2x > t, 'pack boosts applied');
+    await rejects(eng.creditCoinPack('cp1', 'pack_9999', 'cs_3', 99), 'bad_amount');
+    const k = await eng.creditCoinPack('cp1', 'pack_9999', 'cs_4', 9999);
+    u = await store.get('users/cp1');
+    assert.ok(u.inventory.includes(CP.PATRON_ITEM) && u.shields >= 3, 'Kingpin includes the exclusive banner + shields');
+    await rejects(eng.buyItem('cp1', CP.PATRON_ITEM), 'not_for_sale');
+    // daily limit ($500): 99.99 ×… already 120.97 today
+    for (let i = 0; i < 3; i++) await eng.creditCoinPack('cp1', 'pack_9999', `cs_l${i}`, 9999);
+    await rejects(eng.coinPackAllowed('cp1', 'pack_9999'), 'purchase_limit');
+    // minors: $50 per 30 days
+    await signup('cp2', '+15550305002', 'YoungOne');
+    const m = await store.get('users/cp2');
+    store.docs.set('users/cp2', { ...m, dob: new Date(t - 15 * 365.25 * 86400_000).toISOString().slice(0, 10) });
+    await eng.coinPackAllowed('cp2', 'pack_4999');
+    await eng.creditCoinPack('cp2', 'pack_4999', 'cs_m1', 4999);
+    await rejects(eng.coinPackAllowed('cp2', 'pack_599'), 'purchase_limit_minor');
+    // refund claws coins back and removes the exclusive item
+    const before = (await store.get('users/cp1')).coins;
+    await eng.reverseCoinPack('cs_4', 'refund');
+    u = await store.get('users/cp1');
+    assert.strictEqual(u.coins, before - k.coins, 'refund takes the coins back');
+    assert.ok(!u.inventory.includes(CP.PATRON_ITEM), 'and the exclusive item');
+    assert.strictEqual((await eng.reverseCoinPack('cs_4', 'refund')).reversed, false, 'only once');
+    ok('coin packs: server prices, first-purchase bonus once, idempotent, extras, spending limits (adult/minor), refunds');
+
+    // per-game rankings by best score
+    const scores = { rk1: 900, rk2: 1500, rk3: 1500, rk4: 300, rk5: 1200 };
+    let n = 0;
+    for (const [id, sc] of Object.entries(scores)) {
+      await signup(id, `+1555030600${n++}`, `Ranker${id}`);
+      await store.run(async (tx) => {
+        const x = await tx.get(`users/${id}`);
+        x.highScores = { ...x.highScores, 'beat-tiles': sc };
+        ENG_putUser(tx, x, t);
+      });
+    }
+    const tops = await so.gameTops();
+    assert.deepStrictEqual(tops['beat-tiles'].map((p) => p.score), [1500, 1500, 1200], 'top 3 for the game');
+    const rk = await so.gameRanking('rk4', 'beat-tiles', 0);
+    const mine = rk.rows.filter((r) => r.username.startsWith('Ranker'));
+    assert.deepStrictEqual(mine.map((r) => r.score), [1500, 1500, 1200, 900, 300], 'everyone, best first');
+    assert.strictEqual(mine[0].place, mine[1].place, 'equal scores share a place');
+    assert.strictEqual(rk.me.score, 300);
+    assert.strictEqual(rk.me.place, rk.total, 'my own place');
+    await rejects(so.gameRanking('rk4', 'nope', 0), 'bad_board');
+    ok('game rankings: top 3 per game, full descending list, shared places, my place');
+  }
+
   // reminder pushes
   {
     const REM = require('../.test-build/server/reminders');

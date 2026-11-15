@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import CoinShop, { AddCoinsButton } from '@/components/store/CoinShop';
 import Onboarding from '@/components/onboarding/Onboarding';
 import { InviteWelcome } from '@/components/social/InviteFriends';
 import { SEASON_TIERS, useUserStore, userStore, usd } from '@/lib/user-store';
@@ -231,6 +232,7 @@ function App() {
             </span>
             <span className="text-[10px] font-black ra-gold-text">RC</span>
           </button>
+          {!userState.guest && <AddCoinsButton className="-ml-1" />}
           <NotificationBell />
         </div>
       </header>
@@ -241,6 +243,7 @@ function App() {
       <GuestCarried />
       <InviteWelcome />
       <Onboarding />
+      <CoinShop />
 
       <main className="relative flex-1 w-full max-w-5xl mx-auto pt-2">
         {tab === 'play' && (

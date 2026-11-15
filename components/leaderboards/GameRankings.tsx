@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Crown, Loader2, ChevronLeft, ChevronRight, Trophy } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Crown, Loader2, Search, X } from 'lucide-react';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
 import { GAME_IDS, GAME_NAMES, type GameId } from '@/lib/game-types';
 import AvatarView from '@/components/avatar/AvatarView';
@@ -10,201 +10,206 @@ import PlayerSheet from '@/components/social/PlayerSheet';
 import GameArt from '@/components/games/GameArt';
 import type { AvatarConfig } from '@/lib/avatar-types';
 
-type Top = { uid: string; username: string; avatar: AvatarConfig; tier: string; place: number; score: number; online?: boolean; level?: number };
-type Ranking = { gameId: GameId; page: number; pageSize: number; total: number; rows: Top[]; hasMore: boolean; me: { place: number; score: number } | null };
-const METAL = ['#e9b949', '#cfd6e0', '#c98a52'];
+type Player = { uid: string; username: string; avatar: AvatarConfig; tier: string; place: number; score: number; online?: boolean; level?: number };
+type Ranking = { gameId: GameId; page: number; pageSize: number; total: number; rows: Player[]; hasMore: boolean; me: { place: number; score: number } | null };
+const METAL = ['#f5c542', '#d7dee8', '#d08a4c'];
 
 /**
- * Global per-game rankings by best verified score: every game's top 3 at a glance, and the
- * full list for one game (everyone with a score, best first, 50 at a time).
+ * Global leaderboard, one game at a time: pick a game from the strip, then scroll every ranked
+ * player (place · player · best score), top 3 highlighted. Search finds any player by name and
+ * shows their place. Your own row is pinned at the bottom.
  */
 export default function GameRankings() {
   const s = useUserStore();
-  const [tops, setTops] = useState<Record<string, Top[]> | null>(null);
-  const [game, setGame] = useState<GameId | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (s.guest) return;
-    userStore
-      .social<{ games: Record<string, Top[]> }>('gameTops')
-      .then((r) => setTops(r.games))
-      .catch((e) => (setErr(errorText(e)), setTops({})));
-  }, [s.guest]);
-
-  if (s.guest) return <p className="ra-panel rounded-2xl p-4 text-sm text-white/60">Sign in to see the global rankings.</p>;
-  if (game) return <FullRanking gameId={game} onBack={() => setGame(null)} />;
-  if (!tops)
-    return (
-      <div className="py-10 flex justify-center">
-        <Loader2 className="w-6 h-6 text-white/40 animate-spin" />
-      </div>
-    );
-  return (
-    <div className="space-y-3" data-testid="game-rankings">
-      {err && <p className="text-sm text-rose-300">{err}</p>}
-      <p className="text-[12px] text-white/50">Top 3 in every game by best verified score. Tap a game for the full ranking.</p>
-      <div className="grid sm:grid-cols-2 gap-3">
-        {GAME_IDS.map((g) => {
-          const t = tops[g] ?? [];
-          return (
-            <button key={g} onClick={() => setGame(g)} className="ra-panel rounded-2xl overflow-hidden text-left hover:ring-1 hover:ring-[var(--ra-gold)]/40" data-testid={`game-top-${g}`}>
-              <div className="flex items-center gap-3 p-3 pb-2">
-                <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0">
-                  <GameArt id={g} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-black text-white truncate">{GAME_NAMES[g]}</div>
-                  <div className="text-[11px] text-white/45">{t.length ? 'Global top 3' : 'No scores yet — be first'}</div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-white/30" />
-              </div>
-              <ol className="px-3 pb-3 space-y-1">
-                {[0, 1, 2].map((i) => {
-                  const p = t[i];
-                  return (
-                    <li key={i} className="flex items-center gap-2 h-8">
-                      <span className="w-5 text-center text-xs font-black tabular-nums" style={{ color: METAL[i] }}>
-                        {i === 0 ? <Crown className="w-4 h-4 mx-auto" style={{ color: METAL[0], fill: METAL[0] }} /> : i + 1}
-                      </span>
-                      {p ? (
-                        <>
-                          <AvatarView avatar={p.avatar} size={26} />
-                          <span className={`flex-1 truncate text-[13px] font-bold ${p.uid === s.session?.uid ? 'text-[var(--ra-gold)]' : 'text-white/85'}`}>{p.username}</span>
-                          <span className="text-[13px] font-black tabular-nums text-white">{p.score.toLocaleString()}</span>
-                        </>
-                      ) : (
-                        <span className="flex-1 h-px bg-white/[0.06]" />
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function FullRanking({ gameId, onBack }: { gameId: GameId; onBack: () => void }) {
-  const s = useUserStore();
+  const [game, setGame] = useState<GameId>(GAME_IDS[0]);
   const [data, setData] = useState<Ranking | null>(null);
-  const [rows, setRows] = useState<Top[]>([]);
+  const [rows, setRows] = useState<Player[]>([]);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<Player[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const more = useRef<HTMLDivElement>(null);
+  const me = s.session?.uid;
+
   const load = useCallback(
     async (page: number) => {
       setBusy(true);
+      setErr(null);
       try {
-        const r = await userStore.social<Ranking>('gameRanking', { gameId, page });
+        const r = await userStore.social<Ranking>('gameRanking', { gameId: game, page });
         setData(r);
         setRows((x) => (page === 0 ? r.rows : [...x, ...r.rows.filter((n) => !x.some((o) => o.uid === n.uid))]));
+      } catch (e) {
+        setErr(errorText(e));
       } finally {
         setBusy(false);
       }
     },
-    [gameId],
+    [game],
   );
   useEffect(() => {
+    if (s.guest) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads data from the server
+    setData(null);
+    setRows([]);
     void load(0);
-  }, [load]);
-  const me = s.session?.uid;
-  const podium = rows.slice(0, 3);
-  const rest = rows.slice(3);
+  }, [load, s.guest]);
+
+  // Endless scroll: the next 50 load when the end of the list comes into view.
+  useEffect(() => {
+    const el = more.current;
+    if (!el || !data?.hasMore || found) return;
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && !busy && void load(data.page + 1), { rootMargin: '300px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [data, busy, load, found]);
+
+  // Name search on this game's ranking.
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clears results for a short query
+      setFound(null);
+      return;
+    }
+    const t = setTimeout(
+      () =>
+        void userStore
+          .social<{ rows: Player[] }>('gameRankSearch', { gameId: game, q: term })
+          .then((r) => setFound(r.rows))
+          .catch(() => setFound([])),
+      250,
+    );
+    return () => clearTimeout(t);
+  }, [q, game]);
+
+  if (s.guest) return <p className="ra-panel rounded-2xl p-4 text-sm text-white/60">Sign in to see the global rankings.</p>;
+
+  const list = found ?? rows;
+  const mineVisible = list.some((r) => r.uid === me);
 
   return (
-    <div className="space-y-4" data-testid="game-ranking">
-      <div className="flex items-center gap-2">
-        <button onClick={onBack} className="h-9 w-9 rounded-full bg-white/[0.06] flex items-center justify-center" aria-label="All games" data-testid="ranking-back">
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <div className="w-9 h-9 rounded-xl overflow-hidden relative">
-          <GameArt id={gameId} />
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-lg font-black text-white leading-tight">{GAME_NAMES[gameId]}</h2>
-          <p className="text-[11px] text-white/45">{data ? `${data.total.toLocaleString()} ranked player${data.total === 1 ? '' : 's'} · best score` : 'Loading…'}</p>
+    <div data-testid="game-rankings">
+      {/* Game picker */}
+      <div className="flex gap-2.5 overflow-x-auto no-scrollbar -mx-4 px-4 pt-1 pb-1" role="tablist" aria-label="Game">
+        {GAME_IDS.map((g) => (
+          <button
+            key={g}
+            role="tab"
+            aria-selected={game === g}
+            onClick={(e) => {
+              setGame(g);
+              e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            }}
+            className="shrink-0 w-[68px] text-center"
+            data-testid={`rank-game-${g}`}
+          >
+            <span className={`block w-[68px] h-[68px] rounded-2xl overflow-hidden relative transition ${game === g ? 'ring-[3px] ring-[var(--ra-gold)] scale-[1.03]' : 'ring-1 ring-white/10 opacity-60'}`}>
+              <GameArt id={g} />
+            </span>
+            <span className={`mt-1 block text-[10.5px] leading-tight font-black truncate ${game === g ? 'text-white' : 'text-white/45'}`}>{GAME_NAMES[g]}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3 flex items-end justify-between">
+        <div>
+          <h2 className="text-xl font-black text-white leading-tight">{GAME_NAMES[game]}</h2>
+          <p className="text-[11px] text-white/45" data-testid="ranking-total">
+            {data ? `${data.total.toLocaleString()} ranked player${data.total === 1 ? '' : 's'} · all-time best score` : 'Loading…'}
+          </p>
         </div>
       </div>
 
-      {data && (
-        <div className="rounded-2xl bg-[var(--ra-gold)]/10 ring-1 ring-[var(--ra-gold)]/25 px-3 py-2.5 flex items-center gap-2 text-sm" data-testid="ranking-me">
-          <Trophy className="w-4 h-4 text-[var(--ra-gold)]" />
-          {data.me ? (
-            <span className="text-white/80">
-              You’re <b className="ra-gold-text">#{data.me.place.toLocaleString()}</b> of {data.total.toLocaleString()} · best {data.me.score.toLocaleString()}
-            </span>
-          ) : (
-            <span className="text-white/60">Play {GAME_NAMES[gameId]} to get on this ranking.</span>
-          )}
-        </div>
-      )}
+      <label className="mt-3 h-10 rounded-xl bg-white/[0.05] ring-1 ring-white/10 px-3 flex items-center gap-2">
+        <Search className="w-4 h-4 text-white/40" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search players by name" className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/35" maxLength={20} data-testid="ranking-search" />
+        {q && (
+          <button onClick={() => setQ('')} aria-label="Clear search">
+            <X className="w-4 h-4 text-white/40" />
+          </button>
+        )}
+      </label>
 
-      {!data ? (
-        <div className="py-10 flex justify-center">
-          <Loader2 className="w-6 h-6 text-white/40 animate-spin" />
+      {/* Table */}
+      <div className="mt-3 rounded-2xl overflow-hidden ring-1 ring-white/[0.07] bg-[#11131b]" data-testid="ranking-table">
+        <div className="grid grid-cols-[3rem_1fr_auto] gap-2 px-3 py-2 text-[10px] font-black tracking-[0.16em] text-white/35 border-b border-white/[0.06]">
+          <span>RANK</span>
+          <span>PLAYER</span>
+          <span className="text-right">SCORE</span>
         </div>
-      ) : rows.length === 0 ? (
-        <p className="ra-panel rounded-2xl p-4 text-sm text-white/55">No verified scores yet. Finish a run to take #1.</p>
-      ) : (
-        <>
-          <div className="grid grid-cols-3 gap-2 items-end pt-4" data-testid="ranking-podium">
-            {[1, 0, 2].map((i) => {
-              const p = podium[i];
-              if (!p) return <div key={i} />;
-              return (
-                <button key={p.uid} onClick={() => setOpen(p.uid)} className={`relative rounded-2xl ${i === 0 ? 'pt-6 pb-4' : 'pt-4 pb-3'} px-2 text-center ra-panel`} style={{ boxShadow: `inset 0 2px 0 ${METAL[i]}` }}>
-                  {i === 0 && <Crown className="absolute -top-4 left-1/2 -translate-x-1/2 w-7 h-7 text-[var(--ra-gold)] fill-[var(--ra-gold)]" />}
-                  <div className="text-[10px] font-black" style={{ color: METAL[i] }}>
-                    #{p.place}
-                  </div>
-                  <div className="mx-auto w-fit">
-                    <AvatarView avatar={p.avatar} size={i === 0 ? 64 : 52} />
-                  </div>
-                  <div className="mt-1 text-sm font-black text-white truncate">{p.username}</div>
-                  <div className="flex justify-center">
-                    <RankPill tier={p.tier} />
-                  </div>
-                  <div className="mt-1 text-lg font-black tabular-nums" style={{ color: METAL[i] }}>
-                    {p.score.toLocaleString()}
-                  </div>
-                </button>
-              );
-            })}
+        {err && <p className="p-4 text-sm text-rose-300">{err}</p>}
+        {!data && !err ? (
+          <div className="py-10 flex justify-center">
+            <Loader2 className="w-6 h-6 text-white/40 animate-spin" />
           </div>
-
-          {rest.length > 0 && (
-            <div className="ra-panel rounded-2xl overflow-hidden">
-              <div className="grid grid-cols-[2.75rem_1fr_5rem] gap-2 px-3 py-2 text-[10px] font-black tracking-widest text-white/35 border-b border-white/5">
-                <span>#</span>
-                <span>PLAYER</span>
-                <span className="text-right">BEST</span>
-              </div>
-              {rest.map((p) => (
-                <button key={p.uid} onClick={() => setOpen(p.uid)} className={`w-full text-left grid grid-cols-[2.75rem_1fr_5rem] gap-2 items-center px-3 py-2 border-b border-white/[0.04] hover:bg-white/[0.03] ${p.uid === me ? 'bg-[var(--ra-gold)]/10' : ''}`} data-testid="ranking-row">
-                  <span className="text-sm font-black text-white/50 tabular-nums">{p.place.toLocaleString()}</span>
-                  <span className="flex items-center gap-2 min-w-0">
-                    <AvatarView avatar={p.avatar} size={30} />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-bold text-white truncate">{p.username}</span>
-                      <RankPill tier={p.tier} className="!text-[10px]" />
-                    </span>
-                  </span>
-                  <span className="text-right text-sm font-black text-white tabular-nums">{p.score.toLocaleString()}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {data.hasMore && (
-            <button onClick={() => load(data.page + 1)} disabled={busy} className="w-full h-11 rounded-xl bg-white/[0.06] text-sm font-black text-white flex items-center justify-center gap-2" data-testid="ranking-more">
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Show next {data.pageSize}
+        ) : list.length === 0 ? (
+          <p className="p-5 text-sm text-white/50 text-center" data-testid="ranking-empty">
+            {found ? `No ranked players named “${q.trim()}” in ${GAME_NAMES[game]}.` : `No scores yet. Finish a ${GAME_NAMES[game]} run to take #1.`}
+          </p>
+        ) : (
+          list.map((p) => <Line key={p.uid} p={p} mine={p.uid === me} onOpen={() => setOpen(p.uid)} />)
+        )}
+        {!found && data?.hasMore && (
+          <div ref={more} className="py-3 flex justify-center">
+            <button onClick={() => load(data.page + 1)} disabled={busy} className="text-xs font-black text-white/50 flex items-center gap-2" data-testid="ranking-more">
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Load more'}
             </button>
+          </div>
+        )}
+      </div>
+
+      {/* Your rank, pinned */}
+      {data && !mineVisible && (
+        <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] mt-3 rounded-2xl overflow-hidden ring-1 ring-[var(--ra-gold)]/40 bg-[#1b1708]/95 backdrop-blur" data-testid="ranking-me">
+          {data.me ? (
+            <Line p={{ uid: me ?? '', username: s.username ?? 'You', avatar: s.avatar, tier: s.rank.tier, place: data.me.place, score: data.me.score }} mine onOpen={() => {}} />
+          ) : (
+            <p className="px-4 py-3 text-sm text-white/65">You’re not ranked in {GAME_NAMES[game]} yet — finish a run to get on the board.</p>
           )}
-        </>
+        </div>
       )}
       {open && <PlayerSheet uid={open} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+function Line({ p, mine, onOpen }: { p: Player; mine: boolean; onOpen: () => void }) {
+  const top = p.place <= 3;
+  const color = top ? METAL[p.place - 1] : undefined;
+  return (
+    <button
+      onClick={onOpen}
+      className={`w-full grid grid-cols-[3rem_1fr_auto] gap-2 items-center px-3 py-2.5 text-left border-b border-white/[0.04] last:border-0 ${mine ? 'bg-[var(--ra-gold)]/[0.12]' : top ? 'bg-white/[0.025]' : 'hover:bg-white/[0.03]'}`}
+      data-testid="ranking-row"
+    >
+      <span className="flex items-center justify-center">
+        {top ? (
+          <span className="relative w-8 h-8 rounded-full flex items-center justify-center text-sm font-black text-black" style={{ background: `radial-gradient(circle at 35% 30%, #fff8, ${color} 60%)`, boxShadow: `0 0 12px ${color}66` }}>
+            {p.place === 1 && <Crown className="absolute -top-3 w-4 h-4" style={{ color, fill: color }} />}
+            {p.place}
+          </span>
+        ) : (
+          <span className="text-[15px] font-black text-white/55 tabular-nums">{p.place.toLocaleString()}</span>
+        )}
+      </span>
+      <span className="flex items-center gap-2.5 min-w-0">
+        <span className="relative shrink-0">
+          <AvatarView avatar={p.avatar} size={top ? 40 : 36} />
+          {p.online && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#11131b]" aria-label="online" />}
+        </span>
+        <span className="min-w-0">
+          <span className={`block truncate font-black ${top ? 'text-[15px]' : 'text-sm'} ${mine ? 'text-[var(--ra-gold)]' : 'text-white'}`}>
+            {p.username}
+            {mine && <span className="ml-1 text-[10px] font-black text-white/50">(you)</span>}
+          </span>
+          <RankPill tier={p.tier} className="!text-[10px]" />
+        </span>
+      </span>
+      <span className={`text-right font-black tabular-nums ${top ? 'text-[17px]' : 'text-[15px]'}`} style={{ color: color ?? '#fff' }}>
+        {p.score.toLocaleString()}
+      </span>
+    </button>
   );
 }

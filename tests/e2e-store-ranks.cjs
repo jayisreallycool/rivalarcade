@@ -23,23 +23,48 @@ const tag = Math.random().toString(36).slice(2, 6);
   const st = await rpc(p, 'startPractice', { gameId: 'sky-stack' });
   await rpc(p, '__test', { advanceMs: 61000 });
   await rpc(p, 'submitPractice', { runToken: st.runToken, score: 25, stats: {} });
+  // a few other players with scores
+  const avatar = (await rpc(p, 'me')).me.avatar;
+  const base = 5550700000 + Math.floor(Math.random() * 9000) * 10;
+  const names = ['Nova', 'Blaze', 'Kai', 'Mira', 'Zed', 'Echo'];
+  for (let i = 0; i < names.length; i++) {
+    const ph = String(base + i);
+    const call = (fn, args = {}) =>
+      p.evaluate(
+        async ([ph, fn, args]) => (await fetch('/api/rpc', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer test.p${ph}.+1${ph}` }, body: JSON.stringify({ fn, args }) })).json(),
+        [ph, fn, args],
+      );
+    await call('me');
+    await call('completeProfile', { username: `${names[i]}${tag}`, dob: '1995-05-05', avatar });
+    const r = await call('startPractice', { gameId: 'sky-stack' });
+    await rpc(p, '__test', { advanceMs: 61000 });
+    await call('submitPractice', { runToken: r.runToken, score: [40, 31, 22, 18, 12, 6][i], stats: {} });
+  }
   await p.reload();
   await p.waitForSelector('[data-testid=lobby]');
   await p.waitForTimeout(2500);
   await p.click('text=Leagues');
   await p.click('[data-testid=seg-rankings]');
   await p.waitForSelector('[data-testid=game-rankings]');
-  ok((await p.locator('[data-testid^=game-top-]').count()) === 12, 'top 3 shown for all 12 games');
-  await p.screenshot({ path: `${OUT}/overview.png` });
-  await p.click('[data-testid=game-top-sky-stack]');
-  await p.waitForSelector('[data-testid=ranking-me]');
-  const meText = await p.locator('[data-testid=ranking-me]').innerText();
-  ok(/#\d+/.test(meText), `player sees their place (${meText.trim()})`);
-  await p.screenshot({ path: `${OUT}/sky-stack.png`, fullPage: true });
+  ok((await p.locator('[data-testid^=rank-game-]').count()) === 12, 'game picker lists all 12 games');
+  await p.click('[data-testid=rank-game-sky-stack]');
+  await p.waitForSelector('[data-testid=ranking-row]');
+  const row = await p.locator('[data-testid=ranking-row]').first().innerText();
+  ok(row.includes(`Nova${tag}`) && row.includes('40'), `one list: rank · name · score (${row.replace(/\s+/g, ' ')})`);
+  const all = await p.locator('[data-testid=ranking-row]').allInnerTexts();
+  ok(all.length >= 7 && all.findIndex((t) => t.includes(`Shop${tag}`)) === 2, 'everyone listed in score order (you are 3rd with 25)');
+  await p.fill('[data-testid=ranking-search]', `shop${tag}`);
+  await p.waitForTimeout(900);
+  ok((await p.locator('[data-testid=ranking-row]').count()) === 1, 'search finds the player by name');
+  await p.fill('[data-testid=ranking-search]', 'zzzznobody');
+  await p.waitForSelector('[data-testid=ranking-empty]');
+  ok(true, 'search with no match says so');
+  await p.fill('[data-testid=ranking-search]', '');
+  await p.waitForTimeout(1000);
+  await p.screenshot({ path: `${OUT}/sky-stack.png` });
+  await p.screenshot({ path: `${OUT}/sky-stack-full.png`, fullPage: true });
   const r = await rpc(p, 'gameRanking', { gameId: 'sky-stack', page: 0 });
   ok(r.rows.every((x, i, a) => i === 0 || a[i - 1].score >= x.score), 'list is in descending order');
-  await p.click('[data-testid=ranking-back]');
-  await p.waitForSelector('[data-testid=game-rankings]');
 
   // ---- coin shop
   const before = (await rpc(p, 'me')).me.coins;

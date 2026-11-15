@@ -2,7 +2,7 @@
 
 ## 2026-11-15 — Global game rankings and coin packs
 
-**Global rankings** (Leagues → Ranks → Game rankings): every game's top 3 players by best verified score on one screen, and a full ranking per game listing every player with a score, best first (50 at a time, "show next 50"). Equal scores share a place, and you always see your own place ("#37 of 1,204"). Only verified runs count; banned and held accounts never appear. Player boards (season rating, weekly wins, etc.) moved to the "Player boards" tab.
+**Global rankings** (Leagues → Ranks → Game rankings), Triumph-style: pick a game from the strip of game icons, then one leaderboard lists every ranked player by name with their rank and best score, top 3 highlighted with gold/silver/bronze. It loads more as you scroll. Search finds any player by name and shows their place. Your own rank is pinned at the bottom when you're off-screen. Equal scores share a place; only verified runs count; banned and held accounts never appear. The RivalRank card is hidden on this tab so the leaderboard gets the screen. Player boards (season rating, weekly wins, etc.) are under "Player boards".
 
 **Coin packs** (the **+** next to your coin balance, or "Get more coins" in the Store):
 

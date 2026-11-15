@@ -354,6 +354,24 @@ export class Social {
     return { gameId, page, pageSize: PAGE, total, rows, hasMore: (page + 1) * PAGE < total, me };
   }
 
+  /** Find players by name on one game's ranking (place + best score for each match). */
+  async gameRankSearch(gameId: string, q: string) {
+    if (!(GAME_IDS as readonly string[]).includes(gameId)) fail('bad_board');
+    const term = q.trim().toLowerCase();
+    if (term.length < 2) return [];
+    const now = this.now;
+    const f = `hs_${gameId.replace(/-/g, '_')}`;
+    const hits = (await this.store.query<Pub>('public', { where: [['uname', '>=', term], ['uname', '<=', term + '\uf8ff']], limit: 25 }))
+      .map((r) => r.data)
+      .filter((p) => !p.banned && !p.hold && p.username && Number((p as Record<string, unknown>)[f] ?? 0) > 0);
+    return Promise.all(
+      hits.slice(0, 15).map(async (p) => {
+        const score = Number((p as Record<string, unknown>)[f]);
+        return { ...card(p, now), score, level: p.level, crowns: p.crowns, place: (await this.store.count('public', [[f, '>', score]])) + 1 };
+      }),
+    ).then((rows) => rows.sort((a, b) => a.place - b.place));
+  }
+
   // ------------------------------------------------------------ privacy: export & delete
 
   /** Everything stored about the player, as JSON (GDPR/CCPA-style access request). */
@@ -979,6 +997,8 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
       return await new Brackets(eng).leave(uid);
     case 'gameTops':
       return { games: await so.gameTops() };
+    case 'gameRankSearch':
+      return { rows: await so.gameRankSearch(s(args.gameId, 'gameId', 40), s(args.q, 'query', 24)) };
     case 'gameRanking':
       return await so.gameRanking(uid, s(args.gameId, 'gameId', 40), Number(args.page) || 0);
     case 'feed':

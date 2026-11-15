@@ -7,7 +7,7 @@
  * code 123456, so the whole flow can be tested without sending real texts.
  */
 import type { Auth, ConfirmationResult, RecaptchaVerifier, User } from 'firebase/auth';
-import { track } from './insights';
+import { reportError, track } from './insights';
 
 export interface Session {
   uid: string;
@@ -116,6 +116,12 @@ export function authMessage(e: unknown): string {
   const code = (e as { code?: string })?.code ?? '';
   const text = ((e as { message?: string })?.message ?? '').replace(/^Firebase:\s*/, '').slice(0, 160);
   const detail = [code, text && !text.includes(code) ? text : code ? '' : text].filter(Boolean).join(' · ');
+  // Sign-in failures (except the player closing the window) go to Admin → Insights & errors with
+  // Firebase's full reason, so a broken setting shows up even if nobody sends a screenshot.
+  if (!/popup-closed|cancelled-popup|invalid-verification-code|code-expired|invalid-phone/.test(code)) {
+    const extra = JSON.stringify((e as { customData?: unknown })?.customData ?? '').slice(0, 400);
+    reportError(new Error(`Sign-in failed: ${code || 'unknown'} · ${text}${extra && extra !== '""' ? ` · ${extra}` : ''}`), 'auth');
+  }
   return detail ? `${msg}\n${detail}` : msg;
 }
 

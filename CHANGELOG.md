@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-11-19 — Street Clash: live 1v1 vs real people, endless Arcade, technical fighting
+
+**Live 1v1, real people only**
+- A Street Clash 1v1 is now a real-time fight between two people.
+- **Find opponent** queues you until another real player searches (no bots). Live rooms also work: create a Street Clash room (always 2 players) and send your friend the code.
+- The two phones connect directly (WebRTC). If a strict network blocks a direct connection, the game server relays the fight.
+- The host's device runs the fight and the other phone sends its controls, so both screens show the same fight.
+- First to 2 rounds; when it's level after two, the deciding round is the Thanksgiving tiebreaker. The winner gets **+100**.
+- If the opponent leaves, disconnects or never shows up, you win by forfeit.
+- Async 1v1s, Quick Match and friend challenges are off for Street Clash.
+
+**Arcade mode**
+- Practice, arenas and cups play the endless Arcade: an endless ladder of fighters, each tougher. Score as high as you can; one lost match ends the run.
+
+**Technical fighting system**
+- **Controls:** a smaller, translucent 8-way stick whose directions light up, plus **LP / HP / LK / HK** in an arcade arc with **BLOCK** at the thumb.
+- **Chains:** light to heavy (LP → LK → HP → HK), then cancel into specials and the super. Crouching HP is a **launcher**; press ↑ to jump after them for an **air combo** (juggles).
+- **Specials** use Street Fighter- and Mortal Kombat-style motions. A special done with a motion scores +1.
+  - Ki Fireball ↓↘→+P (LP slow, HP fast)
+  - Rising Dragon →↓↘+P
+  - Whirlwind ↓↙←+K (3 or 5 hits)
+  - **Chain Hook ←↓→+P** (pulls the opponent in)
+  - Rocket Fist ←→+HP
+  - Shadow Step ↓←+P (teleports behind the opponent)
+  - Slide ↓→+K
+  - RUSH STORM super ↓↘→↓↘→+P
+- **Throw:** LP+LK.
+- **Ways to stop or reverse a combo:**
+  - **PARRY:** tap → as a hit lands. No damage, and it leaves the attacker open.
+  - **BREAKER:** press BLOCK while being comboed (half meter). The BLOCK button turns into a red BREAK button when you can.
+  - **REVERSAL:** → + attack while blocking (quarter meter).
+- Arcade opponents parry, break and reverse more often as the levels go up.
+- **Scoring:** parry, breaker and reversal are worth +2 each. Combo bonus is +(hits − 2), up to +15.
+- A **MOVES** button opens the full move list.
+
+**Comic hit effects**
+- Japanese manga sound-effect lettering (ドカッ! バキッ! 必殺! 超必殺!! 連撃! 見切り! 破!) with comic starbursts, halftone dots and speed lines. Emoji damage numbers (💥 -9, 🔥 -12, ⚡ COUNTER) pop, then fade away.
+
+**Stages**
+- Picked at random for each match: Rival St., Sakura Dojo, Neon Arcade, Skyline Roof and Sunset Pier, plus the Harvest Fest tiebreaker.
+- **Every stage shows the RivalArcade logo.**
+
+**Server**
+- New calls: `versusFind`, `versusCancel`, `versusInfo`, `versusSync`.
+- The Street Clash score limit is raised for endless Arcade runs.
+
+**Tests**
+- New `tests/e2e-versus.cjs`: two browsers get paired and fight live, over a direct connection and over the relay.
+
 ## 2026-11-19 — Street Clash: first to 2, Thanksgiving tiebreaker
 
 - A match is first to **2 round wins**. A round that ends dead-even on time is a **draw**; nobody gets it and it's fought again.

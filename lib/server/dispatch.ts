@@ -97,6 +97,15 @@ export async function gameDispatch(eng: Engine, uid: string, fn: string, args: R
         return await eng.roomPulse(uid, roomCodeArg(args.code), typeof args.score === 'number' ? args.score : null, args.finished === true);
       case 'roomState':
         return await eng.roomState(uid, roomCodeArg(args.code));
+      case 'versusFind':
+        return await eng.versusFind(uid, str(args.gameId, 'game', 40));
+      case 'versusCancel':
+        await eng.versusCancel(uid);
+        return { ok: true };
+      case 'versusInfo':
+        return await eng.versusInfo(uid, roomCodeArg(args.code));
+      case 'versusSync':
+        return await eng.versusSync(uid, roomCodeArg(args.code), Array.isArray(args.out) ? args.out : [], Number.isFinite(Number(args.since)) ? Number(args.since) : 0);
       case 'roomRematch':
         return await eng.rematchRoom(uid, roomCodeArg(args.code));
       case 'challengeFriend':

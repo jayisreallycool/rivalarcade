@@ -142,6 +142,19 @@ export interface MatchExtras {
   round?: { index: number; total: number };
   /** Coin PvP matches: records the run (video + score timeline) from GO until the score is submitted. */
   recorder?: { start(): void; setScore(n: number): void };
+  /** Live 1v1 fighting (Street Clash): the room, who hosts the fight, both fighters, and the server call. */
+  versus?: VersusInfo;
+}
+
+export interface VersusInfo {
+  code: string;
+  host: boolean;
+  you: { uid: string; name: string };
+  opp: { uid: string; name: string; avatar: AvatarConfig | null };
+  /** The game server call used for the connection setup / relay. */
+  call: <T>(fn: string, args: Record<string, unknown>) => Promise<T>;
+  /** Test builds: skip the direct connection and relay through the server. */
+  forceRelay?: boolean;
 }
 
 export interface MatchInfo {

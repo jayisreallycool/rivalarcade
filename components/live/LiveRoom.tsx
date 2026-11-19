@@ -46,7 +46,7 @@ export function LiveHub({ onOpen }: { onOpen: (code: string) => void }) {
   const create = async () => {
     setBusy(true);
     try {
-      const r = await userStore.social<Room>('roomCreate', { gameId: game, size, private: priv });
+      const r = await userStore.social<Room>('roomCreate', { gameId: game, size: game === 'street-clash' ? 2 : size, private: priv });
       onOpen(r.code);
     } catch (e) {
       setMsg(errorText(e));
@@ -70,7 +70,7 @@ export function LiveHub({ onOpen }: { onOpen: (code: string) => void }) {
             </option>
           ))}
         </select>
-        <select value={size} onChange={(e) => setSize(Number(e.target.value))} className="bg-white/5 border border-white/10 rounded-lg h-10 px-2 text-sm text-white" aria-label="Players">
+        <select value={game === 'street-clash' ? 2 : size} disabled={game === 'street-clash'} onChange={(e) => setSize(Number(e.target.value))} className="bg-white/5 border border-white/10 rounded-lg h-10 px-2 text-sm text-white" aria-label="Players">
           {[2, 3, 4].map((n) => (
             <option key={n} value={n} className="bg-[#16161c]">
               {n} players
@@ -226,6 +226,7 @@ export default function LiveRoom({ code, onClose, onSwitch }: { code: string; on
         gameId={room.gameId}
         mode={room.players.length === 2 ? 'duel' : 'arena'}
         contestId={room.contestId}
+        roomCode={code}
         live={liveProps}
         onClose={() => {
           flags.current = { playing: false, played: true };

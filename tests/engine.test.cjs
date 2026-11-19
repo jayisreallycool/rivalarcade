@@ -464,6 +464,39 @@ async function play(uid, cid, score, secs = 61) {
   assert.strictEqual(re2.code, re.code, 'both players land in the same rematch room');
   ok('live rooms: private lobby, ready check, synchronized start, clamped live scores, settled result, rematch');
 
+  // live 1v1 fighting: real people only, matched while both are searching; messages between them
+  await rejects(eng.joinContest('p1', 'h2h', 'street-clash', 'coins', 0), 'live_only');
+  await rejects(eng.challengeFriend('p1', 'p2', 'street-clash'), 'live_only');
+  await rejects(eng.quickMatch('p1', 'street-clash'), 'live_only');
+  await rejects(eng.createRoom('p1', 'street-clash', 3, true), 'bad_size');
+  assert.strictEqual((await eng.versusFind('p1', 'street-clash')).status, 'waiting');
+  t += 1000;
+  assert.strictEqual((await eng.versusFind('p1', 'street-clash')).status, 'waiting', 'nobody else is looking yet');
+  const vs = await eng.versusFind('p2', 'street-clash');
+  assert.strictEqual(vs.status, 'matched');
+  const vs1 = await eng.versusFind('p1', 'street-clash');
+  assert.ok(vs1.status === 'matched' && vs1.code === vs.code && vs1.contestId === vs.contestId, 'the waiting player finds the same room');
+  const info = await eng.versusInfo('p2', vs.code);
+  assert.strictEqual(info.host, 'p1', 'the player who waited hosts the fight');
+  assert.deepStrictEqual(info.players.map((x) => x.uid), ['p1', 'p2']);
+  await rejects(eng.versusInfo('c', vs.code), 'room_not_found');
+  await eng.versusSync('p1', vs.code, [{ k: 'offer', sdp: 'x' }, { k: 'ice', c: 1 }], 0);
+  const got = await eng.versusSync('p2', vs.code, [{ k: 'answer', sdp: 'y' }], 0);
+  assert.deepStrictEqual(got.msgs.map((m) => m.d.k), ['offer', 'ice']);
+  assert.strictEqual((await eng.versusSync('p2', vs.code, [], got.last)).msgs.length, 0, 'only new messages');
+  assert.strictEqual((await eng.versusSync('p1', vs.code, [], 0)).msgs[0].d.k, 'answer');
+  await rejects(eng.versusSync('c', vs.code, [], 0), 'room_not_found');
+  t += 7000;
+  await play('p1', vs.contestId, 140, 90);
+  await play('p2', vs.contestId, 30, 90);
+  assert.strictEqual((await eng.match('p1', vs.contestId)).rank, 1, 'live 1v1 settles like any 1v1');
+  // stale searchers are never matched
+  await eng.versusFind('c', 'street-clash');
+  t += 10_000;
+  assert.strictEqual((await eng.versusFind('p2', 'street-clash')).status, 'matched', 'still in the finished room until it closes');
+  await eng.versusCancel('c');
+  ok('live 1v1: real players only (no async/quick/challenge), queue pairing, host, signaling relay, settled result');
+
   // private profile: friends-only details
   await eng.setSettings('p2', { publicProfile: false, showActivity: true });
   assert.strictEqual((await so.profile('lg', 'p2')).private, true);

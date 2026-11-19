@@ -235,7 +235,7 @@ export default function PlayerSheet({ uid, onClose }: { uid: string; onClose: ()
                 </div>
                 <p className="text-[11px] text-white/45 mb-2">Free 1v1, same seed for both of you. You play first; {p.username} has 24 hours to answer. Winner earns Rival Coins and rating.</p>
                 <div className="grid grid-cols-2 gap-2">
-                  {GAME_IDS.map((g) => (
+                  {GAME_IDS.filter((g) => g !== 'street-clash').map((g) => (
                     <button key={g} onClick={() => challenge(g)} disabled={busy} className="h-11 rounded-xl bg-white/[0.06] hover:bg-white/10 text-white text-sm font-bold" data-testid={`challenge-${g}`}>
                       {GAME_NAMES[g]}
                     </button>

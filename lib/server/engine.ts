@@ -64,7 +64,7 @@ export const GAME_RULES: Record<string, GameRule> = {
   'slice-storm': { timed: false, roundSeconds: 0, maxScore: 6000, maxPointsPerSec: 16, maxDurationS: 1800, baseline: 60 },
   'prism-hop': { timed: false, roundSeconds: 0, maxScore: 2500, maxPointsPerSec: 7, maxDurationS: 1800, baseline: 12 },
   // Ladder of 60 s fights, ends when you lose one.
-  'street-clash': { timed: false, roundSeconds: 0, maxScore: 1500, maxPointsPerSec: 8, maxDurationS: 1200, baseline: 45 },
+  'street-clash': { timed: false, roundSeconds: 0, maxScore: 60000, maxPointsPerSec: 8, maxDurationS: 3600, baseline: 45 },
   // Waves of 10 ducks, ends when you miss a wave's quota.
   'duck-blast': { timed: false, roundSeconds: 0, maxScore: 2500, maxPointsPerSec: 6, maxDurationS: 1200, baseline: 45 },
   // Side-scrolling stages, ends when your hearts run out.
@@ -243,6 +243,19 @@ export interface RoomDoc {
   createdAt: number;
   closesAt: number;
   players: { uid: string; username: string; avatar: AvatarConfig | null; ready: boolean }[];
+}
+
+/** Games played as real-time 1v1s only (both players live at once) — never async, never vs bots. */
+export const LIVE_VERSUS_GAMES = ['street-clash'];
+
+/** Live 1v1 matchmaking queue entry (vsq/{uid}). */
+interface VsQueueDoc {
+  uid: string;
+  gameId: string;
+  at: number;
+  room: string | null;
+  devices: string[];
+  rating: number;
 }
 
 /** 6-character room code without look-alike characters. */
@@ -880,6 +893,7 @@ export class Engine {
   async joinContest(uid: string, kind: ContestKind, gameId: string, currency: Currency, entry: number, opts: { region?: string | null; country?: string | null; cashEnabled?: boolean } = {}) {
     if (kind !== 'h2h' && kind !== 'arena') fail('bad_kind');
     if (!GAME_RULES[gameId]) fail('unknown_game');
+    if (kind === 'h2h' && LIVE_VERSUS_GAMES.includes(gameId)) fail('live_only');
     if (currency === 'coins' && !CONFIG.coinEntries.includes(entry)) fail('bad_entry'); // coins are never staked
     if (currency === 'usd' && !CONFIG.cashEntries.includes(entry)) fail('bad_entry');
     const now = this.now;
@@ -917,8 +931,9 @@ export class Engine {
    */
   async quickMatch(uid: string, prefer?: string | null) {
     if (prefer && !GAME_RULES[prefer]) fail('unknown_game');
+    if (prefer && LIVE_VERSUS_GAMES.includes(prefer)) fail('live_only');
     const now = this.now;
-    const games = Object.keys(GAME_RULES);
+    const games = Object.keys(GAME_RULES).filter((g) => !LIVE_VERSUS_GAMES.includes(g));
     return this.store.run(async (tx) => {
       const u = player(await tx.get<UserDoc>(P.user(uid)));
       rate(u, 'join', 30, 600_000, now);
@@ -932,7 +947,7 @@ export class Engine {
       const found = !!c;
       if (!c) {
         const favourites = Object.entries(u.highScores ?? {})
-          .filter(([g]) => GAME_RULES[g])
+          .filter(([g]) => GAME_RULES[g] && !LIVE_VERSUS_GAMES.includes(g))
           .map(([g]) => g);
         const pickFrom = favourites.length ? favourites : games;
         const gameId = prefer ?? pickFrom[globalThis.crypto.getRandomValues(new Uint32Array(1))[0] % pickFrom.length];
@@ -958,6 +973,7 @@ export class Engine {
    */
   async challengeFriend(uid: string, friendUid: string, gameId: string) {
     if (!GAME_RULES[gameId]) fail('unknown_game');
+    if (LIVE_VERSUS_GAMES.includes(gameId)) fail('live_only');
     if (uid === friendUid) fail('cannot_challenge_self');
     const now = this.now;
     return this.store.run(async (tx) => {
@@ -1032,6 +1048,7 @@ export class Engine {
   async createRoom(uid: string, gameId: string, size: number, isPrivate: boolean) {
     if (!GAME_RULES[gameId]) fail('unknown_game');
     if (!Number.isInteger(size) || size < 2 || size > 4) fail('bad_size');
+    if (LIVE_VERSUS_GAMES.includes(gameId) && size !== 2) fail('bad_size'); // fighting games are 1v1
     const now = this.now;
     return this.store.run(async (tx) => {
       const u = player(await tx.get<UserDoc>(P.user(uid)));
@@ -1195,6 +1212,102 @@ export class Engine {
       }),
       result,
     };
+  }
+
+  // ------------------------------------------------------------ live 1v1 (real-time fighting)
+  //
+  // Real people only: you wait in a queue (vsq/{uid}, refreshed by polling) until another real
+  // player looks for the same game; the second one pairs both into a 2-player live room with a
+  // private free 1v1 contest that starts in 6 s. The fight itself runs peer-to-peer (WebRTC);
+  // versusSync carries the connection setup and, if a direct connection can't be made, relays the
+  // fight messages. The result is settled like any 1v1 from both players' judged runs.
+
+  async versusFind(uid: string, gameId: string) {
+    if (!LIVE_VERSUS_GAMES.includes(gameId)) fail('unknown_game');
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const [u0, q0] = await tx.getAll([P.user(uid), `vsq/${uid}`]);
+      const u = player(u0 as UserDoc | null);
+      const mine = q0 as VsQueueDoc | null;
+      if (mine?.room) {
+        const r = await tx.get<RoomDoc>(`rooms/${mine.room}`);
+        if (r && r.closesAt > now && r.players.some((p) => p.uid === uid)) return { status: 'matched' as const, code: r.code, contestId: r.contestId };
+      }
+      if (!mine || now - mine.at > 15_000) rate(u, 'vs', 60, 3_600_000, now); // a new search
+      const waiting = (await tx.query<VsQueueDoc>('vsq', { where: [['gameId', '==', gameId]], limit: 30 })).map((r) => r.data);
+      const ok = (q: VsQueueDoc) => q.uid !== uid && !q.room && now - q.at < 6_000 && !q.devices.some((d) => u.devices.includes(d));
+      const opp = waiting.filter(ok).sort((a, b) => Math.abs(a.rating - u.rating) - Math.abs(b.rating - u.rating) || a.at - b.at)[0];
+      if (!opp) {
+        tx.set(`vsq/${uid}`, { uid, gameId, at: now, room: null, devices: u.devices, rating: u.rating } as unknown as Data);
+        putUser(tx, u, now);
+        return { status: 'waiting' as const };
+      }
+      const o = player(await tx.get<UserDoc>(P.user(opp.uid)));
+      const code = roomCode();
+      const startAt = now + 6_000;
+      const c: ContestDoc = {
+        id: uuid(), kind: 'h2h', gameId, currency: 'coins', entry: 0, size: 2, rakeBps: 0, payoutBps: payoutBps('h2h'),
+        status: 'open', openKey: null, activeCloses: startAt + 60 * 60_000, title: 'Live 1v1', badge: null, description: null, templateId: null, prizeItem: null,
+        freePool: 0, startsAt: startAt, closesAt: startAt + 60 * 60_000, createdAt: now, settledAt: null, count: 0, players: [], devices: [], live: code,
+      };
+      tx.create(P.seed(c.id), { seed: newSeed() });
+      // the player who waited longest hosts (runs the fight simulation)
+      const [h, g] = [o, u];
+      this.addEntry(tx, h, c, now, true, false);
+      this.addEntry(tx, g, c, now, false, false);
+      tx.create(P.contest(c.id), c as unknown as Data);
+      const room: RoomDoc = {
+        code, host: h.uid, gameId, size: 2, private: true, status: 'playing', startAt, contestId: c.id, rematch: null, createdAt: now, closesAt: startAt + 60 * 60_000,
+        players: [h, g].map((x) => ({ uid: x.uid, username: x.username!, avatar: x.avatar, ready: true })),
+      };
+      tx.create(`rooms/${code}`, room as unknown as Data);
+      tx.set(`vsq/${uid}`, { uid, gameId, at: now, room: code, devices: u.devices, rating: u.rating } as unknown as Data);
+      tx.set(`vsq/${opp.uid}`, { ...opp, room: code } as unknown as Data);
+      putUser(tx, u, now);
+      putUser(tx, o, now);
+      return { status: 'matched' as const, code, contestId: c.id };
+    });
+  }
+
+  async versusCancel(uid: string) {
+    await this.store.run(async (tx) => {
+      const q = await tx.get<VsQueueDoc>(`vsq/${uid}`);
+      if (q && !q.room) tx.del(`vsq/${uid}`);
+    });
+  }
+
+  /** The two fighters of a live room (host first) — what the game needs to set up the fight. */
+  async versusInfo(uid: string, code: string) {
+    const r = await this.store.get<RoomDoc>(`rooms/${code}`);
+    if (!r || !r.players.some((p) => p.uid === uid)) fail('room_not_found', 404);
+    if (!LIVE_VERSUS_GAMES.includes(r!.gameId) || r!.players.length !== 2) fail('not_versus');
+    const players = [...r!.players].sort((a) => (a.uid === r!.host ? -1 : 1));
+    return { code: r!.code, host: r!.host, contestId: r!.contestId, startAt: r!.startAt, now: this.now, players: players.map((p) => ({ uid: p.uid, username: p.username, avatar: p.avatar })) };
+  }
+
+  /**
+   * Message channel between the two fighters of a live room: sends `out` (connection setup, or
+   * fight messages when relaying) and returns the opponent's messages after `since`.
+   */
+  async versusSync(uid: string, code: string, out: unknown[], since: number) {
+    if (!Array.isArray(out) || out.length > 40) fail('bad_messages');
+    const size = JSON.stringify(out).length;
+    if (size > 64_000) fail('bad_messages');
+    const now = this.now;
+    return this.store.run(async (tx) => {
+      const r = await tx.get<RoomDoc>(`rooms/${code}`);
+      if (!r || !r.players.some((p) => p.uid === uid)) fail('room_not_found', 404);
+      const other = r!.players.find((p) => p.uid !== uid)?.uid ?? '';
+      const [m0, o0] = await tx.getAll([`rooms/${code}/sig/${uid}`, `rooms/${code}/sig/${other}`]);
+      const mine = (m0 as { n: number; msgs: { n: number; d: unknown }[]; at: number } | null) ?? { n: 0, msgs: [], at: 0 };
+      if (out.length || now - mine.at > 2_000) {
+        let n = mine.n;
+        const msgs = [...mine.msgs, ...out.map((d) => ({ n: ++n, d }))].slice(-80);
+        tx.set(`rooms/${code}/sig/${uid}`, { n, msgs, at: now } as unknown as Data);
+      }
+      const theirs = (o0 as { n: number; msgs: { n: number; d: unknown }[]; at: number } | null) ?? { n: 0, msgs: [], at: 0 };
+      return { msgs: theirs.msgs.filter((m) => m.n > since), last: theirs.n, seen: theirs.at ? now - theirs.at : null };
+    });
   }
 
   /** Rematch: a new room with the same game and size; the old room points to it. */

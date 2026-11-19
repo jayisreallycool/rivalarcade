@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "clean": "next clean",
     "test:unit": "sh scripts/build-tests.sh && node tests/unit.test.cjs && node tests/engine.test.cjs",
-    "test:e2e": "node tests/e2e-auth.cjs && node tests/e2e-compat.cjs && node tests/e2e-guest-signup.cjs && node tests/e2e-online.cjs && node tests/e2e-spin.cjs && node tests/e2e-insights.cjs && node tests/e2e-retention.cjs && node tests/e2e-competition.cjs && node tests/e2e-store-ranks.cjs && node tests/e2e-replays.cjs",
+    "test:e2e": "node tests/e2e-auth.cjs && node tests/e2e-compat.cjs && node tests/e2e-guest-signup.cjs && node tests/e2e-online.cjs && node tests/e2e-spin.cjs && node tests/e2e-insights.cjs && node tests/e2e-retention.cjs && node tests/e2e-competition.cjs && node tests/e2e-store-ranks.cjs && node tests/e2e-replays.cjs && node tests/e2e-versus.cjs && RELAY=1 node tests/e2e-versus.cjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

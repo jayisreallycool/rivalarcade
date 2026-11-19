@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MatchRecorder, replayVideoEnabled, uploadRecording } from '@/lib/client/recorder';
 import dynamic from 'next/dynamic';
 import { userStore, useUserStore, errorText, ApiError, usd, type ServerMatch } from '@/lib/user-store';
-import { ARENA_SIZE, GAME_NAMES, GameId, GameProps, MatchExtras, MatchMode, RunStats, arenaPrizes, duelPrize } from '@/lib/game-types';
+import { ARENA_SIZE, GAME_NAMES, GameId, GameProps, MatchExtras, MatchMode, RunStats, VersusInfo, arenaPrizes, duelPrize } from '@/lib/game-types';
+import type { AvatarConfig } from '@/lib/avatar-types';
 import { seedCode } from '@/lib/rng';
 import { enableSafeMode, gpuInfo, isSafeMode } from '@/lib/engine/quality';
 import { ENGINE_FAILURE_EVENT, type EngineFailureDetail } from '@/lib/engine/GameEngine';
@@ -103,6 +104,8 @@ export interface GameModalProps {
   live?: Pick<MatchExtras, 'onLiveScore' | 'liveBoard'>;
   /** Shown on the start screen instead of the usual stake line (e.g. Quick Match's rival). */
   intro?: string;
+  /** Live room code (a live-1v1 game started from a room fights over this room's link). */
+  roomCode?: string;
   onClose: () => void;
 }
 
@@ -117,9 +120,18 @@ export interface PracticeResult {
 type Phase = { k: 'entering' } | { k: 'error'; msg: string } | { k: 'play'; runToken: string; seed: number; contestId: string | null } | { k: 'submitting'; score: number } | { k: 'done' };
 
 const kindOf = (mode: MatchMode) => (mode === 'duel' ? 'h2h' : mode === 'arena' ? 'arena' : 'cup');
+/** Games whose 1v1s are live, real-time fights against a real person (no async, no bots). */
+export const LIVE_VERSUS = new Set<GameId>(['street-clash']);
+type VsSetup = Omit<VersusInfo, 'call'>;
+interface VsInfoReply {
+  code: string;
+  host: string;
+  contestId: string | null;
+  players: { uid: string; username: string; avatar: AvatarConfig | null }[];
+}
 
 /** Runs one match against the game server: enter → play (server-timed, secret seed) → submit → results. */
-export default function GameModal({ gameId, mode, entry = 0, currency = 'coins', contestId: givenContest, live, intro, onClose }: GameModalProps) {
+export default function GameModal({ gameId, mode, entry = 0, currency = 'coins', contestId: givenContest, live, intro, roomCode, onClose }: GameModalProps) {
   const userState = useUserStore();
   const [phase, setPhase] = useState<Phase>({ k: 'entering' });
   const [runKey, setRunKey] = useState(0);
@@ -134,6 +146,9 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   const failures = useRef(0);
   const inAppBrowser = typeof navigator !== 'undefined' && /Instagram|FBAN|FBAV|TikTok|musical_ly|Bytedance|Snapchat|Line\//i.test(navigator.userAgent);
   const isPractice = mode === 'practice';
+  const liveVersus = mode === 'duel' && LIVE_VERSUS.has(gameId);
+  const [vs, setVs] = useState<VsSetup | null>(null);
+  const [vsSearch, setVsSearch] = useState(0);
   // Player-vs-player matches (1v1s, live arenas) are recorded — video + score timeline — for the
   // replay & analytics screens. Practice and cups aren't.
   const recordMatch = mode === 'duel' || mode === 'arena';
@@ -163,6 +178,47 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
           if (!dead) setPhase({ k: 'play', runToken: r.runToken, seed: r.seed, contestId: null });
           return;
         }
+        if (liveVersus) {
+          // Live 1v1: real people only — wait in the queue (or use the live room) until paired.
+          if (userStore.getState().guest) throw new Error('vs_guest');
+          let code = attempt === 0 ? (roomCode ?? null) : null;
+          const t0 = Date.now();
+          while (!code) {
+            const r = await userStore.call<{ status: 'waiting' | 'matched'; code?: string }>('versusFind', { gameId });
+            if (dead) return;
+            if (r.status === 'matched' && r.code) code = r.code;
+            else {
+              setVsSearch(Math.round((Date.now() - t0) / 1000));
+              await new Promise((res) => setTimeout(res, 1200));
+              if (dead) return;
+            }
+          }
+          const info = await userStore.call<VsInfoReply>('versusInfo', { code });
+          const me = userStore.getState().session?.uid;
+          const opp = info.players.find((p) => p.uid !== me);
+          if (!info.contestId || !opp || !me) throw new Error('vs_gone');
+          let forceRelay = false;
+          if (TEST_AUTH) {
+            try {
+              forceRelay = !!localStorage.getItem('ra.vs.relay');
+            } catch {}
+          }
+          const youName = info.players.find((p) => p.uid === me)?.username ?? userStore.getState().username ?? 'You';
+          if (!dead) setVs({ code, host: info.host === me, you: { uid: me, name: youName }, opp: { uid: opp.uid, name: opp.username, avatar: opp.avatar }, forceRelay });
+          // the contest opens a few seconds after pairing (both see the countdown together)
+          for (let i = 0; i < 20; i++) {
+            try {
+              const r = await userStore.call<{ runToken: string; seed: number }>('startContestRun', { contestId: info.contestId });
+              if (!dead) setPhase({ k: 'play', runToken: r.runToken, seed: r.seed, contestId: info.contestId });
+              return;
+            } catch (e) {
+              if (!(e instanceof ApiError && e.code === 'not_started')) throw e;
+              await new Promise((res) => setTimeout(res, 700));
+              if (dead) return;
+            }
+          }
+          throw new Error('vs_no_start');
+        }
         // Play again after a Quick Match duel → a normal free 1v1 in the same game.
         let cid = attempt > 0 && mode === 'duel' ? null : givenContest ?? null;
         if (mode === 'tournament' && cid) {
@@ -181,8 +237,9 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
     })();
     return () => {
       dead = true;
+      if (liveVersus) void userStore.call('versusCancel', {}).catch(() => {});
     };
-  }, [attempt, gameId, mode, entry, currency, givenContest, isPractice]);
+  }, [attempt, gameId, mode, entry, currency, givenContest, isPractice, liveVersus, roomCode]);
 
   // GPU trouble: rebuild the 3D arena with the compatibility renderer and try again (same run).
   useEffect(() => {
@@ -317,9 +374,13 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
     if (mode === 'practice') e.stakeLine = 'Solo practice · earn Rival Coins & XP';
     if (mode === 'tournament') e.stakeLine = 'One run counts · best score wins the cup';
     if (intro) e.stakeLine = intro;
+    if (vs) {
+      e.versus = { ...vs, call: (fn, args) => userStore.call(fn, args) };
+      e.stakeLine = `LIVE vs ${vs.opp.name} · real player · first to 2 rounds · winner +100`;
+    }
     return e;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, entry, currency, intro, recordMatch]);
+  }, [mode, entry, currency, intro, recordMatch, vs]);
   const matchExtras = useMemo(() => (live ? { ...extras, ...live } : extras), [extras, live]);
 
   const Game3D = GAMES_3D[gameId];
@@ -340,12 +401,20 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
               {phase.k === 'submitting' ? <Loader2 className="w-8 h-8 text-cyan-300 animate-spin" /> : mode === 'arena' ? <Users className="w-8 h-8 text-pink-400" /> : mode === 'tournament' ? <Trophy className="w-8 h-8 text-amber-400" /> : <Swords className="w-8 h-8 text-cyan-400" />}
             </div>
           </div>
-          <h3 className="text-xl font-black text-white mb-1">{phase.k === 'submitting' ? 'SUBMITTING YOUR SCORE' : isPractice ? 'SETTING UP PRACTICE' : 'ENTERING MATCH'}</h3>
+          <h3 className="text-xl font-black text-white mb-1" data-testid={liveVersus && phase.k === 'entering' ? 'vs-searching' : undefined}>
+            {phase.k === 'submitting' ? 'SUBMITTING YOUR SCORE' : isPractice ? 'SETTING UP PRACTICE' : liveVersus ? (vs ? `MATCHED · VS ${vs.opp.name.toUpperCase()}` : 'FINDING A REAL OPPONENT') : 'ENTERING MATCH'}
+          </h3>
           <p className="text-xs text-slate-400 max-w-xs">
             {phase.k === 'submitting'
               ? 'Verifying your run with the server…'
               : isPractice
-                ? 'Solo, free, no opponent.'
+                ? LIVE_VERSUS.has(gameId)
+                  ? 'Arcade mode: endless fighters, each tougher. Go for the high score.'
+                  : 'Solo, free, no opponent.'
+                : liveVersus
+                  ? vs
+                    ? 'Connecting… the fight starts when you both tap play.'
+                    : `Live 1v1 against a real person — no bots. Searching${vsSearch ? ` · ${vsSearch}s` : '…'} Keep this open; tell a friend to search too, or start a live room.`
                 : mode === 'arena'
                   ? `Up to ${ARENA_SIZE} real players, same seed. Play now — results land when everyone has played.`
                   : mode === 'tournament'
@@ -421,7 +490,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
               modeName={modeLabel}
               seed={phase.seed}
               rival={null}
-              match={{ modeLabel, seedCode: isPractice ? undefined : seedCode(phase.seed), playerName: userState.username, playerRating: mode === 'duel' ? userState.stats.rating : undefined, rivalName: isPractice ? undefined : mode === 'duel' ? 'Mystery rival' : 'Live field' }}
+              match={{ modeLabel, seedCode: isPractice ? undefined : seedCode(phase.seed), playerName: userState.username, playerRating: mode === 'duel' ? userState.stats.rating : undefined, rivalName: isPractice ? undefined : vs ? vs.opp.name : mode === 'duel' ? 'Mystery rival' : 'Live field' }}
               onExit={leave}
             />
           </MatchExtrasContext.Provider>

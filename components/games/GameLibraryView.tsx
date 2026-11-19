@@ -44,7 +44,7 @@ export const TILES: Record<GameId, GameTile> = {
   'slice-storm': { id: 'slice-storm', title: 'Slice Storm', genre: 'Swipe', blurb: "Swipe to slice flying fruit. Chain combos, dodge the bombs.", from: '#fb923c', to: '#2b1306', tags: ['action', 'new'] },
   'prism-hop': { id: 'prism-hop', title: 'Prism Hop', genre: 'Tap Timing', blurb: "Hop through spinning rings — only through your own colour.", from: '#a855f7', to: '#0b0718', tags: ['puzzle', 'new'] },
   'fight-night': { id: 'fight-night', title: 'FightNight', genre: 'Boxing', blurb: 'Jab, slip and land haymakers. Read his guard, counter his punches, go for the KO.', from: '#ef4444', to: '#1c0a0a', tags: ['sports', 'action', 'new'] },
-  'street-clash': { id: 'street-clash', title: 'Street Clash', genre: 'Fighting', blurb: 'Punch, kick, block and throw fireballs. Beat fighter after fighter on the street.', from: '#f43f5e', to: '#3b0764', tags: ['action', 'new', 'popular'] },
+  'street-clash': { id: 'street-clash', title: 'Street Clash', genre: 'Fighting', blurb: 'Live 1v1s against real people, or endless Arcade. Specials, combos, parries and supers.', from: '#f43f5e', to: '#3b0764', tags: ['action', 'new', 'popular'] },
   'duck-blast': { id: 'duck-blast', title: 'Duck Blast', genre: 'Shooting Gallery', blurb: 'Tap to shoot the ducks before they fly off. Hit the quota every wave.', from: '#38bdf8', to: '#14532d', tags: ['action', 'new'] },
   'gunner-rush': { id: 'gunner-rush', title: 'Gunner Rush', genre: 'Run & Gun', blurb: 'Blast soldiers, drones and tanks. Free hostages, grab the heavy gun.', from: '#f59e0b', to: '#3f1d0b', tags: ['action', 'new', 'popular'] },
   'strike-bowling': { id: 'strike-bowling', title: 'Strike Bowling', genre: 'Swipe Bowling', blurb: 'Swipe to bowl, curve it into the pocket. Ten frames — chase the strikes.', from: '#a78bfa', to: '#1e1b4b', tags: ['sports', 'new'] },
@@ -68,6 +68,16 @@ const MODES: ModeCard[] = [
   { mode: 'arena', title: 'Live Arena', icon: <Users className="w-5 h-5" />, color: '#f472b6', desc: `Up to ${ARENA_SIZE} real players on one seed. Top 3 earn Rival Coins.`, prize: (e, f) => `1st ${f(arenaPrizes(e)[0])} · 2nd ${f(arenaPrizes(e)[1])} · 3rd ${f(arenaPrizes(e)[2])}`, paid: true },
   { mode: 'practice', title: 'Practice', icon: <Target className="w-5 h-5" />, color: '#94a3b8', desc: 'Solo and free on a random seed. No opponent, no stakes.', prize: () => 'Earn Rival Coins & XP', paid: false },
 ];
+
+/** Street Clash: 1v1s are live, real-time fights against real people; solo play is the endless Arcade. */
+const MODE_OVERRIDES: Partial<Record<GameId, Partial<Record<MatchMode, Partial<ModeCard>>>>> = {
+  'street-clash': {
+    duel: { title: 'Live 1v1', desc: 'Fight a real person in real time — real players only, no bots. First to 2 rounds.', prize: () => 'Win the match · +100 points · +1 crown' },
+    arena: { desc: `An Arcade run against up to ${ARENA_SIZE} real players’ scores. Top 3 earn Rival Coins.` },
+    practice: { title: 'Arcade', desc: 'Endless fighters, each tougher. Random stages. Play for the high score.' },
+  },
+};
+const modesFor = (id: GameId) => MODES.map((m) => ({ ...m, ...(MODE_OVERRIDES[id]?.[m.mode] ?? {}) }));
 
 export default function GameLibraryView() {
   const userState = useUserStore();
@@ -273,7 +283,7 @@ export default function GameLibraryView() {
               {currency === 'usd' && userState.cashCents < (cash.entries[0] ?? 100) && !cashBlock && <p className="-mt-2 mb-3 text-[11px] text-white/50 text-center">Add cash in Profile → Wallet to play for real money.</p>}
 
               <div className="space-y-2">
-                {MODES.map((m) => {
+                {modesFor(tile.id).map((m) => {
                   const stake = m.paid ? entry : 0;
                   const locked = m.paid && (userState.guest || stake > balance || (currency === 'usd' && !!cashBlock));
                   return (

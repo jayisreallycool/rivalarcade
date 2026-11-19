@@ -2,6 +2,8 @@
 
 Competitive skill games for the phone browser (17 games, including Street Clash, Duck Blast, Gunner Rush, Strike Bowling and Penalty Kick): 1v1 duels, live arenas and cups, the **RivalRank** ladder, **Rival Coins (RC)** and collectible cosmetics. No pay-to-win.
 
+**Street Clash** is the fighting game. Its 1v1s are **live, real-time fights against real people** (no bots, no async). The two phones connect peer-to-peer over WebRTC; the game server handles matchmaking and connection setup, and relays the fight if a direct connection can't be made. Solo play is the endless **Arcade** mode. See `components/games/street-clash/`.
+
 Live: https://rivalarcade.vercel.app · Repo: `jayisreallycool/rivalarcade` · Deploys to Vercel on every push to `main`.
 
 ## Stack

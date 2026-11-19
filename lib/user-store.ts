@@ -279,6 +279,11 @@ export function errorText(e: unknown): string {
   const code = e instanceof ApiError ? e.code : e instanceof Error ? e.message : String(e);
   const map: Record<string, string> = {
     insufficient_funds: 'Not enough balance for that.',
+    live_only: 'Street Clash 1v1s are live against a real player — use “Find opponent” or a live room.',
+    not_versus: 'That room isn’t a live 1v1.',
+    vs_guest: 'Sign in to fight real players live. Arcade mode (Practice) is open to everyone.',
+    vs_gone: 'That live match isn’t available any more.',
+    vs_no_start: 'The match didn’t start. Try again.',
     rate_limited: 'Slow down a little and try again.',
     username_taken: 'That name is taken.',
     invalid_username: 'Use 3–16 letters, numbers or _.',

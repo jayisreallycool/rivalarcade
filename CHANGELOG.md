@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-19 — Street Clash rebuilt as a real fighting game
+
+- **Controls:** an 8-way virtual stick (walk, jump ↖↑↗, crouch, tap →→ / ←← to dash) plus PUNCH, KICK, BLOCK and special buttons. Keyboard: WASD, J/K/L, U/I/O, Space.
+- **Blocking like the arcade:** hold away from your opponent to block. Crouch-block sweeps, stand-block jump-ins; throws beat blocking.
+- **Moves:** jab, roundhouse, low jab, sweep (knockdown), jump punch/kick, throw (next to him + toward + PUNCH).
+- **Specials** by button or stick motion (motion inputs score +1): Fireball ↓↘→+P (fireballs cancel each other out), Uppercut →↓↘+P (invincible start, anti-air), Whirlwind ↓↙←+K (3 hits, sails over fireballs).
+- **Super:** the meter fills as you fight. At full meter, RUSH STORM freezes the screen, dims the street, rushes in for a 6-hit barrage and finishes with a launching uppercut, with a cinematic camera.
+- **Combos:** connected normals cancel into the next move (jab → jab → roundhouse → fireball → super). Damage scales down over long combos. Counter hits deal extra damage and stun.
+- **Knockdowns:** knocked-down fighters get up invincible; a K.O. plays in slow motion with a camera push-in.
+- **Feel:** smooth eased animation for every move, hit-stop, impact shockwave rings, flashes and lights, sparks, fist and foot streaks, dust, a flipping jump, a glowing fireball with a trail, an uppercut flame trail and a whirlwind ring. The crowd reacts.
+- **Format:** 8 fighters, best of 3 rounds of 35 s each. Health bars have a red damage trail, plus round-win pips, a timer, super meters for both fighters and live combo counters.
+- **Opponent AI:** reacts to your attacks with blocks, reads highs and lows, uses the uppercut against jumps, jumps over fireballs, zones with fireballs, hit-confirms combos, punishes your whiffs and throws you if you block too much. It gets faster and smarter up the ladder. It's seeded, so every player meets the same ladder.
+- **Score:** hit 1 · special +2 · motion input +1 · N-hit combo +(N−2) · super +5 · K.O. round +5 · perfect round +3 · champion +20.
+
 ## 2026-11-19 — Five new games
 
 All five are full 3D, mobile-first, seeded (every player gets the same opponents, waves, racks or targets), and work in duels, arenas, cups and practice like the other games.

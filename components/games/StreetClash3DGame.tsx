@@ -11,69 +11,148 @@ import { create3DAvatar } from '@/lib/avatar-3d-model';
 import { mulberry32, randomSeed } from '@/lib/rng';
 import { award, popStyle, ScoreBook } from '@/lib/scoring';
 import GameShell, { PopupApi, useSwipe } from './GameShell';
-import { Hand, Footprints, Flame, Shield } from 'lucide-react';
+import { Hand, Flame, Zap, Swords } from 'lucide-react';
 
 /**
- * STREET CLASH — a side-view street fighter. Your own avatar against a ladder of street fighters,
- * one after another, each faster, smarter and harder hitting than the last. A loss ends the run.
+ * STREET CLASH: a side-view 2.5D fighter. Your own avatar against a ladder of 8 street fighters,
+ * best of 3 rounds each. It plays like a classic arcade fighter:
  *
- *  ◀ ▶  walk (walking away from him while he swings doesn't block — hold BLOCK)
- *  ▲    jump (jump over fireballs; KICK in the air for a jump kick)
- *  PUNCH fast and short · KICK slower, longer reach, hits jumpers
- *  BLOCK hold it: takes 80% off any hit from the front
- *  FIRE  throws a fireball once your meter is half full (it fills as you land and take hits)
- *  Keyboard: A/D walk · W jump · S block · J punch · K kick · L fireball
+ *  STICK  walk · ▲ jump (↖ ↑ ↗) · ▼ crouch · hold AWAY from him to block (crouch-block lows,
+ *         stand-block jump-ins) · tap → → / ← ← to dash
+ *  PUNCH  jab (crouching: low jab) · next to him + toward = THROW (beats blocking)
+ *  KICK   roundhouse (crouching: SWEEP, a low that knocks down) · in the air: jump kick
+ *  Specials by button or by stick motion (motion inputs score +1):
+ *    FIREBALL  ↓↘→ + PUNCH       UPPERCUT  →↓↘ + PUNCH (invincible start, anti-air, knockdown)
+ *    WHIRLWIND ↓↙← + KICK (three hits, travels, sails over fireballs)
+ *    SUPER     full meter: a rushing 7-hit combo with a cinematic finish (↓↘→↓↘→ + PUNCH)
+ *  Moves that connect can be cancelled: jab → jab → roundhouse → fireball → super.
+ *  Hitting him while his move is starting up is a COUNTER hit (more damage and stun).
+ *  Keyboard: WASD/arrows stick · J punch · K kick · L block · U fireball · I uppercut · O whirlwind · Space super
  *
- * 60 s a fight: knock him out, or have more health left when time runs out.
- * Score: clean hit 1 · fireball hit +2 · every 3-hit combo +1 · KO +5 · perfect (no damage) +3.
- * Opponents and their AI are seeded, so every player meets the same ladder.
+ * Score: hit 1 · special hit +2 · motion input +1 · combo of N ≥ 3 hits +(N−2) · super +5 ·
+ * K.O. round +5 · perfect round +3 · champion (all 8 beaten) +20. Losing a match ends the run.
+ * Fighters and their AI are seeded: everyone meets the same ladder.
  */
 
-const HALF = 4.4; // arena half-width
-const MAX_SEP = 3.0; // fighters can't get further apart than this (keeps both on a phone screen)
-const FIGHT_S = 60;
-const GRAV = 20;
+const HALF = 4.6;
+const MAX_SEP = 3.2;
+const ROUND_S = 35;
+const GRAV = 24;
 const SCALE = 1.15;
+const LADDER = 8;
+const BUF = 0.13; // input buffer (s)
 
-type Act = 'idle' | 'punch' | 'kick' | 'special' | 'hit' | 'ko' | 'win';
-type Atk = 'punch' | 'kick' | 'special';
-const MOVES: Record<Atk, { dur: number; a0: number; a1: number; range: number; dmg: number }> = {
-  punch: { dur: 0.3, a0: 0.07, a1: 0.16, range: 1.25, dmg: 6 },
-  kick: { dur: 0.46, a0: 0.16, a1: 0.28, range: 1.55, dmg: 9 },
-  special: { dur: 0.52, a0: 0.22, a1: 0.22, range: 0, dmg: 14 },
+type Move = 'jab' | 'heavy' | 'cjab' | 'sweep' | 'jp' | 'jk' | 'fireball' | 'upper' | 'spin' | 'throw' | 'super';
+type Special = 'fireball' | 'upper' | 'spin' | 'super';
+type St = 'intro' | 'stand' | 'crouch' | 'air' | 'dash' | 'attack' | 'hitstun' | 'blockstun' | 'down' | 'rise' | 'throwing' | 'thrown' | 'rush' | 'rushed' | 'ko' | 'win';
+interface MoveDef {
+  start: number;
+  active: number;
+  rec: number;
+  dmg: number;
+  range: number;
+  height: 'high' | 'mid' | 'low' | 'throw';
+  hitstun: number;
+  blockstun: number;
+  push: number;
+  kd?: boolean;
+  special?: boolean;
+  chip?: number;
+  heavy?: boolean;
+}
+const MV: Record<Move, MoveDef> = {
+  jab: { start: 0.05, active: 0.07, rec: 0.13, dmg: 5, range: 1.3, height: 'mid', hitstun: 0.34, blockstun: 0.2, push: 1.6 },
+  heavy: { start: 0.11, active: 0.09, rec: 0.24, dmg: 9, range: 1.6, height: 'mid', hitstun: 0.42, blockstun: 0.26, push: 2.8, heavy: true },
+  cjab: { start: 0.05, active: 0.07, rec: 0.13, dmg: 4, range: 1.2, height: 'low', hitstun: 0.32, blockstun: 0.18, push: 1.4 },
+  sweep: { start: 0.12, active: 0.1, rec: 0.36, dmg: 8, range: 1.75, height: 'low', hitstun: 0, blockstun: 0.24, push: 1.6, kd: true, heavy: true },
+  jp: { start: 0.05, active: 0.3, rec: 0.02, dmg: 7, range: 1.3, height: 'high', hitstun: 0.46, blockstun: 0.24, push: 1.8 },
+  jk: { start: 0.07, active: 0.32, rec: 0.02, dmg: 9, range: 1.55, height: 'high', hitstun: 0.5, blockstun: 0.26, push: 2.2, heavy: true },
+  fireball: { start: 0.24, active: 0, rec: 0.36, dmg: 11, range: 0, height: 'mid', hitstun: 0.5, blockstun: 0.32, push: 2.6, special: true, chip: 2, heavy: true },
+  upper: { start: 0.05, active: 0.28, rec: 0.36, dmg: 13, range: 1.25, height: 'mid', hitstun: 0, blockstun: 0.3, push: 1, kd: true, special: true, chip: 2, heavy: true },
+  spin: { start: 0.1, active: 0.62, rec: 0.22, dmg: 4, range: 1.4, height: 'mid', hitstun: 0.34, blockstun: 0.2, push: 1.0, special: true, chip: 1 },
+  throw: { start: 0.05, active: 0.05, rec: 0.45, dmg: 12, range: 1.1, height: 'throw', hitstun: 0, blockstun: 0, push: 0, kd: true },
+  super: { start: 0.12, active: 0.4, rec: 0.5, dmg: 4, range: 1.35, height: 'mid', hitstun: 0.4, blockstun: 0.4, push: 1, special: true, chip: 6, heavy: true },
 };
+/** Which moves a connected move can be cancelled into. */
+const CHAIN: Partial<Record<Move, Move[]>> = {
+  jab: ['jab', 'cjab', 'heavy', 'sweep', 'fireball', 'upper', 'spin', 'super'],
+  cjab: ['jab', 'cjab', 'heavy', 'sweep', 'fireball', 'upper', 'spin', 'super'],
+  heavy: ['fireball', 'upper', 'spin', 'super'],
+  fireball: ['super'],
+  spin: ['super'],
+  upper: ['super'],
+};
+const COMBO_SCALE = [1, 1, 0.85, 0.75, 0.65, 0.55, 0.5, 0.45];
+const RUSH_HITS = [0.08, 0.22, 0.36, 0.5, 0.64, 0.78];
+const RUSH_FINAL = 1.0;
 
 interface Ctrl {
-  move: number;
-  block: boolean;
-  jump: boolean;
-  attack: Atk | null;
-}
-interface Fighter {
   x: number;
   y: number;
+  p: boolean;
+  k: boolean;
+  guard: boolean;
+  sp: Special | null;
+  motion: boolean;
+}
+interface Pose {
+  na: number; // near arm pitch (negative = forward / up)
+  ni: number; // near arm inward
+  fa: number;
+  fi: number;
+  nl: number; // near leg pitch
+  fl: number;
+  tor: number; // torso pitch forward
+  lean: number; // whole body back, about the feet
+  drop: number; // lower the body (crouch)
+}
+interface Fighter {
+  me: boolean;
+  x: number;
+  y: number;
+  vx: number;
   vy: number;
   face: number;
   hp: number;
-  act: Act;
-  at: number;
-  hitDone: boolean;
-  stun: number;
-  stunMax: number;
-  knock: number;
-  block: boolean;
+  trail: number;
+  trailT: number;
   meter: number;
-  walk: number;
-  moving: boolean;
-  airKick: boolean;
+  wins: number;
+  st: St;
+  t: number;
+  move: Move | null;
+  connected: boolean;
+  fired: boolean;
+  launched: boolean;
+  hitT: number;
+  hits: number;
+  motion: boolean;
+  stun: number;
+  lowHit: boolean;
+  invul: number;
+  guard: boolean;
+  crouchHold: boolean;
+  combo: number;
+  comboBy: Fighter | null;
+  dashDir: number;
+  airUsed: boolean;
+  spinA: number;
+  justStarted: boolean;
+  roundDamage: number;
   holder: THREE.Group;
   inst: ReturnType<typeof create3DAvatar>;
+  pose: Pose;
+  wind: THREE.Mesh;
+  aura: THREE.Sprite;
 }
 interface Ball {
   x: number;
+  y: number;
   dir: number;
   owner: Fighter;
-  mesh: THREE.Mesh;
+  core: THREE.Mesh;
+  glow: THREE.Sprite;
+  light: THREE.PointLight;
   alive: boolean;
 }
 
@@ -88,14 +167,18 @@ const FOES: { name: string; cfg: Partial<AvatarConfig> }[] = [
   { name: 'KING', cfg: { gender: 'male', skinToneId: 'espresso', hairStyleId: 'hair_short_fade', hairColorId: 'solar_gold', shirtId: 'shirt_diamond_royale', pantsId: 'pants_gold_trim', headwearId: 'headwear_crown' } },
 ];
 
+const INITIAL_HUD = { score: 0, php: 100, ptr: 100, ohp: 100, otr: 100, pm: 0, om: 0, time: ROUND_S, round: 1, pw: 0, ow: 0, foe: 1, name: FOES[0].name, combo: 0, ocombo: 0 };
+const NO_CTRL: Ctrl = { x: 0, y: 0, p: false, k: false, guard: false, sp: null, motion: false };
+
 export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match, onExit }: GameProps) {
   const stableAvatar = useStructuralMemo(avatar);
   const onFinishRef = useLatest(onFinish);
   const seedRef = useLatest(seed);
   const popups = useRef<PopupApi | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'over'>('ready');
-  const [hud, pushHud] = useThrottledHud({ score: 0, php: 100, ohp: 100, meter: 0, time: FIGHT_S, foe: 1, name: FOES[0].name });
-  const input = useRef({ left: false, right: false, block: false, jump: false, attack: null as Atk | null });
+  const [hud, pushHud] = useThrottledHud(INITIAL_HUD, 66);
+  // stick + keys are held; buttons are time-stamped presses (a short input buffer)
+  const input = useRef({ sx: 0, sy: 0, kl: false, kr: false, ku: false, kd: false, block: false, kblock: false, p: -9, k: -9, sp: null as Special | null, spT: -9, clock: 0, dirs: [] as { x: number; y: number; t: number }[] });
   const api = useRef({ start: () => {} });
 
   const startGame = useCallback(() => {
@@ -103,10 +186,9 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
     setPhase('playing');
   }, []);
   const surface = useSwipe({
-    onTap: () => (input.current.attack = 'punch'),
+    onTap: () => (input.current.p = input.current.clock),
     onSwipe: (s) => {
-      if (s.dy < -40 && Math.abs(s.dy) > Math.abs(s.dx)) input.current.jump = true;
-      else if (Math.abs(s.dx) > 40) input.current.attack = 'kick';
+      if (Math.abs(s.dx) > Math.abs(s.dy) && Math.abs(s.dx) > 40) input.current.k = input.current.clock;
     },
   });
 
@@ -124,46 +206,43 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
     (engine) => {
       const { scene, camera, quality } = engine;
       const feel = new CameraFeel();
-      let fov = 50;
       engine.onResize((_w, _h, aspect) => {
-        // fit MAX_SEP + a body either side across the screen width
         const halfW = MAX_SEP / 2 + 0.9;
-        const vfov = (2 * Math.atan(halfW / 6 / aspect) * 180) / Math.PI;
-        fov = THREE.MathUtils.clamp(vfov, 38, 82);
-        camera.fov = fov;
+        camera.fov = THREE.MathUtils.clamp((2 * Math.atan(halfW / 6 / aspect) * 180) / Math.PI, 38, 82);
         camera.updateProjectionMatrix();
       });
+      const tmpV = new THREE.Vector3();
 
-      // ---------------- the street
-      scene.add(new THREE.HemisphereLight(0xc4b5fd, 0x1e1b4b, 0.7));
+      // ================= the street =================
+      const hemi = new THREE.HemisphereLight(0xc4b5fd, 0x1e1b4b, 0.7);
+      scene.add(hemi);
       const key = new THREE.DirectionalLight(0xffffff, 1.6);
       key.position.set(3, 8, 6);
       key.castShadow = quality.shadows;
       key.shadow.mapSize.set(1024, 1024);
-      key.shadow.camera.left = -8;
-      key.shadow.camera.right = 8;
-      key.shadow.camera.top = 6;
-      key.shadow.camera.bottom = -2;
+      Object.assign(key.shadow.camera, { left: -8, right: 8, top: 6, bottom: -2 });
       scene.add(key);
       const pink = new THREE.PointLight(0xf472b6, 18, 14, 1.6);
       pink.position.set(-4, 3.2, -1.5);
       const cyan = new THREE.PointLight(0x22d3ee, 18, 14, 1.6);
       cyan.position.set(4, 3.2, -1.5);
-      scene.add(pink, cyan);
+      // effect lights exist from the start (adding lights later would recompile every shader mid-fight)
+      const impactLight = new THREE.PointLight(0xffd27a, 0, 6, 2);
+      impactLight.position.set(0, 1.4, 1);
+      scene.add(pink, cyan, impactLight);
 
-      const road = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(60, 24)), engine.own(new THREE.MeshStandardMaterial({ color: 0x1b1b2b, roughness: 0.35, metalness: 0.25 })));
+      const road = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(60, 24)), engine.own(new THREE.MeshStandardMaterial({ color: 0x1b1b2b, roughness: 0.32, metalness: 0.3 })));
       road.rotation.x = -Math.PI / 2;
       road.receiveShadow = quality.shadows;
       scene.add(road);
-      // painted lines
       const lineMat = engine.own(new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+      const lineGeo = engine.own(new THREE.PlaneGeometry(1.4, 0.12));
       for (let i = -6; i <= 6; i++) {
-        const l = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(1.4, 0.12)), lineMat);
+        const l = new THREE.Mesh(lineGeo, lineMat);
         l.rotation.x = -Math.PI / 2;
         l.position.set(i * 2.6, 0.005, 2.2);
         scene.add(l);
       }
-      // sidewalk + buildings with lit windows
       const curb = new THREE.Mesh(engine.own(new THREE.BoxGeometry(60, 0.18, 3)), engine.own(new THREE.MeshStandardMaterial({ color: 0x2e2e40, roughness: 0.9 })));
       curb.position.set(0, 0.09, -3.4);
       scene.add(curb);
@@ -177,8 +256,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         const r = mulberry32(3);
         for (let y = 0; y < 8; y++)
           for (let x = 0; x < 4; x++) {
-            const on = r() < 0.45;
-            g.fillStyle = on ? (r() < 0.5 ? '#fde68a' : '#fbcfe8') : '#221d3d';
+            g.fillStyle = r() < 0.45 ? (r() < 0.5 ? '#fde68a' : '#fbcfe8') : '#221d3d';
             g.fillRect(10 + x * 29, 10 + y * 30, 18, 20);
           }
       }
@@ -188,12 +266,10 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       const br = mulberry32(11);
       for (let i = -7; i <= 7; i++) {
         const h = 5 + br() * 7;
-        const w = 2.6 + br() * 1.6;
-        const b = new THREE.Mesh(engine.own(new THREE.BoxGeometry(w, h, 3)), bMat);
+        const b = new THREE.Mesh(engine.own(new THREE.BoxGeometry(2.6 + br() * 1.6, h, 3)), bMat);
         b.position.set(i * 3.4 + br(), h / 2, -6.5 - br() * 1.5);
         scene.add(b);
       }
-      // neon sign
       const signC = document.createElement('canvas');
       signC.width = 512;
       signC.height = 128;
@@ -209,626 +285,1551 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       }
       const signTex = engine.own(new THREE.CanvasTexture(signC));
       signTex.colorSpace = THREE.SRGBColorSpace;
-      const sign = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(4, 1)), engine.own(new THREE.MeshBasicMaterial({ map: signTex, transparent: true, fog: false })));
+      const signMat = engine.own(new THREE.MeshBasicMaterial({ map: signTex, transparent: true, fog: false }));
+      const sign = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(4, 1)), signMat);
       sign.position.set(0, 4.3, -4.9);
       scene.add(sign);
-      // crowd silhouettes that bounce when someone lands a hit
+      // the crowd jumps when something big lands
       const crowdMat = engine.own(new THREE.MeshStandardMaterial({ color: 0x0b0a16, roughness: 1 }));
       const crowdGeo = engine.own(new THREE.CapsuleGeometry(0.22, 0.8, 3, 8));
       const crowdHead = engine.own(new THREE.SphereGeometry(0.17, 10, 8));
       const crowd: THREE.Group[] = [];
       const cr = mulberry32(5);
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 18; i++) {
         const c = new THREE.Group();
         const body = new THREE.Mesh(crowdGeo, crowdMat);
         body.position.y = 0.8;
         const head = new THREE.Mesh(crowdHead, crowdMat);
         head.position.y = 1.5;
         c.add(body, head);
-        c.position.set(-8 + i + cr() * 0.5, 0.18, -3.2 - cr() * 0.8);
+        c.position.set(-9 + i + cr() * 0.5, 0.18, -3.2 - cr() * 0.8);
         c.scale.setScalar(0.9 + cr() * 0.25);
         scene.add(c);
         crowd.push(c);
       }
       let cheer = 0;
 
+      // ================= effects =================
       const particles = new ParticleBursts(engine);
+      const glowC = document.createElement('canvas');
+      glowC.width = glowC.height = 128;
+      {
+        const g = glowC.getContext('2d')!;
+        const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+        gr.addColorStop(0, 'rgba(255,255,255,1)');
+        gr.addColorStop(0.25, 'rgba(255,255,255,0.75)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr;
+        g.fillRect(0, 0, 128, 128);
+      }
+      const glowTex = engine.own(new THREE.CanvasTexture(glowC));
+      const glowMat = (color: number) => engine.own(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+      // impact shockwave rings (pooled)
+      const ringGeo = engine.own(new THREE.RingGeometry(0.28, 0.4, 36));
+      const rings = Array.from({ length: 10 }, () => {
+        const mat = engine.own(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        const m = new THREE.Mesh(ringGeo, mat);
+        m.visible = false;
+        scene.add(m);
+        return { m, mat, t: 1, grow: 4 };
+      });
+      let ringIdx = 0;
+      const ring = (x: number, y: number, color: number, grow = 4) => {
+        const r = rings[ringIdx++ % rings.length];
+        r.m.position.set(x, y, 0.35);
+        r.m.scale.setScalar(0.4);
+        r.mat.color.setHex(color);
+        r.t = 0;
+        r.grow = grow;
+        r.m.visible = true;
+      };
       const ballGeo = engine.own(new THREE.SphereGeometry(0.2, 16, 12));
-      const ballMatP = engine.own(new THREE.MeshBasicMaterial({ color: 0x67e8f9 }));
-      const ballMatO = engine.own(new THREE.MeshBasicMaterial({ color: 0xfb923c }));
+      const coreMat = { me: engine.own(new THREE.MeshBasicMaterial({ color: 0xe0faff })), foe: engine.own(new THREE.MeshBasicMaterial({ color: 0xfff1e0 })) };
+      const glowMats = { me: glowMat(0x38bdf8), foe: glowMat(0xf97316) };
+      const ballLights = { me: new THREE.PointLight(0x38bdf8, 0, 5, 2), foe: new THREE.PointLight(0xf97316, 0, 5, 2) };
+      scene.add(ballLights.me, ballLights.foe);
+      const windGeo = engine.own(new THREE.TorusGeometry(0.75, 0.05, 6, 40));
 
-      // ---------------- fighters
-      const makeFighter = (cfg: AvatarConfig): Fighter => {
+      const spark = (x: number, y: number, color: number, n: number, speed: number) => particles.emit(new THREE.Vector3(x, y, 0.3), color, { count: n, speed, life: 0.35 + speed * 0.04, gravity: 3 });
+      const dust = (x: number, n = 10) => particles.emit(new THREE.Vector3(x, 0.08, 0.2), 0x8b7d6b, { count: n, speed: 1.6, life: 0.6, gravity: -0.4, spread: 0.6 });
+      const impact = (x: number, y: number, color: number, power: number) => {
+        impactLight.position.set(x, y, 0.8);
+        impactLight.color.setHex(color);
+        impactLight.intensity = 4 + power * 6;
+      };
+
+      // ================= fighters =================
+      const POSE0: Pose = { na: -1.0, ni: 0.6, fa: -0.8, fi: 0.65, nl: -0.35, fl: 0.35, tor: 0.16, lean: 0, drop: 0 };
+      const makeFighter = (cfg: AvatarConfig, isMe: boolean): Fighter => {
         const inst = create3DAvatar(cfg);
         const holder = new THREE.Group();
+        holder.rotation.order = 'ZYX'; // lean/flip in the screen plane, whichever way he faces
         inst.group.scale.setScalar(SCALE);
         inst.group.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) o.castShadow = quality.shadows;
         });
         holder.add(inst.group);
+        const wind = new THREE.Mesh(windGeo, engine.own(new THREE.MeshBasicMaterial({ color: isMe ? 0x7dd3fc : 0xfdba74, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false })));
+        wind.rotation.x = Math.PI / 2;
+        wind.position.y = 0.6;
+        wind.visible = false;
+        holder.add(wind);
+        const aura = new THREE.Sprite(glowMat(isMe ? 0xa78bfa : 0xf43f5e));
+        aura.scale.set(3.2, 3.6, 1);
+        aura.position.set(0, 1.1, -0.4);
+        aura.visible = false;
+        holder.add(aura);
         scene.add(holder);
-        return { x: 0, y: 0, vy: 0, face: 1, hp: 100, act: 'idle', at: 0, hitDone: false, stun: 0, stunMax: 1, knock: 0, block: false, meter: 0, walk: 0, moving: false, airKick: false, holder, inst };
+        return {
+          me: isMe,
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          face: 1,
+          hp: 100,
+          trail: 100,
+          trailT: 0,
+          meter: 0,
+          wins: 0,
+          st: 'intro',
+          t: 0,
+          move: null,
+          connected: false,
+          fired: false,
+          launched: false,
+          hitT: 0,
+          hits: 0,
+          motion: false,
+          stun: 0,
+          lowHit: false,
+          invul: 0,
+          guard: false,
+          crouchHold: false,
+          combo: 0,
+          comboBy: null,
+          dashDir: 0,
+          airUsed: false,
+          spinA: 0,
+          justStarted: false,
+          roundDamage: 0,
+          holder,
+          inst,
+          pose: { ...POSE0 },
+          wind,
+          aura,
+        };
       };
-      const me = makeFighter(stableAvatar);
-      let foe: Fighter | null = null;
-      const foeConfig = (i: number): AvatarConfig => ({ ...stableAvatar, eyewearId: 'none', backId: 'none', trailId: 'none', expression: 'fierce', ...FOES[i % FOES.length].cfg }) as AvatarConfig;
+      const foeConfigFor = (i: number): AvatarConfig => ({ ...stableAvatar, eyewearId: 'none', backId: 'none', trailId: 'none', expression: 'fierce', ...FOES[i % FOES.length].cfg }) as AvatarConfig;
+      const me = makeFighter(stableAvatar, true);
+      let foe: Fighter = makeFighter(foeConfigFor(0), false);
       const setFoe = (i: number) => {
-        if (foe) {
-          scene.remove(foe.holder);
-          foe.inst.dispose?.();
-        }
-        foe = makeFighter(foeConfig(i));
+        scene.remove(foe.holder);
+        foe.inst.dispose?.();
+        foe = makeFighter(foeConfigFor(i), false);
       };
+      const other = (f: Fighter) => (f === me ? foe : me);
 
-      // ---------------- game state
+      // ================= game state =================
       let rng = mulberry32(1);
       let book = new ScoreBook();
       let playing = false;
       let fighting = false;
       let level = 0;
-      let fightT = FIGHT_S;
-      let tookDamage = false;
-      let chain = 0;
-      let lastHitAt = -9;
+      let round = 1;
+      let roundT = ROUND_S;
       let clock = 0;
       let hitStop = 0;
+      let timeScale = 1;
+      let slowT = 0;
+      let freeze = 0; // super flash: the world stops while the owner powers up
+      let freezeBy: Fighter | null = null;
+      let focus: Fighter | null = null;
+      let focusT = 0;
+      let dim = 0;
       let between = 0;
       let afterBetween: (() => void) | null = null;
       const balls: Ball[] = [];
-      // AI memory
-      const ai = { think: 0, move: 0, blockT: 0, want: null as Atk | null, jump: false, seenAtk: false };
+      const hist: { n: number; t: number }[] = []; // your stick in numpad notation (6 = toward him)
+      let lastN = 5;
 
-      const points = (parts: Record<string, number>, at: THREE.Vector3, tone?: 'bonus' | 'gold' | 'jackpot') => {
+      const xy = (x: number, y: number): [number, number] => {
+        const s = engine.toScreen(tmpV.set(x, y, 0));
+        return [s.x, s.y];
+      };
+      const points = (parts: Record<string, number>, x: number, y: number, tone?: 'bonus' | 'gold' | 'jackpot') => {
         const raw = Object.values(parts).reduce((a, c) => a + c, 0);
+        if (raw <= 0) return;
         const a = award(raw, {});
         book.record(a, parts);
-        const p = engine.toScreen(at);
-        popups.current?.pop(`+${a.total}`, p.x, p.y, popStyle(a.total, tone));
+        popups.current?.pop(`+${a.total}`, ...xy(x, y), popStyle(a.total, tone));
         pushHud({ score: book.score }, true);
       };
 
-      const place = () => {
-        me.x = -1.4;
-        me.y = me.vy = 0;
-        me.face = 1;
-        me.act = 'idle';
-        me.stun = 0;
-        me.hp = 100;
-        me.holder.rotation.set(0, 0, 0);
-        if (foe) {
-          foe.x = 1.4;
-          foe.y = foe.vy = 0;
-          foe.face = -1;
-          foe.act = 'idle';
-          foe.hp = 100;
-          foe.meter = Math.min(40, level * 8);
-          foe.holder.rotation.set(0, 0, 0);
+      const neutral = (f: Fighter) => f.st === 'stand' || f.st === 'crouch';
+      const grounded = (f: Fighter) => f.y <= 0.0001;
+      const hittable = (f: Fighter) => f.invul <= 0 && !['down', 'rise', 'ko', 'thrown', 'rushed', 'throwing', 'rush', 'win', 'intro'].includes(f.st);
+      const facingTo = (f: Fighter, o: Fighter) => Math.sign(o.x - f.x) || f.face;
+
+      const endCombo = (def: Fighter) => {
+        const by = def.comboBy;
+        const n = def.combo;
+        def.combo = 0;
+        def.comboBy = null;
+        if (by === me && n >= 3) {
+          const bonus = Math.min(8, n - 2);
+          points({ Combos: bonus }, def.x, 2.6, n >= 6 ? 'jackpot' : 'bonus');
+          popups.current?.banner(`${n} HIT COMBO!`, n >= 6 ? '#f472b6' : '#fde047');
+          sound.playCombo(n);
         }
-        for (const b of balls) scene.remove(b.mesh);
-        balls.length = 0;
-        Object.assign(ai, { think: 0.6, move: 0, blockT: 0, want: null, jump: false, seenAtk: false });
-        fightT = FIGHT_S;
-        tookDamage = false;
-        chain = 0;
       };
 
-      const beginFight = () => {
-        setFoe(level);
-        place();
+      const start = (f: Fighter, mv: Move, c: Ctrl) => {
+        f.st = 'attack';
+        f.move = mv;
+        f.t = 0;
+        f.connected = false;
+        f.fired = false;
+        f.launched = false;
+        f.hits = 0;
+        f.hitT = 0;
+        f.motion = c.motion && MV[mv].special === true;
+        f.justStarted = true;
+        if (mv === 'upper') f.invul = MV.upper.start + 0.12;
+        if (mv === 'super') {
+          f.meter = 0;
+          f.invul = 0.5;
+          freeze = 0.55;
+          freezeBy = f;
+          f.aura.visible = true;
+          sound.playPowerup();
+          engine.flash(0.6);
+          popups.current?.banner(f === me ? 'RUSH STORM!' : `${FOES[level % FOES.length].name}: RUSH STORM!`, f === me ? '#c4b5fd' : '#fda4af');
+          haptic('big');
+        } else if (mv === 'jp' || mv === 'jk') f.airUsed = true;
+        else if (mv === 'jab' || mv === 'cjab' || mv === 'heavy' || mv === 'sweep' || mv === 'throw') sound.playWhiff();
+        else if (mv === 'spin') sound.playSwish();
+        if (f.motion && f === me) popups.current?.pop(mv === 'fireball' ? '↓↘→' : mv === 'upper' ? '→↓↘' : mv === 'spin' ? '↓↙←' : '↓↘→↓↘→', ...xy(f.x, 2.6), { color: '#a5f3fc', size: 'sm' });
+      };
+
+      /** What the controls ask for right now, as a move (specials first). */
+      const wanted = (f: Fighter, c: Ctrl): Move | null => {
+        const o = other(f);
+        if (c.sp === 'super') return f.meter >= 100 ? 'super' : null;
+        if (c.sp === 'fireball') return balls.some((b) => b.alive && b.owner === f) ? null : 'fireball';
+        if (c.sp) return c.sp;
+        if (c.p) {
+          const close = Math.abs(o.x - f.x) < MV.throw.range;
+          const throwable = grounded(o) && o.invul <= 0 && (neutral(o) || o.st === 'blockstun' || (o.st === 'attack' && !!o.move && o.t < MV[o.move].start));
+          if (close && c.x === facingTo(f, o) && c.y >= 0 && throwable && neutral(f)) return 'throw';
+          return c.y < 0 ? 'cjab' : 'jab';
+        }
+        if (c.k) return c.y < 0 ? 'sweep' : 'heavy';
+        return null;
+      };
+
+      // ================= rounds & the ladder =================
+      const killBall = (b: Ball) => {
+        b.alive = false;
+        scene.remove(b.core, b.glow);
+        b.light.intensity = 0;
+      };
+      // the opponent's memory (filled in by aiCtrl)
+      type Act = Move | 'jumpin';
+      const ai = { think: 0.5, plan: [] as Act[], guardT: 0, guardLow: false, sawAtk: false, sawJump: false, sawBall: false, moveX: 0 };
+
+      const placeFighters = () => {
+        for (const [f, x] of [
+          [me, -1.5],
+          [foe, 1.5],
+        ] as const) {
+          Object.assign(f, { x, y: 0, vx: 0, vy: 0, face: x < 0 ? 1 : -1, hp: 100, trail: 100, trailT: 0, st: 'intro', t: 0, move: null, stun: 0, invul: 0, combo: 0, comboBy: null, roundDamage: 0, airUsed: false });
+          f.holder.rotation.set(0, f.face > 0 ? Math.PI / 2 - 0.3 : -Math.PI / 2 + 0.3, 0);
+          f.aura.visible = false;
+          f.wind.visible = false;
+        }
+        for (const b of balls) killBall(b);
+        balls.length = 0;
+        Object.assign(ai, { think: 0.5, plan: [], guardT: 0, sawAtk: false, sawJump: false, sawBall: false, moveX: 0 });
+      };
+
+      const beginRound = () => {
+        placeFighters();
+        roundT = ROUND_S;
         fighting = false;
-        const name = FOES[level % FOES.length].name + (level >= FOES.length ? ` ${Math.floor(level / FOES.length) + 1}` : '');
-        pushHud({ foe: level + 1, name, php: 100, ohp: 100, time: FIGHT_S, meter: Math.round(me.meter) }, true);
-        popups.current?.banner(`FIGHT ${level + 1} · VS ${name}`, '#f9a8d4');
+        timeScale = 1;
+        focus = null;
+        pushHud({ round, time: ROUND_S, pw: me.wins, ow: foe.wins, php: 100, ptr: 100, ohp: 100, otr: 100, combo: 0, ocombo: 0 }, true);
+        popups.current?.banner(me.wins === 1 && foe.wins === 1 ? 'FINAL ROUND' : `ROUND ${round}`, '#f9a8d4');
         sound.playBell(1);
-        between = 1.4;
+        between = 1.3;
         afterBetween = () => {
           fighting = true;
+          me.st = 'stand';
+          foe.st = 'stand';
           popups.current?.banner('FIGHT!', '#fde047');
           sound.playBeep(true);
+          haptic('go');
         };
       };
 
+      const beginMatch = () => {
+        setFoe(level);
+        me.wins = 0;
+        foe.wins = 0;
+        foe.meter = Math.min(50, level * 8);
+        round = 1;
+        const name = FOES[level % FOES.length].name;
+        pushHud({ foe: level + 1, name, pw: 0, ow: 0 }, true);
+        popups.current?.banner(`FIGHT ${level + 1}/${LADDER} · VS ${name}`, '#c4b5fd');
+        placeFighters();
+        between = 1.3;
+        afterBetween = beginRound;
+      };
+
+      const endRun = (champ: boolean) => {
+        playing = false;
+        fighting = false;
+        if (!champ) {
+          sound.playLose();
+          haptic('fail');
+          popups.current?.banner(`DEFEATED BY ${FOES[level % FOES.length].name}`, '#f87171');
+        }
+        pushHud({ score: book.score }, true);
+        setPhase('over');
+        setTimeout(() => onFinishRef.current(book.score, { maxCombo: level + 1, breakdown: book.breakdown() }), 1800);
+      };
+
+      const roundOver = (winner: 'me' | 'foe', byKo: boolean) => {
+        if (!fighting) return;
+        fighting = false;
+        const w = winner === 'me' ? me : foe;
+        const l = other(w);
+        w.wins += 1;
+        endCombo(l);
+        if (winner === 'me') {
+          const parts: Record<string, number> = {};
+          if (byKo) parts['K.O. rounds'] = 5;
+          const perfect = me.roundDamage <= 0;
+          if (perfect) parts['Perfect rounds'] = 3;
+          setTimeout(() => {
+            if (!playing) return;
+            points(parts, me.x, 2.6, perfect ? 'jackpot' : 'gold');
+            if (perfect) popups.current?.banner('PERFECT!', '#f472b6');
+          }, 800);
+          if (!byKo) popups.current?.banner('TIME · YOU TAKE THE ROUND', '#86efac');
+          haptic('big');
+        } else if (!byKo) popups.current?.banner('TIME · ROUND LOST', '#fca5a5');
+        pushHud({ pw: me.wins, ow: foe.wins }, true);
+        between = byKo ? 2.6 : 2.0;
+        afterBetween = () => {
+          if (w.st !== 'ko') {
+            w.st = 'win';
+            w.t = 0;
+            w.move = null;
+          }
+          if (me.wins >= 2) {
+            level += 1;
+            sound.playWin();
+            if (level >= LADDER) {
+              points({ Champion: 20 }, me.x, 2.6, 'jackpot');
+              popups.current?.banner('CHAMPION OF RIVAL ST.!', '#fde047');
+              endRun(true);
+              return;
+            }
+            popups.current?.banner(`${FOES[(level - 1) % FOES.length].name} DEFEATED!`, '#86efac');
+            between = 1.6;
+            afterBetween = beginMatch;
+          } else if (foe.wins >= 2) {
+            endRun(false);
+          } else {
+            round += 1;
+            between = 1.2;
+            afterBetween = beginRound;
+          }
+        };
+      };
+
+      const ko = (att: Fighter, def: Fighter) => {
+        def.st = 'ko';
+        def.t = 0;
+        def.vy = Math.max(def.vy, 6);
+        def.vx = att.face * 3.5;
+        def.y = Math.max(def.y, 0.02);
+        slowT = 1.3;
+        timeScale = 0.25;
+        focus = def;
+        focusT = 1.7;
+        engine.flash(1);
+        feel.kick(1);
+        sound.playExplosion(true);
+        cheer = 2.5;
+        popups.current?.banner('K.O.!', '#fde047');
+        roundOver(att === me ? 'me' : 'foe', true);
+      };
+
+      // ================= combat resolution =================
+      const land = (att: Fighter, def: Fighter, mv: Move, opts: { dmg?: number; final?: boolean; special?: boolean } = {}) => {
+        const m = MV[mv];
+        const dx = def.x - att.x;
+        const facingAtt = Math.sign(-dx) === def.face || Math.abs(dx) < 0.25;
+        const canGuard = (def.st === 'stand' || def.st === 'crouch' || def.st === 'blockstun') && grounded(def);
+        const heightOk = m.height === 'mid' || (m.height === 'high' && !def.crouchHold) || (m.height === 'low' && def.crouchHold);
+        const fx = def.x - att.face * 0.25;
+        const fy = m.height === 'low' ? 0.55 : m.height === 'high' ? 1.85 : 1.45;
+        const aiMul = att.me ? 1 : 0.7 + level * 0.07;
+        const atWall = Math.abs(def.x) > HALF - 0.3;
+        if (m.height !== 'throw' && canGuard && def.guard && facingAtt && heightOk && !opts.final) {
+          // ---------- blocked
+          def.st = 'blockstun';
+          def.stun = m.blockstun;
+          def.t = 0;
+          def.hp = Math.max(1, def.hp - (m.chip ?? 0) * aiMul);
+          def.trailT = 0.5;
+          def.meter = Math.min(100, def.meter + 4);
+          att.meter = Math.min(100, att.meter + 2);
+          if (atWall) att.vx = -att.face * m.push * 0.7;
+          else def.vx = att.face * m.push * 0.8;
+          sound.playPunch(!!m.heavy, true);
+          spark(fx, fy, 0x93c5fd, 10, 2.6);
+          ring(fx, fy, 0x60a5fa, 3);
+          impact(fx, fy, 0x60a5fa, 0.4);
+          hitStop = Math.max(hitStop, 0.04);
+          if (def === me) haptic('tap');
+          return;
+        }
+        // ---------- clean hit
+        const first = att.hits === 0 || opts.special === true;
+        const counter = def.st === 'attack' && !!def.move && def.t < MV[def.move].start;
+        const inCombo = (def.st === 'hitstun' || (def.st === 'down' && !grounded(def))) && def.comboBy === att;
+        def.combo = inCombo ? def.combo + 1 : 1;
+        def.comboBy = att;
+        const scale = COMBO_SCALE[Math.min(def.combo - 1, COMBO_SCALE.length - 1)];
+        const dmg = (opts.dmg ?? m.dmg) * scale * (counter ? 1.2 : 1) * aiMul;
+        def.hp = Math.max(0, def.hp - dmg);
+        def.roundDamage += dmg;
+        def.trailT = 0.6;
+        att.meter = Math.min(100, att.meter + (m.special ? 5 : 8));
+        def.meter = Math.min(100, def.meter + 5);
+        const kd = !!m.kd || !!opts.final || !grounded(def);
+        def.move = null;
+        if (kd) {
+          def.st = 'down';
+          def.t = 0;
+          def.vy = mv === 'upper' || opts.final ? 7.5 : mv === 'throw' ? 2 : 3.8;
+          def.vx = att.face * (opts.final ? 3.2 : 2.2);
+          def.y = Math.max(def.y, 0.02);
+        } else {
+          def.st = 'hitstun';
+          def.t = 0;
+          def.stun = m.hitstun + (counter ? 0.14 : 0);
+          def.lowHit = m.height === 'low';
+          if (atWall) att.vx = -att.face * m.push * 0.8;
+          else def.vx = att.face * m.push;
+        }
+        // ---------- effects
+        const big = !!m.heavy || kd || !!opts.final;
+        const col = mv === 'super' ? 0xc4b5fd : mv === 'fireball' ? (att.me ? 0x7dd3fc : 0xfdba74) : mv === 'upper' ? 0xfb923c : big ? 0xfbbf24 : 0xfde68a;
+        spark(fx, fy, col, big ? 28 : 14, big ? 5 : 3.2);
+        spark(fx, fy, 0xffffff, big ? 10 : 5, big ? 7 : 4.5);
+        ring(fx, fy, col, big ? 6 : 4);
+        if (big) ring(fx, fy, 0xffffff, 8);
+        impact(fx, fy, col, big ? 1 : 0.5);
+        sound.playPunch(big);
+        feel.kick(opts.final ? 0.9 : big ? 0.38 : 0.18);
+        hitStop = Math.max(hitStop, opts.final ? 0.18 : big ? 0.09 : 0.05);
+        cheer = Math.max(cheer, big ? 1 : 0.4);
+        if (counter) popups.current?.pop('COUNTER!', ...xy(def.x, 2.7), { color: '#fca5a5', size: 'md' });
+        if (att === me) {
+          haptic(big ? 'score' : 'light');
+          const parts: Record<string, number> = { Hits: 1 };
+          if (m.special && first && mv !== 'super') parts['Special moves'] = 2;
+          if (att.motion && first) parts['Motion inputs'] = 1;
+          if (opts.final) parts.Supers = 5;
+          points(parts, def.x, 2.3, opts.final ? 'jackpot' : parts['Special moves'] ? 'gold' : undefined);
+        } else {
+          engine.flash(big ? 0.25 : 0.1);
+          haptic(big ? 'fail' : 'tap');
+        }
+        att.hits += 1;
+        if (def.hp <= 0) ko(att, def);
+      };
+
+      const tryHit = (f: Fighter, o: Fighter, mv: Move) => {
+        const m = MV[mv];
+        if (!hittable(o)) return false;
+        const dx = o.x - f.x;
+        if (Math.abs(dx) > m.range || (Math.sign(dx) !== f.face && Math.abs(dx) > 0.35)) return false;
+        if (mv === 'jp' || mv === 'jk') {
+          if (!(f.y > 0.15 && o.y < f.y + 0.7 && f.y - o.y < 2.0)) return false;
+        } else if (mv === 'upper') {
+          if (o.y > f.y + 2.2) return false;
+        } else if (mv === 'sweep' || mv === 'cjab') {
+          if (o.y > 0.6) return false;
+        } else if (o.y > 1.1) return false;
+        f.connected = true;
+        land(f, o, mv);
+        return true;
+      };
+
+      const throwFinish = (att: Fighter, def: Fighter) => {
+        def.x = att.x - att.face * 1.05;
+        def.y = 0.3;
+        def.st = 'stand'; // a throw can't be blocked; land() takes it from here
+        land(att, def, 'throw');
+        const after = def.st as St;
+        if (after === 'down' || after === 'ko') def.vx = -att.face * 1.6;
+        dust(def.x, 18);
+        sound.playThunk(0.5);
+        feel.kick(0.7);
+      };
+
+      // ================= fireballs =================
+      const throwBall = (f: Fighter) => {
+        const k = f.me ? 'me' : 'foe';
+        const core = new THREE.Mesh(ballGeo, coreMat[k]);
+        const glow = new THREE.Sprite(glowMats[k]);
+        glow.scale.setScalar(1.3);
+        scene.add(core, glow);
+        const b: Ball = { x: f.x + f.face * 0.7, y: 1.45, dir: f.face, owner: f, core, glow, light: ballLights[k], alive: true };
+        balls.push(b);
+        sound.playLaser();
+        ring(b.x, b.y, f.me ? 0x38bdf8 : 0xf97316, 3);
+      };
+
+      // ================= one fighter, one step =================
+      const step = (f: Fighter, c: Ctrl, dt: number) => {
+        const o = other(f);
+        f.t += dt;
+        f.invul = Math.max(0, f.invul - dt);
+        f.justStarted = false;
+        f.crouchHold = c.y < 0;
+        f.guard = c.guard || (c.x !== 0 && c.x === -facingTo(f, o));
+        let gravity = true;
+        switch (f.st) {
+          case 'intro':
+          case 'win':
+          case 'thrown':
+            gravity = false;
+            break;
+          case 'ko':
+          case 'down':
+            if (grounded(f) && f.st === 'down' && f.t > 0.9) {
+              f.st = 'rise';
+              f.t = 0;
+              f.invul = 0.45;
+              endCombo(f);
+            }
+            break;
+          case 'rise':
+            if (f.t > 0.38) f.st = 'stand';
+            break;
+          case 'hitstun':
+          case 'blockstun':
+            f.stun -= dt;
+            if (f.stun <= 0 && grounded(f)) {
+              f.st = c.y < 0 ? 'crouch' : 'stand';
+              if (f.combo) endCombo(f);
+            }
+            break;
+          case 'dash':
+            f.x += f.dashDir * (f.dashDir === f.face ? 6.5 : 5) * dt;
+            if (f.t > 0.2) f.st = 'stand';
+            break;
+          case 'throwing': {
+            gravity = false;
+            const p = Math.min(1, f.t / 0.6);
+            if (o.st === 'thrown') {
+              o.x = f.x + f.face * (0.85 - 1.9 * p);
+              o.y = Math.sin(p * Math.PI) * 1.7;
+              if (p >= 1) throwFinish(f, o);
+            }
+            if (f.t > 0.6 + MV.throw.rec) f.st = 'stand';
+            break;
+          }
+          case 'rush':
+            gravity = false;
+            stepRush(f, o);
+            break;
+          case 'rushed':
+            gravity = false;
+            break;
+          case 'air': {
+            const mv = c.p && !f.airUsed ? 'jp' : c.k && !f.airUsed ? 'jk' : null;
+            if (mv) start(f, mv, c);
+            break;
+          }
+          case 'attack':
+            gravity = runMove(f, o, c, dt);
+            break;
+          case 'stand':
+          case 'crouch': {
+            f.face = facingTo(f, o);
+            const mv = wanted(f, c);
+            if (mv) {
+              start(f, mv, c);
+              break;
+            }
+            if (c.y > 0) {
+              f.st = 'air';
+              f.t = 0;
+              f.vy = 8.6;
+              f.vx = c.x * 2.9;
+              f.y = 0.01;
+              f.airUsed = false;
+              sound.playJump();
+              dust(f.x, 6);
+              break;
+            }
+            f.st = c.y < 0 ? 'crouch' : 'stand';
+            if (f.st === 'stand' && !c.guard && c.x) f.x += c.x * (c.x === f.face ? 2.9 : 2.2) * dt;
+            break;
+          }
+        }
+        // movement: knock-back slides on the ground, momentum in the air
+        if (!grounded(f) || f.st === 'down' || f.st === 'ko') {
+          if (f.st !== 'thrown' && f.st !== 'rushed' && f.st !== 'throwing') f.x += f.vx * dt;
+          if (grounded(f)) f.vx *= Math.pow(0.002, dt);
+        } else if (f.vx) {
+          f.x += f.vx * dt;
+          f.vx *= Math.pow(0.0008, dt);
+          if (Math.abs(f.vx) < 0.05) f.vx = 0;
+        }
+        // gravity + landing
+        if (gravity) {
+          f.vy -= GRAV * dt;
+          f.y += f.vy * dt;
+          if (f.y <= 0) {
+            const hard = f.vy < -4;
+            f.y = 0;
+            f.vy = 0;
+            if (f.st === 'air' || (f.st === 'attack' && (f.move === 'jp' || f.move === 'jk'))) {
+              f.st = 'stand';
+              f.move = null;
+              f.vx = 0;
+              dust(f.x, 6);
+            } else if ((f.st === 'down' || f.st === 'ko') && hard) {
+              dust(f.x, 16);
+              sound.playThunk(0.6);
+              feel.kick(0.3);
+            }
+          }
+        }
+      };
+
+      /** Runs the current move; returns whether gravity applies. */
+      const runMove = (f: Fighter, o: Fighter, c: Ctrl, dt: number) => {
+        const mv = f.move!;
+        const m = MV[mv];
+        const t = f.t;
+        // cancels: a move that connected goes straight into the next one
+        const next = wanted(f, c);
+        if (next && f.connected && CHAIN[mv]?.includes(next) && t >= m.start) {
+          start(f, next, c);
+          return true;
+        }
+        switch (mv) {
+          case 'jab':
+          case 'heavy':
+          case 'cjab':
+          case 'sweep':
+            if (mv === 'heavy' && t < m.start + m.active * 0.5) f.x += f.face * 1.1 * dt;
+            if (!f.connected && t >= m.start && t <= m.start + m.active) tryHit(f, o, mv);
+            break;
+          case 'jp':
+          case 'jk':
+            if (!f.connected && t >= m.start && t <= m.start + m.active) tryHit(f, o, mv);
+            return true;
+          case 'fireball':
+            if (!f.fired && t >= m.start) {
+              f.fired = true;
+              throwBall(f);
+            }
+            break;
+          case 'upper':
+            if (!f.launched && t >= m.start) {
+              f.launched = true;
+              f.vy = 10;
+              f.vx = f.face * 1.4;
+              f.y = 0.02;
+              sound.playWhiff();
+            }
+            if (f.launched && !f.connected && t <= m.start + m.active) tryHit(f, o, mv);
+            // landing recovery (long if it whiffed — punish it!)
+            if (f.launched && grounded(f) && t > m.start + 0.1 && t > m.start + m.active + (f.connected ? 0.12 : m.rec)) {
+              f.st = 'stand';
+              f.move = null;
+              f.vx = 0;
+              f.aura.visible = false;
+            }
+            return true;
+          case 'spin':
+            if (t >= m.start && t <= m.start + m.active) {
+              f.y += (0.85 - f.y) * Math.min(1, dt * 14);
+              f.vy = 0;
+              f.x += f.face * 3.2 * dt;
+              f.hitT -= dt;
+              if (f.hitT <= 0 && f.hits < 3 && hittable(o) && Math.abs(o.x - f.x) < m.range && o.y < 1.6) {
+                f.connected = true;
+                f.hitT = 0.19;
+                land(f, o, 'spin');
+              }
+              if (Math.random() < 0.6) particles.emit(new THREE.Vector3(f.x, f.y + 0.6, 0.2), f.me ? 0x7dd3fc : 0xfdba74, { count: 2, speed: 2, life: 0.25, gravity: 0 });
+              return false;
+            }
+            break;
+          case 'throw':
+            if (!f.fired && t >= m.start) {
+              f.fired = true;
+              if (Math.abs(o.x - f.x) < m.range && grounded(o) && hittable(o)) {
+                f.st = 'throwing';
+                f.t = 0;
+                o.st = 'thrown';
+                o.t = 0;
+                o.move = null;
+                f.connected = true;
+                sound.playWhiff();
+                popups.current?.pop('THROW!', ...xy(o.x, 2.6), { color: '#fde68a', size: 'md' });
+                return false;
+              }
+            }
+            break;
+          case 'super':
+            if (t >= m.start && t <= m.start + m.active) {
+              f.x += f.face * 7.5 * dt;
+              if (Math.random() < 0.8) particles.emit(new THREE.Vector3(f.x - f.face * 0.3, 1.2, 0.2), f.me ? 0xc4b5fd : 0xfda4af, { count: 3, speed: 1.5, life: 0.3, gravity: 0 });
+              if (!f.connected && Math.abs(o.x - f.x) < m.range && hittable(o) && o.y < 1.2) {
+                f.connected = true;
+                const guarded = (o.st === 'stand' || o.st === 'crouch' || o.st === 'blockstun') && o.guard && Math.sign(f.x - o.x) === o.face;
+                if (guarded) land(f, o, 'super');
+                else {
+                  // the rush connects: cinematic combo
+                  f.st = 'rush';
+                  f.t = 0;
+                  rushN = 0;
+                  o.st = 'rushed';
+                  o.t = 0;
+                  o.move = null;
+                  focus = f;
+                  focusT = 1.4;
+                }
+              }
+            }
+            break;
+        }
+        if (f.st === 'attack' && t >= m.start + m.active + m.rec && grounded(f)) {
+          f.st = c.y < 0 ? 'crouch' : 'stand';
+          f.move = null;
+          f.aura.visible = false;
+        }
+        return true;
+      };
+
+      let rushN = 0; // rush hits landed so far (only one super can be running)
+      const stepRush = (f: Fighter, o: Fighter) => {
+        o.x = f.x + f.face * 0.95;
+        o.y = 0;
+        const due = RUSH_HITS.filter((h) => h <= f.t).length;
+        while (rushN < due) {
+          rushN += 1;
+          o.st = 'hitstun'; // counted as a combo hit, can't be blocked
+          land(f, o, 'super', { dmg: 4 });
+          if ((o.st as St) === 'ko') break;
+          o.st = 'rushed';
+          o.y = 0;
+          o.vy = 0;
+          f.x += f.face * 0.12;
+        }
+        if (o.st !== 'ko' && f.t >= RUSH_FINAL && rushN === RUSH_HITS.length) {
+          rushN += 1;
+          o.st = 'hitstun';
+          land(f, o, 'super', { dmg: 18, final: true });
+        } else if (o.st !== 'ko') return;
+        // finish: rise into an uppercut
+        f.st = 'attack';
+        f.move = 'upper';
+        f.t = MV.upper.start;
+        f.launched = true;
+        f.connected = true;
+        f.vy = 8;
+        f.vx = f.face * 0.6;
+        f.y = 0.02;
+        f.aura.visible = false;
+        slowT = Math.max(slowT, 0.6);
+        timeScale = Math.min(timeScale, 0.35);
+      };
+
+      const keepApart = (a: Fighter, b: Fighter) => {
+        const skip = (f: Fighter) => ['thrown', 'throwing', 'rush', 'rushed'].includes(f.st);
+        if (!skip(a) && !skip(b)) {
+          const dx = b.x - a.x;
+          const ad = Math.abs(dx);
+          if (ad < 1.0 && Math.abs(a.y - b.y) < 1.4) {
+            const push = (1.0 - ad) / 2;
+            const s = Math.sign(dx) || (a.face > 0 ? 1 : -1);
+            a.x -= s * push;
+            b.x += s * push;
+          }
+        }
+        for (const f of [a, b]) f.x = THREE.MathUtils.clamp(f.x, -HALF, HALF);
+        const sep = b.x - a.x;
+        if (Math.abs(sep) > MAX_SEP) {
+          const over = (Math.abs(sep) - MAX_SEP) / 2;
+          a.x += Math.sign(sep) * over;
+          b.x -= Math.sign(sep) * over;
+        }
+      };
+
+      // ================= the opponent's brain (seeded) =================
+      const COMBOS: Act[][][] = [
+        [['jab'], ['heavy'], ['cjab']],
+        [['jab', 'jab'], ['heavy'], ['cjab', 'sweep']],
+        [
+          ['jab', 'jab', 'heavy'],
+          ['cjab', 'sweep'],
+          ['heavy', 'fireball'],
+        ],
+        [
+          ['jab', 'heavy', 'fireball'],
+          ['cjab', 'cjab', 'sweep'],
+          ['jab', 'jab', 'upper'],
+        ],
+        [
+          ['jab', 'jab', 'heavy', 'fireball'],
+          ['cjab', 'heavy', 'upper'],
+          ['heavy', 'spin'],
+        ],
+        [
+          ['jab', 'jab', 'heavy', 'spin'],
+          ['cjab', 'cjab', 'heavy', 'upper'],
+          ['jab', 'heavy', 'fireball'],
+        ],
+      ];
+      const pickCombo = () => {
+        const set = COMBOS[Math.min(level, COMBOS.length - 1)];
+        return [...set[Math.floor(rng() * set.length)]];
+      };
+      const aiCtrl = (f: Fighter, dt: number): Ctrl => {
+        const c: Ctrl = { ...NO_CTRL };
+        if (!fighting || f.st === 'ko' || f.st === 'win') return c;
+        const L = level;
+        const dx = me.x - f.x;
+        const d = Math.abs(dx);
+        const tw = Math.sign(dx) || f.face;
+        const react = Math.max(0.06, 0.22 - L * 0.022);
+        const blockP = Math.min(0.78, 0.16 + L * 0.085);
+        const readP = Math.min(0.92, 0.45 + L * 0.065);
+        const aaP = Math.min(0.75, 0.05 + L * 0.1);
+        // sees your attack coming (after a human-ish reaction time)
+        const pAtk = me.st === 'attack' && !!me.move && me.move !== 'throw' && me.move !== 'fireball';
+        if (pAtk && !ai.sawAtk && me.t > react && d < 2.4) {
+          ai.sawAtk = true;
+          if (rng() < blockP) {
+            const low = MV[me.move!].height === 'low';
+            ai.guardLow = rng() < readP ? low : !low;
+            ai.guardT = 0.42;
+            ai.plan = [];
+          }
+        }
+        if (!pAtk) ai.sawAtk = false;
+        // sees your jump
+        const pAir = me.y > 0.35 && me.st !== 'down' && me.st !== 'ko';
+        if (pAir && !ai.sawJump) {
+          ai.sawJump = true;
+          if (d < 2.8 && Math.sign(me.vx) === -tw && rng() < aaP) {
+            ai.plan = ['upper'];
+            ai.guardT = 0;
+          } else if (rng() < blockP) {
+            ai.guardT = 0.7;
+            ai.guardLow = false;
+          }
+        }
+        if (!pAir) ai.sawJump = false;
+        // fireballs coming at him
+        const fb = balls.find((b) => b.alive && b.owner === me && Math.sign(f.x - b.x) === b.dir && Math.abs(f.x - b.x) < 2.8);
+        if (fb && !ai.sawBall) {
+          ai.sawBall = true;
+          const r = rng();
+          if (L >= 3 && r < 0.25) ai.plan = ['spin'];
+          else if (r < 0.25 + L * 0.06) ai.plan = ['jumpin', 'jk'];
+          else if (r < 0.65 + L * 0.04) {
+            ai.guardT = 0.8;
+            ai.guardLow = false;
+          }
+        }
+        if (!fb) ai.sawBall = false;
+        // punishes your whiffs
+        if (me.st === 'attack' && me.move && !me.connected && me.t > MV[me.move].start + MV[me.move].active && d < 1.7 && ai.plan.length === 0 && rng() < Math.min(0.9, 0.1 + L * 0.13) * dt * 12) {
+          ai.plan = pickCombo();
+          ai.guardT = 0;
+        }
+        if (ai.guardT > 0) {
+          ai.guardT -= dt;
+          c.guard = true;
+          c.y = ai.guardLow ? -1 : 0;
+          c.x = -tw;
+          return c;
+        }
+        ai.think -= dt;
+        if (ai.think <= 0 && ai.plan.length === 0) {
+          ai.think = Math.max(0.14, 0.46 - L * 0.04) * (0.7 + rng() * 0.6);
+          const aggro = Math.min(0.88, 0.36 + L * 0.07);
+          const zoneP = Math.min(0.45, 0.12 + L * 0.05);
+          ai.moveX = 0;
+          const r = rng();
+          if (d > 3.0) {
+            if (r < zoneP) ai.plan = ['fireball'];
+            else if (L >= 2 && r < zoneP + 0.12) ai.plan = ['jumpin', 'jk'];
+            else ai.moveX = rng() < aggro + 0.1 ? tw : 0;
+          } else if (d > 1.6) {
+            if (r < zoneP * 0.7) ai.plan = ['fireball'];
+            else if (r < zoneP * 0.7 + 0.14 && d < 1.85) ai.plan = ['sweep'];
+            else if (L >= 3 && r < zoneP * 0.7 + 0.24) ai.plan = ['spin'];
+            else if (L >= 1 && r < zoneP * 0.7 + 0.32) ai.plan = ['jumpin', rng() < 0.5 ? 'jk' : 'jp'];
+            else if (r < 0.9) ai.moveX = rng() < aggro ? tw : -tw;
+          } else if (f.meter >= 100 && L >= 2 && rng() < 0.55) ai.plan = ['heavy', 'super'];
+          else if (rng() < 0.12 + L * 0.03) ai.plan = ['throw'];
+          else if (rng() < aggro) ai.plan = pickCombo();
+          else if (rng() < 0.5) ai.moveX = -tw;
+          else {
+            ai.guardT = 0.35;
+            ai.guardLow = rng() < 0.5;
+          }
+        }
+        // carry out the plan, hit-confirming strings (it stops when a hit whiffs)
+        if (ai.plan.length) {
+          const a = ai.plan[0];
+          if (a === 'jk' || a === 'jp') {
+            if (f.st === 'air') {
+              if (f.vy < 2 && d < 2.2) {
+                c.k = a === 'jk';
+                c.p = a === 'jp';
+                ai.plan.shift();
+              }
+            } else if (neutral(f) && f.t > 0.05) ai.plan = []; // landed without it
+          } else if (f.st === 'attack' && !f.connected && f.move && f.t > MV[f.move].start + MV[f.move].active) ai.plan = [];
+          else if (neutral(f) || (f.st === 'attack' && f.connected && !!f.move && !!CHAIN[f.move]?.includes(a as Move))) {
+            if (a === 'jumpin') {
+              if (neutral(f)) {
+                c.y = 1;
+                c.x = tw;
+                ai.plan.shift();
+              }
+            } else if (a === 'throw') {
+              c.x = tw;
+              if (d < MV.throw.range) {
+                c.p = true;
+                ai.plan.shift();
+              } else if (rng() < dt * 1.5) ai.plan.shift();
+            } else {
+              if (a === 'jab') c.p = true;
+              else if (a === 'cjab') {
+                c.p = true;
+                c.y = -1;
+              } else if (a === 'heavy') c.k = true;
+              else if (a === 'sweep') {
+                c.k = true;
+                c.y = -1;
+              } else c.sp = a as Special;
+              ai.plan.shift();
+            }
+          }
+          return c;
+        }
+        c.x = ai.moveX;
+        if (d < 1.05 && ai.moveX === tw) c.x = 0;
+        return c;
+      };
+
+      // ================= your controls =================
+      /** Was this stick motion done just now? Its last direction within 0.6 s, the whole motion within `span`. */
+      const seen = (seq: number[], span: number) => {
+        let k = seq.length - 1;
+        let lastT = -1;
+        for (let i = hist.length - 1; i >= 0 && k >= 0; i--) {
+          const h = hist[i];
+          if (lastT < 0) {
+            if (clock - h.t > 0.6) return false;
+          } else if (lastT - h.t > span) return false;
+          if (h.n === seq[k]) {
+            if (lastT < 0) lastT = h.t;
+            k -= 1;
+          }
+        }
+        return k < 0;
+      };
+      const myCtrl = (): Ctrl => {
+        const inp = input.current;
+        const x = THREE.MathUtils.clamp(inp.sx + (inp.kr ? 1 : 0) - (inp.kl ? 1 : 0), -1, 1);
+        let y = THREE.MathUtils.clamp(inp.sy + (inp.ku ? 1 : 0) - (inp.kd ? 1 : 0), -1, 1);
+        const guard = inp.block || inp.kblock;
+        if (guard) y = Math.min(0, y);
+        const c: Ctrl = { x, y, p: clock - inp.p < BUF, k: clock - inp.k < BUF, guard, sp: clock - inp.spT < BUF ? inp.sp : null, motion: false };
+        // stick history → dashes and motion inputs. Direction changes are queued as they happen
+        // (not sampled per frame), so quick motions register even when the frame rate dips.
+        const face = facingTo(me, foe);
+        const pushDir = (n: number, at: number) => {
+          if (n === lastN) return;
+          hist.push({ n, t: at });
+          if (hist.length > 14) hist.shift();
+          if ((n === 6 || n === 4) && hist.length >= 3) {
+            const a = hist[hist.length - 3];
+            const b = hist[hist.length - 2];
+            if (a.n === n && b.n === 5 && at - a.t < 0.28 && neutral(me) && fighting) {
+              me.st = 'dash';
+              me.t = 0;
+              me.dashDir = n === 6 ? face : -face;
+              dust(me.x, 8);
+              sound.playSwish();
+            }
+          }
+          lastN = n;
+        };
+        for (const d of inp.dirs) pushDir(5 + d.x * face + d.y * 3, d.t);
+        inp.dirs.length = 0;
+        pushDir(5 + x * face + y * 3, clock);
+        if (!c.sp && (c.p || c.k)) {
+          let sp: Special | null = null;
+          if (c.p && me.meter >= 100 && seen([2, 3, 6, 2, 3, 6], 1.0)) sp = 'super';
+          else if (c.p && lastN !== 6 && seen([6, 2, 3], 0.6)) sp = 'upper'; // ends down-forward (so a fireball from walking forward isn't read as one)
+          else if (c.p && seen([2, 3, 6], 0.6)) sp = 'fireball';
+          else if (c.k && seen([2, 1, 4], 0.6)) sp = 'spin';
+          if (sp && !(sp === 'fireball' && balls.some((b) => b.alive && b.owner === me))) {
+            c.sp = sp;
+            c.motion = true;
+            c.p = false;
+            c.k = false;
+          }
+        }
+        return c;
+      };
+      const consumeInputs = () => {
+        const inp = input.current;
+        inp.p = -9;
+        inp.k = -9;
+        inp.spT = -9;
+        inp.sp = null;
+        hist.length = 0;
+      };
+
+      // ================= drawing =================
+      const nearArm = (f: Fighter) => (f.face > 0 ? f.inst.leftArm : f.inst.rightArm);
+      const farArm = (f: Fighter) => (f.face > 0 ? f.inst.rightArm : f.inst.leftArm);
+      const nearLeg = (f: Fighter) => (f.face > 0 ? f.inst.leftLeg : f.inst.rightLeg);
+      const farLeg = (f: Fighter) => (f.face > 0 ? f.inst.rightLeg : f.inst.leftLeg);
+      const threatened = (f: Fighter) => Math.abs(other(f).x - f.x) < 3 || balls.some((b) => b.alive && b.owner !== f);
+      const P: Pose = { ...POSE0 };
+      const drawFighter = (f: Fighter, t: number, dt: number) => {
+        const a = f.inst;
+        a.updateAnimation(t, 'idle', dt);
+        Object.assign(P, POSE0);
+        const bounce = Math.sin(t * 6.5 + (f.me ? 0 : 1.7));
+        P.drop = 0.03 + bounce * 0.03;
+        P.na += bounce * 0.05;
+        let rate = 16;
+        let spin = 0;
+        f.wind.visible = false;
+        const m = f.move ? MV[f.move] : null;
+        const prog = m ? THREE.MathUtils.clamp((f.t - m.start) / Math.max(0.01, m.active), 0, 1) : 0;
+        const ext = m ? (f.t < m.start ? f.t / m.start : f.t < m.start + m.active + 0.06 ? 1 : Math.max(0, 1 - (f.t - m.start - m.active - 0.06) / Math.max(0.08, m.rec))) : 0;
+        const crouchPose = () => {
+          P.nl = -1.05;
+          P.fl = 0.95;
+          P.drop = 0.3;
+          P.tor = 0.5;
+          P.na = -1.5;
+          P.fa = -1.2;
+        };
+        const guardPose = () => {
+          P.na = -2.25;
+          P.ni = 0.85;
+          P.fa = -2.0;
+          P.fi = 0.9;
+          P.tor = 0.05;
+          P.lean = 0.08;
+        };
+        switch (f.st) {
+          case 'stand':
+            if (f.guard && threatened(f)) guardPose();
+            else if (f.guard || Math.abs(f.vx) > 0.1) {
+              P.nl = -0.35 + Math.sin(t * 10) * 0.4;
+              P.fl = 0.35 - Math.sin(t * 10) * 0.4;
+            }
+            break;
+          case 'crouch':
+            crouchPose();
+            if (f.guard && threatened(f)) {
+              P.na = -2.0;
+              P.ni = 0.85;
+              P.fa = -1.8;
+              P.fi = 0.9;
+            }
+            break;
+          case 'dash':
+            P.tor = f.dashDir === f.face ? 0.55 : -0.3;
+            P.nl = -0.9;
+            P.fl = 0.7;
+            break;
+          case 'air':
+            P.nl = -1.3;
+            P.fl = -0.5;
+            P.drop = -0.05;
+            P.tor = 0.25;
+            spin = f.vx !== 0 && f.t < 0.55 ? -f.t * 11.4 : 0; // a flip on forward/back jumps
+            break;
+          case 'hitstun': {
+            const k = Math.min(1, Math.max(0, f.stun / 0.4));
+            if (f.lowHit) {
+              P.tor = 0.7 * k;
+              P.nl = -0.6;
+            } else {
+              P.lean = 0.42 * k;
+              P.tor = -0.35 * k;
+            }
+            P.na = -0.4;
+            P.fa = -0.3;
+            P.ni = 0.1;
+            P.fi = 0.1;
+            rate = 30;
+            break;
+          }
+          case 'blockstun':
+            if (f.crouchHold) crouchPose();
+            guardPose();
+            if (f.crouchHold) P.drop = 0.3;
+            P.lean = 0.16;
+            rate = 30;
+            break;
+          case 'down':
+          case 'ko':
+            P.lean = Math.min(1.5, 0.3 + f.t * 5);
+            P.na = -2.8;
+            P.fa = -2.6;
+            P.ni = -0.4;
+            P.fi = -0.4;
+            P.nl = -0.3;
+            P.fl = 0.1;
+            P.tor = -0.2;
+            rate = 10;
+            break;
+          case 'rise':
+            P.lean = 1.5 * Math.max(0, 1 - f.t / 0.38);
+            P.nl = -0.8;
+            P.fl = 0.6;
+            rate = 20;
+            break;
+          case 'thrown':
+            P.lean = 1.2 + f.t * 5;
+            P.na = -2.6;
+            P.fa = -2.6;
+            rate = 30;
+            break;
+          case 'throwing': {
+            const p = Math.min(1, f.t / 0.6);
+            P.na = -1.6 - p * 1.3;
+            P.fa = -1.6 - p * 1.3;
+            P.ni = 0.3;
+            P.fi = 0.3;
+            P.lean = -0.2 + p * 0.55;
+            P.tor = -0.3 * p;
+            rate = 26;
+            break;
+          }
+          case 'rush': {
+            const alt = Math.floor(f.t * 16) % 2 === 0;
+            P.na = alt ? -1.65 : -0.7;
+            P.fa = alt ? -0.7 : -1.65;
+            P.ni = alt ? 0.15 : 0.5;
+            P.fi = alt ? 0.5 : 0.15;
+            P.tor = 0.45;
+            P.nl = -0.5;
+            P.fl = 0.5;
+            rate = 40;
+            if (Math.random() < 0.5) particles.emit(new THREE.Vector3(f.x + f.face * 0.75, 1.45, 0.3), 0xc4b5fd, { count: 2, speed: 3, life: 0.2, gravity: 0 });
+            break;
+          }
+          case 'rushed':
+            P.lean = 0.3 + Math.sin(f.t * 40) * 0.1;
+            P.tor = -0.3;
+            P.na = -0.3;
+            P.fa = -0.3;
+            rate = 40;
+            break;
+          case 'win': {
+            const pump = Math.sin(f.t * 8) > 0;
+            P.na = pump ? -3.05 : -2.6;
+            P.ni = 0.1;
+            P.fa = -0.5;
+            P.tor = -0.1;
+            break;
+          }
+          case 'attack':
+            rate = 34;
+            switch (f.move) {
+              case 'jab':
+                P.na = -1.0 - ext * 0.65;
+                P.ni = 0.6 - ext * 0.5;
+                P.tor = 0.12 + ext * 0.22;
+                P.fa = -1.1;
+                break;
+              case 'cjab':
+                crouchPose();
+                P.na = -1.5 - ext * 0.12;
+                P.ni = 0.1;
+                break;
+              case 'heavy':
+                P.nl = -0.35 - ext * 1.3;
+                P.fl = 0.35 + ext * 0.15;
+                P.lean = ext * 0.32;
+                P.tor = -0.1;
+                P.na = -0.7;
+                P.fa = -0.5;
+                P.ni = -0.25;
+                P.fi = -0.25;
+                spin = -ext * 0.5;
+                break;
+              case 'sweep':
+                crouchPose();
+                P.drop = 0.42;
+                P.nl = -1.05 - ext * 0.45;
+                P.tor = 0.6;
+                spin = -ext * 0.9;
+                break;
+              case 'jp':
+                P.na = -1.25 - ext * 0.15;
+                P.ni = 0.1;
+                P.nl = -1.3;
+                P.fl = -0.4;
+                P.tor = 0.35;
+                break;
+              case 'jk':
+                P.nl = -1.25;
+                P.fl = -0.35;
+                P.lean = ext * 0.35;
+                P.na = -0.6;
+                P.fa = -0.5;
+                break;
+              case 'fireball': {
+                const charge = f.t < MV.fireball.start;
+                P.na = charge ? -0.35 : -1.62;
+                P.fa = P.na;
+                P.ni = charge ? 0.7 : 0.28;
+                P.fi = P.ni;
+                P.tor = charge ? -0.15 : 0.32;
+                P.nl = -0.6;
+                P.fl = 0.6;
+                P.drop = 0.1;
+                if (charge && Math.random() < 0.7) particles.emit(new THREE.Vector3(f.x - f.face * 0.2, 1.1, 0.4), f.me ? 0x7dd3fc : 0xfdba74, { count: 1, speed: 0.6, life: 0.25, gravity: -2 });
+                break;
+              }
+              case 'upper':
+                if (!f.launched) {
+                  crouchPose();
+                  P.drop = 0.25;
+                } else {
+                  P.na = -3.05;
+                  P.ni = 0.05;
+                  P.fa = -0.5;
+                  P.nl = -0.9;
+                  P.fl = 0.25;
+                  P.tor = -0.1;
+                  spin = f.vy > 0 ? f.t * 14 : 0;
+                  if (f.vy > 0 && Math.random() < 0.9) particles.emit(new THREE.Vector3(f.x + f.face * 0.25, f.y + 2.2, 0.3), 0xfb923c, { count: 2, speed: 1.2, life: 0.3, gravity: -3 });
+                }
+                break;
+              case 'spin':
+                if (f.t >= MV.spin.start && f.t <= MV.spin.start + MV.spin.active) {
+                  f.spinA += dt * 20;
+                  spin = f.spinA;
+                  f.wind.visible = true;
+                  f.wind.rotation.z = f.spinA * 0.7;
+                  f.wind.scale.setScalar(1 + Math.sin(t * 30) * 0.08);
+                }
+                P.nl = -1.57;
+                P.fl = 0.15;
+                P.na = -1.2;
+                P.fa = -1.2;
+                P.ni = -1.1;
+                P.fi = -1.1;
+                P.drop = -0.05;
+                break;
+              case 'throw':
+                P.na = -1.55;
+                P.fa = -1.55;
+                P.ni = 0.35;
+                P.fi = 0.35;
+                P.tor = 0.25;
+                break;
+              case 'super':
+                P.tor = 0.55;
+                P.na = -1.7;
+                P.fa = -0.8;
+                P.nl = -0.8;
+                P.fl = 0.8;
+                break;
+            }
+            // fist / foot streaks during the active frames
+            if ((f.move === 'jab' || f.move === 'heavy' || f.move === 'jk' || f.move === 'jp' || f.move === 'sweep') && prog > 0 && prog < 1 && Math.random() < 0.85) {
+              const lim = f.move === 'heavy' || f.move === 'jk' || f.move === 'sweep' ? nearLeg(f) : nearArm(f);
+              lim.localToWorld(tmpV.set(0, -0.6, 0));
+              particles.emit(tmpV.clone(), 0xfffbeb, { count: 1, speed: 0.3, life: 0.14, gravity: 0, size: 0.6 });
+            }
+            break;
+        }
+        // ease into the pose
+        const k = 1 - Math.exp(-dt * rate);
+        const cur = f.pose;
+        (Object.keys(cur) as (keyof Pose)[]).forEach((key) => (cur[key] += (P[key] - cur[key]) * k));
+        const na = nearArm(f);
+        const side = na === a.leftArm ? 1 : -1; // arms swing inward with opposite z on each side
+        na.rotation.set(cur.na, 0, cur.ni * side);
+        farArm(f).rotation.set(cur.fa, 0, -cur.fi * side);
+        nearLeg(f).rotation.set(cur.nl, 0, 0);
+        farLeg(f).rotation.set(cur.fl, 0, 0);
+        a.torso.rotation.x = cur.tor;
+        a.group.position.y = -cur.drop * SCALE;
+        const h = f.holder;
+        h.position.set(f.x, f.y, 0);
+        const baseY = f.face > 0 ? Math.PI / 2 - 0.3 : -Math.PI / 2 + 0.3;
+        if (spin && f.st !== 'air') h.rotation.y = baseY + spin * f.face;
+        else {
+          let dy = baseY - h.rotation.y;
+          dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+          h.rotation.y += dy * Math.min(1, dt * 18);
+          if (f.move !== 'spin') f.spinA = 0;
+        }
+        // lean back about the feet; jump flips roll the body
+        const wantZ = f.face * cur.lean + (f.st === 'air' ? spin * Math.sign(f.vx || 1) : 0);
+        h.rotation.z = f.st === 'air' && spin ? wantZ : h.rotation.z + (wantZ - h.rotation.z) * Math.min(1, dt * rate);
+        if ((f.st === 'hitstun' || f.st === 'rushed') && hitStop > 0) h.position.x += (Math.random() - 0.5) * 0.08;
+        a.group.visible = !(f.invul > 0 && f.st === 'rise' && Math.floor(t * 20) % 2 === 1);
+        if (f.aura.visible) {
+          (f.aura.material as THREE.SpriteMaterial).opacity = 0.55 + Math.sin(t * 30) * 0.2;
+          f.aura.scale.set(3.2 + Math.sin(t * 12) * 0.2, 3.6, 1);
+        }
+      };
+
+      // ================= start / keyboard =================
       const reset = () => {
         rng = mulberry32(seedRef.current ?? randomSeed());
         book = new ScoreBook();
         level = 0;
         me.meter = 0;
-        clock = 0;
+        // test builds only: start with a full super meter (lets the e2e/screenshot scripts check the super)
+        if (process.env.NEXT_PUBLIC_RA_TEST_AUTH === '1') {
+          try {
+            if (localStorage.getItem('ra.clash.fullMeter')) me.meter = 100;
+          } catch {}
+        }
         particles.clear();
-        input.current = { left: false, right: false, block: false, jump: false, attack: null };
-        beginFight();
+        Object.assign(input.current, { sx: 0, sy: 0, kl: false, kr: false, ku: false, kd: false, block: false, kblock: false, p: -9, k: -9, sp: null, spT: -9, dirs: [] });
+        pushHud({ ...INITIAL_HUD }, true);
+        beginMatch();
       };
-
-      const endRun = (why: string) => {
-        playing = false;
-        fighting = false;
-        sound.playLose();
-        haptic('fail');
-        popups.current?.banner(why, '#f87171');
-        pushHud({ score: book.score }, true);
-        setPhase('over');
-        setTimeout(() => onFinishRef.current(book.score, { maxCombo: level + 1, breakdown: book.breakdown() }), 1700);
-      };
-
-      const fightOver = (playerWon: boolean, ko: boolean) => {
-        fighting = false;
-        if (!foe) return;
-        if (playerWon) {
-          foe.act = ko ? 'ko' : 'hit';
-          me.act = 'win';
-          me.at = 0;
-          const parts: Record<string, number> = {};
-          if (ko) parts.Knockouts = 5;
-          if (!tookDamage) parts['Perfect fights'] = 3;
-          if (Object.keys(parts).length) points(parts, new THREE.Vector3(me.x, 2.4, 0), !tookDamage ? 'jackpot' : 'gold');
-          popups.current?.banner(!tookDamage ? 'PERFECT K.O.!' : ko ? 'K.O.!' : 'YOU WIN ON POINTS', '#86efac');
-          sound.playWin();
-          haptic('big');
-          cheer = 1.5;
-          between = 2.4;
-          afterBetween = () => {
-            level += 1;
-            beginFight();
-          };
-        } else {
-          if (ko) me.act = 'ko';
-          foe.act = 'win';
-          foe.at = 0;
-          between = 0;
-          endRun(ko ? `K.O. · BEATEN BY ${FOES[level % FOES.length].name}` : 'TIME · YOU LOSE ON POINTS');
-        }
-      };
-
-      const spark = (x: number, y: number, color: number, big: boolean) => {
-        particles.emit(new THREE.Vector3(x, y, 0.2), color, { count: big ? 26 : 14, speed: big ? 4.5 : 3, life: big ? 0.5 : 0.35, gravity: 2 });
-      };
-
-      /** att lands (or tries to land) a blow on def. */
-      const strike = (att: Fighter, def: Fighter, kind: Atk) => {
-        if (def.act === 'ko' || !fighting) return;
-        const isMe = att === me;
-        const facingAtt = Math.sign(att.x - def.x) === def.face;
-        const blocked = def.block && facingAtt && def.y < 0.05;
-        let dmg = MOVES[kind].dmg * (isMe ? 1 : 0.75 + level * 0.08);
-        const hx = def.x - att.face * 0.25;
-        const hy = kind === 'kick' ? 1.2 : 1.6;
-        if (blocked) {
-          dmg *= 0.2;
-          def.meter = Math.min(100, def.meter + 4);
-          def.knock = att.face * 1.6;
-          sound.playPunch(kind !== 'punch', true);
-          spark(hx, hy, 0x93c5fd, false);
-          if (isMe) popups.current?.pop('BLOCKED', ...xy(def.x, 2.2), { color: '#93c5fd', size: 'sm' });
-        } else {
-          def.act = 'hit';
-          def.stun = def.stunMax = kind === 'special' ? 0.55 : kind === 'kick' ? 0.34 : 0.26;
-          def.knock = att.face * (kind === 'punch' ? 2.2 : 3.6);
-          def.block = false;
-          att.meter = Math.min(100, att.meter + 12);
-          def.meter = Math.min(100, def.meter + 6);
-          sound.playPunch(kind !== 'punch');
-          spark(hx, hy, kind === 'special' ? 0xfb923c : 0xfde047, kind !== 'punch');
-          feel.kick(kind === 'punch' ? 0.18 : 0.32);
-          hitStop = kind === 'punch' ? 0.04 : 0.07;
-          cheer = Math.max(cheer, 0.5);
-          if (isMe) {
-            const parts: Record<string, number> = { Hits: 1 };
-            if (kind === 'special') parts['Fireball hits'] = 2;
-            chain = clock - lastHitAt < 1.1 ? chain + 1 : 1;
-            lastHitAt = clock;
-            if (chain > 0 && chain % 3 === 0) {
-              parts['3-hit combos'] = 1;
-              popups.current?.banner(`${chain}-HIT COMBO!`, '#fde047');
-              sound.playCombo(chain);
-            }
-            points(parts, new THREE.Vector3(def.x, 2.2, 0), parts['3-hit combos'] ? 'bonus' : kind === 'special' ? 'gold' : undefined);
-            haptic('light');
-          } else {
-            chain = 0;
-            tookDamage = true;
-            haptic('tap');
-            engine.flash(0.12);
-          }
-        }
-        def.hp = Math.max(0, def.hp - dmg);
-        if (def.hp <= 0) {
-          def.act = 'ko';
-          def.at = 0;
-          def.vy = 4;
-          def.knock = att.face * 4;
-          sound.playExplosion(false);
-          feel.kick(0.6);
-          hitStop = 0.25;
-          engine.flash(0.4);
-          fightOver(isMe, true);
-        }
-      };
-      const xy = (x: number, y: number): [number, number] => {
-        const p = engine.toScreen(new THREE.Vector3(x, y, 0));
-        return [p.x, p.y];
-      };
-
-      const throwBall = (f: Fighter) => {
-        const mesh = new THREE.Mesh(ballGeo, f === me ? ballMatP : ballMatO);
-        mesh.position.set(f.x + f.face * 0.65, 1.5, 0);
-        scene.add(mesh);
-        balls.push({ x: f.x + f.face * 0.55, dir: f.face, owner: f, mesh, alive: true });
-        sound.playLaser();
-      };
-
-      // ---------------- per-fighter simulation
-      const stepFighter = (f: Fighter, o: Fighter, c: Ctrl, dt: number) => {
-        const grounded = f.y <= 0 && f.vy <= 0;
-        if (f.act !== 'idle') f.moving = false;
-        if (f.act === 'ko') {
-          f.at += dt;
-          f.x += f.knock * dt;
-          f.knock *= Math.pow(0.05, dt);
-        } else if (f.act === 'win') {
-          f.at += dt;
-        } else if (f.act === 'hit') {
-          f.stun -= dt;
-          f.x += f.knock * dt;
-          f.knock *= Math.pow(0.02, dt);
-          if (f.stun <= 0) f.act = 'idle';
-        } else if (f.act === 'idle') {
-          f.at = 0;
-          f.moving = false;
-          if (grounded) f.face = Math.sign(o.x - f.x) || f.face;
-          f.block = c.block && grounded;
-          if (f.knock) {
-            f.x += f.knock * dt;
-            f.knock *= Math.pow(0.01, dt);
-            if (Math.abs(f.knock) < 0.05) f.knock = 0;
-          }
-          if (!f.block) {
-            const back = c.move !== 0 && Math.sign(c.move) !== f.face;
-            f.x += c.move * (back ? 2.0 : 2.7) * dt;
-            if (c.move && grounded) {
-              f.walk += dt * 11 * Math.sign(c.move) * f.face;
-              f.moving = true;
-            }
-            if (c.jump && grounded) {
-              f.vy = 7.4;
-              f.airKick = false;
-              sound.playJump();
-            }
-            if (c.attack) {
-              const a = c.attack;
-              const canSpecial = a !== 'special' || (f.meter >= 50 && grounded);
-              if (canSpecial && !(a === 'kick' && !grounded && f.airKick)) {
-                if (a === 'special') f.meter -= 50;
-                if (a === 'kick' && !grounded) f.airKick = true;
-                f.act = a;
-                f.at = 0;
-                f.hitDone = false;
-                if (a === 'punch' || a === 'kick') sound.playWhiff();
-              }
-            }
-          }
-        } else {
-          // attacking
-          const m = MOVES[f.act as Atk];
-          f.at += dt;
-          f.block = false;
-          if (f.act === 'special') {
-            if (!f.hitDone && f.at >= m.a0) {
-              f.hitDone = true;
-              throwBall(f);
-            }
-          } else if (!f.hitDone && f.at >= m.a0 && f.at <= m.a1) {
-            const dx = Math.abs(o.x - f.x);
-            const aimOk = Math.sign(o.x - f.x) === f.face || dx < 0.3;
-            const heightOk = f.act === 'kick' ? Math.abs(o.y - f.y) < 1.1 : o.y - f.y < 0.7;
-            if (dx < m.range && aimOk && heightOk && o.act !== 'ko') {
-              f.hitDone = true;
-              strike(f, o, f.act as Atk);
-            }
-          }
-          if (f.at >= m.dur) f.act = 'idle';
-          // a little lunge into the strike
-          if (f.act === 'punch' || f.act === 'kick') f.x += f.face * (f.at < m.a1 ? 0.9 : -0.3) * dt;
-        }
-        // gravity
-        f.vy -= GRAV * dt;
-        f.y += f.vy * dt;
-        if (f.y < 0) {
-          if (f.vy < -3 && f.act !== 'ko') sound.playThunk(0.7);
-          f.y = 0;
-          f.vy = 0;
-          f.airKick = false;
-          if (f.act === 'kick' && f.at > 0.1) f.act = 'idle';
-        }
-      };
-
-      const keepApart = (a: Fighter, b: Fighter) => {
-        const dx = b.x - a.x;
-        const ad = Math.abs(dx);
-        if (ad < 0.9 && Math.abs(a.y - b.y) < 1.5) {
-          const push = (0.9 - ad) / 2;
-          const s = Math.sign(dx) || 1;
-          a.x -= s * push;
-          b.x += s * push;
-        }
-        for (const f of [a, b]) f.x = THREE.MathUtils.clamp(f.x, -HALF, HALF);
-        if (b.x - a.x > MAX_SEP) {
-          const over = (b.x - a.x - MAX_SEP) / 2;
-          a.x += over;
-          b.x -= over;
-        } else if (a.x - b.x > MAX_SEP) {
-          const over = (a.x - b.x - MAX_SEP) / 2;
-          a.x -= over;
-          b.x += over;
-        }
-      };
-
-      // ---------------- the opponent's brain (seeded)
-      const aiCtrl = (f: Fighter, dt: number): Ctrl => {
-        const c: Ctrl = { move: 0, block: false, jump: false, attack: null };
-        if (!fighting || f.act === 'ko') return c;
-        const L = level;
-        const dx = me.x - f.x;
-        const d = Math.abs(dx);
-        // react to your swing (it takes him a moment to see it)
-        const react = Math.max(0.05, 0.19 - L * 0.018);
-        if ((me.act === 'punch' || me.act === 'kick') && !ai.seenAtk && me.at > react && me.at < MOVES[me.act].a1 && d < 1.9) {
-          ai.seenAtk = true; // one read per swing
-          if (rng() < Math.min(0.72, 0.14 + L * 0.08)) ai.blockT = 0.35;
-        }
-        if (me.act !== 'punch' && me.act !== 'kick') ai.seenAtk = false;
-        // fireballs coming at him
-        const incoming = balls.find((b) => b.alive && b.owner === me && Math.sign(f.x - b.x) === b.dir && Math.abs(f.x - b.x) < 2.4);
-        if (incoming && ai.think <= 0) {
-          const r = rng();
-          if (r < 0.22 + L * 0.08) ai.jump = true;
-          else if (r < 0.5 + L * 0.06) ai.blockT = 0.5;
-        }
-        ai.think -= dt;
-        if (ai.think <= 0) {
-          ai.think = Math.max(0.16, 0.44 - L * 0.04) * (0.7 + rng() * 0.6);
-          const aggro = Math.min(0.88, 0.36 + L * 0.07);
-          ai.want = null;
-          if (d > 1.4) {
-            ai.move = rng() < aggro ? Math.sign(dx) : rng() < 0.3 ? -Math.sign(dx) : 0;
-            if (f.meter >= 50 && rng() < 0.18 + L * 0.04) ai.want = 'special';
-          } else {
-            const r = rng();
-            if (r < aggro * 0.55) ai.want = 'punch';
-            else if (r < aggro * 0.9) ai.want = 'kick';
-            else if (r < aggro * 0.9 + 0.15) ai.move = -Math.sign(dx);
-            else ai.move = 0;
-            if (rng() < 0.08 + L * 0.02) ai.jump = true;
-          }
-        }
-        if (ai.blockT > 0) {
-          ai.blockT -= dt;
-          c.block = true;
-          return c;
-        }
-        c.move = ai.move;
-        if (d < 1.0 && ai.move === Math.sign(dx)) c.move = 0;
-        if (ai.want) {
-          c.attack = ai.want;
-          ai.want = null;
-        }
-        if (ai.jump) {
-          c.jump = true;
-          ai.jump = false;
-          if (rng() < 0.5 + L * 0.05) ai.want = 'kick';
-        }
-        return c;
-      };
-
-      // ---------------- drawing a fighter
-      const tmpE = new THREE.Euler();
-      const drawFighter = (f: Fighter, t: number, dt: number) => {
-        const a = f.inst;
-        a.updateAnimation(t, 'idle', dt);
-        const h = f.holder;
-        h.position.set(f.x, f.y, 0);
-        const wantY = f.face > 0 ? Math.PI / 2 - 0.3 : -Math.PI / 2 + 0.3;
-        h.rotation.y += (wantY - h.rotation.y) * Math.min(1, dt * 16);
-        // defaults: a boxer's guard, feet apart
-        let lx = -0.95, rx = -0.75, lz = -0.35, rz = 0.35;
-        let llx = 0.28, rlx = -0.32;
-        let lean = 0;
-        const bob = Math.sin(t * 5.5 + f.face) * 0.025;
-        if (f.act === 'idle' && f.y === 0 && f.moving) {
-          llx = 0.28 + Math.sin(f.walk) * 0.45;
-          rlx = -0.32 - Math.sin(f.walk) * 0.45;
-        }
-        if (f.y > 0.02 && f.act !== 'ko') {
-          llx = -0.9;
-          rlx = -0.6;
-        }
-        if (f.block) {
-          lx = rx = -2.25;
-          lz = -0.7;
-          rz = 0.7;
-          lean = 0.08;
-        }
-        if (f.act === 'punch' || f.act === 'kick' || f.act === 'special') {
-          const m = MOVES[f.act];
-          const p = f.at / m.dur;
-          const ext = p < m.a0 / m.dur ? p / (m.a0 / m.dur) : p < (m.a1 / m.dur) + 0.15 ? 1 : Math.max(0, 1 - (p - m.a1 / m.dur - 0.15) / 0.4);
-          if (f.act === 'punch') {
-            rx = -0.75 - ext * 0.85;
-            rz = 0.35 - ext * 0.3;
-            lean = -ext * 0.1;
-          } else if (f.act === 'kick') {
-            rlx = -0.32 - ext * 1.35;
-            llx = 0.28 + ext * 0.2;
-            lean = ext * 0.3;
-            lx = -0.6;
-            rx = -0.4;
-          } else {
-            lx = rx = -0.9 - ext * 0.7;
-            lz = -0.2;
-            rz = 0.2;
-            lean = -ext * 0.12;
-          }
-        }
-        if (f.act === 'hit') {
-          const k = Math.max(0, f.stun / f.stunMax);
-          lean = 0.45 * k;
-          lx = rx = -0.4;
-        }
-        if (f.act === 'win') {
-          const pump = Math.sin(f.at * 9) > 0;
-          rx = pump ? -3.0 : -2.4;
-          lx = -0.6;
-          rz = 0.15;
-        }
-        if (f.act === 'ko') {
-          lean = Math.min(1.5, f.at * 4.5);
-          lx = rx = -2.6;
-          llx = -0.4;
-          rlx = -0.2;
-        }
-        a.leftArm.rotation.set(lx, 0, lz);
-        a.rightArm.rotation.set(rx, 0, rz);
-        a.leftLeg.rotation.set(llx, 0, 0);
-        a.rightLeg.rotation.set(rlx, 0, 0);
-        // lean back (away from the way he faces) about the feet
-        tmpE.set(0, 0, f.face * lean);
-        h.rotation.z += (tmpE.z - h.rotation.z) * Math.min(1, dt * (f.act === 'ko' ? 6 : 18));
-        a.group.position.y = f.act === 'ko' ? 0 : bob;
-      };
-
       api.current.start = () => {
         reset();
         playing = true;
-        sound.startMusic(0.22);
-        pushHud({ score: 0 }, true);
+        sound.startMusic(0.24);
       };
 
-      // ---------------- keyboard
-      const keys: Record<string, keyof typeof input.current | Atk> = { a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right', w: 'jump', arrowup: 'jump', ' ': 'jump', s: 'block', arrowdown: 'block', j: 'punch', k: 'kick', l: 'special' };
+      const keyHold: Record<string, 'kl' | 'kr' | 'ku' | 'kd' | 'kblock'> = { a: 'kl', arrowleft: 'kl', d: 'kr', arrowright: 'kr', w: 'ku', arrowup: 'ku', s: 'kd', arrowdown: 'kd', l: 'kblock' };
+      const keyPress: Record<string, 'p' | 'k' | Special> = { j: 'p', k: 'k', u: 'fireball', i: 'upper', o: 'spin', ' ': 'super' };
       const onKey = (down: boolean) => (e: KeyboardEvent) => {
-        const k = keys[e.key.toLowerCase()];
-        if (!k) return;
+        const k = e.key.toLowerCase();
+        const h = keyHold[k];
+        const p = keyPress[k];
+        if (!h && !p) return;
         e.preventDefault();
-        if (k === 'left' || k === 'right' || k === 'block') input.current[k] = down;
-        else if (k === 'jump') {
-          if (down && !e.repeat) input.current.jump = true;
-        } else if (down && !e.repeat) input.current.attack = k as Atk;
+        const inp = input.current;
+        if (h) {
+          inp[h] = down;
+          inp.dirs.push({ x: (inp.kr ? 1 : 0) - (inp.kl ? 1 : 0), y: (inp.ku ? 1 : 0) - (inp.kd ? 1 : 0), t: clock });
+        }
+        else if (down && !e.repeat) {
+          if (p === 'p' || p === 'k') inp[p] = clock;
+          else {
+            inp.sp = p;
+            inp.spT = clock;
+          }
+        }
       };
       const kd = onKey(true);
       const ku = onKey(false);
       window.addEventListener('keydown', kd);
       window.addEventListener('keyup', ku);
 
-      // idle preview before the first fight
-      setFoe(0);
-      place();
+      placeFighters();
 
+      // ================= the loop =================
       engine.addUpdate((rawDt, t) => {
-        let dt = Math.min(rawDt, 1 / 30);
+        const real = Math.min(rawDt, 1 / 30);
+        // hit-stop freezes the fight for a few frames; K.O.s and super finishes go slow-mo
+        if (slowT > 0) {
+          slowT -= real;
+          if (slowT <= 0) timeScale = 1;
+        }
+        let dt = real * timeScale;
         if (hitStop > 0) {
-          hitStop -= dt;
-          dt *= 0.08;
+          hitStop -= real;
+          dt = 0;
         }
-        clock += dt;
+        if (freeze > 0) {
+          freeze -= real;
+          dt = 0;
+          if (freeze <= 0) freezeBy = null;
+        }
+        clock += real;
+        input.current.clock = clock;
         if (between > 0) {
-          between -= rawDt;
+          between -= real;
           if (between <= 0 && afterBetween) {
-            const f = afterBetween;
+            const fn = afterBetween;
             afterBetween = null;
-            f();
+            fn();
           }
         }
-        if (!foe) return;
-        const f2 = foe;
-        const inp = input.current;
-        const myCtrl: Ctrl = fighting
-          ? { move: (inp.right ? 1 : 0) - (inp.left ? 1 : 0), block: inp.block, jump: inp.jump, attack: inp.attack }
-          : { move: 0, block: false, jump: false, attack: null };
-        inp.jump = false;
-        inp.attack = null;
-        const foeCtrl = aiCtrl(f2, dt);
-        stepFighter(me, f2, myCtrl, dt);
-        stepFighter(f2, me, foeCtrl, dt);
-        keepApart(me, f2);
 
-        // fireballs
+        if (dt > 0) {
+          const mine = fighting ? myCtrl() : NO_CTRL;
+          const theirs = aiCtrl(foe, dt);
+          step(me, mine, dt);
+          if (me.justStarted) consumeInputs();
+          step(foe, theirs, dt);
+          keepApart(me, foe);
+
+          for (const b of balls) {
+            if (!b.alive) continue;
+            b.x += b.dir * 6.6 * dt;
+            const tgt = other(b.owner);
+            const clash = balls.find((o2) => o2 !== b && o2.alive && o2.owner !== b.owner && Math.abs(o2.x - b.x) < 0.45);
+            if (clash) {
+              spark(b.x, b.y, 0xffffff, 30, 5);
+              ring(b.x, b.y, 0xffffff, 7);
+              impact(b.x, b.y, 0xffffff, 1);
+              sound.playExplosion(false);
+              killBall(b);
+              killBall(clash);
+              continue;
+            }
+            if (Math.abs(b.x - tgt.x) < 0.5 && tgt.y < 0.75 && hittable(tgt)) {
+              killBall(b);
+              land(b.owner, tgt, 'fireball', { special: true });
+              sound.playExplosion(false);
+              continue;
+            }
+            if (Math.abs(b.x) > HALF + 2.5) killBall(b);
+          }
+          for (let i = balls.length - 1; i >= 0; i--) if (!balls[i].alive) balls.splice(i, 1);
+
+          if (fighting && playing) {
+            roundT -= dt;
+            if (roundT <= 0) {
+              roundT = 0;
+              sound.playBuzzer();
+              roundOver(me.hp > foe.hp ? 'me' : 'foe', false);
+            }
+          }
+        }
+
         for (const b of balls) {
-          if (!b.alive) continue;
-          b.x += b.dir * 6.8 * dt;
-          b.mesh.position.set(b.x, 1.5 + Math.sin(t * 20) * 0.03, 0);
-          b.mesh.scale.setScalar(1 + Math.sin(t * 30) * 0.15);
-          if (Math.random() < 0.5) particles.emit(b.mesh.position.clone(), b.owner === me ? 0x67e8f9 : 0xfb923c, { count: 2, speed: 0.6, life: 0.25, gravity: 0 });
-          const target = b.owner === me ? f2 : me;
-          // two fireballs meeting cancel out
-          const other = balls.find((o) => o !== b && o.alive && o.owner !== b.owner && Math.abs(o.x - b.x) < 0.4);
-          if (other) {
-            b.alive = other.alive = false;
-            spark(b.x, 1.5, 0xffffff, true);
-            sound.playExplosion(false);
-            continue;
-          }
-          if (Math.abs(b.x - target.x) < 0.45 && target.y < 0.75 && target.act !== 'ko') {
-            b.alive = false;
-            strike(b.owner, target, 'special');
-          } else if (Math.abs(b.x) > HALF + 2) b.alive = false;
+          b.core.position.set(b.x, b.y + Math.sin(t * 22) * 0.03, 0);
+          b.core.scale.setScalar(1 + Math.sin(t * 34) * 0.12);
+          b.glow.position.copy(b.core.position);
+          b.glow.scale.setScalar(1.3 + Math.sin(t * 20) * 0.15);
+          b.light.position.copy(b.core.position);
+          b.light.intensity = 6;
+          if (dt > 0 && Math.random() < 0.8) particles.emit(b.core.position.clone(), b.owner.me ? 0x7dd3fc : 0xfdba74, { count: 2, speed: 0.7, life: 0.3, gravity: 0 });
         }
-        for (let i = balls.length - 1; i >= 0; i--)
-          if (!balls[i].alive) {
-            scene.remove(balls[i].mesh);
-            balls.splice(i, 1);
-          }
-
-        // the clock
-        if (fighting && playing) {
-          fightT -= dt;
-          if (fightT <= 0) {
-            fightT = 0;
-            fightOver(me.hp > f2.hp, false);
-          }
+        for (const r of rings) {
+          if (!r.m.visible) continue;
+          r.t += real * 4;
+          r.m.scale.setScalar(0.4 + r.t * r.grow * 0.5);
+          r.mat.opacity = Math.max(0, 1 - r.t);
+          if (r.t >= 1) r.m.visible = false;
         }
+        impactLight.intensity *= Math.pow(0.0005, real);
 
-        drawFighter(me, t, dt);
-        drawFighter(f2, t, dt);
+        const poseDt = dt > 0 ? dt : real * 0.12;
+        drawFighter(me, t, poseDt);
+        drawFighter(foe, t, poseDt);
 
-        // crowd
-        cheer = Math.max(0, cheer - rawDt);
-        crowd.forEach((c, i) => {
-          c.position.y = 0.18 + Math.max(0, Math.sin(t * (cheer > 0 ? 14 : 2.5) + i * 1.3)) * (cheer > 0 ? 0.25 : 0.03);
+        // a super darkens the street
+        dim += ((freeze > 0 || me.st === 'rush' || foe.st === 'rush' ? 1 : 0) - dim) * Math.min(1, real * 8);
+        const lit = 1 - dim * 0.75;
+        hemi.intensity = 0.7 * lit;
+        key.intensity = 1.6 * (1 - dim * 0.5);
+        pink.intensity = (18 + Math.sin(t * 3) * 3) * lit;
+        cyan.intensity = (18 + Math.cos(t * 2.6) * 3) * lit;
+        bMat.emissiveIntensity = 0.22 * lit;
+        signMat.opacity = lit;
+
+        cheer = Math.max(0, cheer - real);
+        crowd.forEach((c, i) => (c.position.y = 0.18 + Math.max(0, Math.sin(t * (cheer > 0 ? 14 : 2.5) + i * 1.3)) * (cheer > 0 ? 0.25 : 0.03)));
+
+        // camera: the middle of the fight, pushed in for supers and K.O.s
+        focusT = Math.max(0, focusT - real);
+        if (focusT <= 0) focus = null;
+        const fo = freezeBy ?? focus;
+        const mid = fo ? fo.x : THREE.MathUtils.clamp((me.x + foe.x) / 2, -HALF + 1.5, HALF - 1.5);
+        const off = feel.update(real, t, 0);
+        const kk = Math.min(1, real * (fo ? 7 : 5));
+        camera.position.x += (mid - camera.position.x) * kk;
+        camera.position.z += ((fo ? 4.3 : 6) - camera.position.z) * kk;
+        camera.position.y += ((fo ? 1.5 : 1.6) + off.y - camera.position.y) * kk;
+        camera.lookAt(camera.position.x + off.x, 1.2, 0);
+
+        // health "damage trail" drains after a beat
+        for (const f of [me, foe]) {
+          f.trailT -= real;
+          if (f.trailT <= 0) f.trail += (f.hp - f.trail) * Math.min(1, real * 3);
+          if (f.trail < f.hp) f.trail = f.hp;
+        }
+        pushHud({
+          php: Math.round(me.hp),
+          ptr: Math.round(me.trail),
+          ohp: Math.round(foe.hp),
+          otr: Math.round(foe.trail),
+          pm: Math.round(me.meter),
+          om: Math.round(foe.meter),
+          time: Math.ceil(roundT),
+          combo: foe.comboBy === me ? foe.combo : 0,
+          ocombo: me.comboBy === foe ? me.combo : 0,
         });
-        pink.intensity = 18 + Math.sin(t * 3) * 3;
-        cyan.intensity = 18 + Math.cos(t * 2.6) * 3;
-
-        // camera: follow the middle of the fight
-        const mid = THREE.MathUtils.clamp((me.x + f2.x) / 2, -HALF + 1.6, HALF - 1.6);
-        const off = feel.update(rawDt, t, 0);
-        camera.position.x += (mid - camera.position.x) * Math.min(1, rawDt * 5);
-        camera.position.y = 1.6 + off.y;
-        camera.position.z = 6;
-        camera.lookAt(camera.position.x + off.x, 1.15, 0);
-
-        pushHud({ php: Math.round(me.hp), ohp: Math.round(f2.hp), meter: Math.round(me.meter), time: Math.ceil(fightT) });
       });
 
       return () => {
         window.removeEventListener('keydown', kd);
         window.removeEventListener('keyup', ku);
         api.current = { start: () => {} };
-        input.current = { left: false, right: false, block: false, jump: false, attack: null };
       };
     },
     [stableAvatar],
   );
 
-  const pad = useCallback((k: 'left' | 'right' | 'block' | 'jump' | Atk, down: boolean) => {
+  // ---------------- touch controls
+  const press = useCallback((k: 'p' | 'k' | Special) => {
     const inp = input.current;
-    if (k === 'left' || k === 'right' || k === 'block') inp[k] = down;
-    else if (down) {
-      if (k === 'jump') inp.jump = true;
-      else inp.attack = k;
+    if (k === 'p' || k === 'k') inp[k] = inp.clock;
+    else {
+      inp.sp = k;
+      inp.spT = inp.clock;
     }
-    if (down) haptic('tap');
+    haptic('tap');
   }, []);
-  const btn = 'select-none touch-none rounded-full font-black text-white shadow-lg active:scale-95 transition-transform backdrop-blur border border-white/20 flex items-center justify-center';
-  const ready = hud.meter >= 50;
+  const setBlock = useCallback((v: boolean) => {
+    input.current.block = v;
+    if (v) haptic('tap');
+  }, []);
+  const setStick = useCallback((x: number, y: number) => {
+    const inp = input.current;
+    inp.sx = x;
+    inp.sy = y;
+    inp.dirs.push({ x, y, t: inp.clock });
+    if (inp.dirs.length > 16) inp.dirs.shift();
+  }, []);
+
+  const btn = 'select-none touch-none rounded-full font-black text-white shadow-lg active:scale-90 transition-transform backdrop-blur border border-white/20 flex items-center justify-center leading-none';
+  const superReady = hud.pm >= 100;
 
   return (
     <GameShell
@@ -840,89 +1841,219 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       onStart={startGame}
       score={hud.score}
       chips={
-        <>
-          <span className="px-2 py-0.5 rounded-full bg-black/50 text-pink-200 text-[11px] font-black whitespace-nowrap" data-testid="clash-fight">
-            FIGHT {hud.foe} · ⏱ {hud.time}
-          </span>
-          <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/50 text-[10px] font-black whitespace-nowrap" data-testid="clash-hp">
-            <span className="text-emerald-300">YOU</span>
-            <span className="relative w-10 h-1.5 rounded-full bg-white/15 overflow-hidden">
-              <span className="absolute inset-y-0 left-0 bg-emerald-400 transition-[width]" style={{ width: `${hud.php}%` }} />
-            </span>
-            <span className="relative w-10 h-1.5 rounded-full bg-white/15 overflow-hidden">
-              <span className="absolute inset-y-0 right-0 bg-rose-500 transition-[width]" style={{ width: `${hud.ohp}%` }} />
-            </span>
-            <span className="text-rose-300">{hud.name}</span>
-          </span>
-        </>
+        <span className="px-2 py-0.5 rounded-full bg-black/50 text-pink-200 text-[11px] font-black whitespace-nowrap" data-testid="clash-fight">
+          FIGHT {hud.foe}/{LADDER} · ROUND {hud.round}
+        </span>
       }
       rival={rival}
       match={match}
       onExit={onExit}
       surface={surface}
-      hint="◀ ▶ move · PUNCH · KICK · hold BLOCK"
+      hint="Hold AWAY to block · ↓↘→ + PUNCH = fireball"
       guide={{
-        goal: 'Beat street fighter after fighter. Knock them out — or have more health when the 60 s run out. One loss ends the run.',
+        goal: 'Beat 8 street fighters, best of 3 rounds each. Block, combo, cancel into specials and finish with a super.',
         controls: [
-          { gesture: 'tap', label: 'Punch · Kick' },
-          { gesture: 'swipe-up', label: 'Jump' },
-          { gesture: 'drag', label: 'Hold = move / block' },
+          { gesture: 'drag', label: 'Stick: move · jump · crouch' },
+          { gesture: 'tap', label: 'Punch · Kick · Specials' },
+          { gesture: 'swipe-x', label: 'Hold away = block' },
         ],
         points: [
-          { label: 'Clean hit', value: '1' },
-          { label: 'Fireball hit', value: '+2', tone: 'gold' },
-          { label: 'Every 3-hit combo', value: '+1', tone: 'bonus' },
-          { label: 'Knockout', value: '+5', tone: 'fire' },
-          { label: 'Perfect (no damage)', value: '+3', tone: 'jackpot' },
+          { label: 'Hit', value: '1' },
+          { label: 'Special move hit', value: '+2', tone: 'gold' },
+          { label: 'Special by stick motion', value: '+1', tone: 'bonus' },
+          { label: 'Combo of N hits (3+)', value: '+N−2', tone: 'fire' },
+          { label: 'Super', value: '+5', tone: 'jackpot' },
+          { label: 'K.O. round · perfect', value: '+5 · +3', tone: 'gold' },
+          { label: 'Champion', value: '+20', tone: 'jackpot' },
         ],
-        ends: 'Lose a fight and the run is over',
+        ends: 'Lose a match (2 rounds) and the run is over',
       }}
       tutorial={[
-        { icon: <Hand className="w-6 h-6" />, label: 'Punch fast' },
-        { icon: <Footprints className="w-6 h-6" />, label: 'Kick far' },
-        { icon: <Shield className="w-6 h-6" />, label: 'Hold block' },
-        { icon: <Flame className="w-6 h-6" />, label: 'Fireball' },
+        { icon: <Hand className="w-6 h-6" />, label: 'Jab → kick → cancel' },
+        { icon: <Flame className="w-6 h-6" />, label: '↓↘→ + P' },
+        { icon: <Swords className="w-6 h-6" />, label: 'Hold away = block' },
+        { icon: <Zap className="w-6 h-6" />, label: 'Full meter: SUPER' },
       ]}
-      scoring="Side-view street fight with your own avatar. ◀ ▶ walk, ▲ jumps (kick in the air for a jump kick, jump over fireballs). PUNCH is fast and short, KICK is slower with longer reach. Hold BLOCK to take 80% off a hit from the front. FIRE throws a fireball when your meter is half full — it fills as you land and take hits. Fights last 60 s: knock him out, or have more health left at the bell. Each fighter on the ladder is faster, blocks more and hits harder. Clean hit 1 · fireball hit +2 · every 3-hit combo +1 · KO +5 · perfect fight +3. Keyboard: A/D, W, S, J, K, L. Same ladder for every player."
+      scoring="A classic arcade street fight with your own avatar. Stick: walk, jump (↖↑↗), crouch, tap →→ / ←← to dash, and HOLD AWAY from him to block — crouch-block his sweeps, stand-block his jump-ins (the BLOCK button blocks too). PUNCH jabs (crouching: low jab); right next to him + toward + PUNCH throws him, which beats blocking. KICK is a roundhouse (crouching: a SWEEP that knocks down; in the air: a jump kick). Specials by button or by stick motion (motions score +1): FIREBALL ↓↘→+P, UPPERCUT →↓↘+P (invincible start, great against jumps), WHIRLWIND ↓↙←+K (3 hits, sails over fireballs). A move that connects can cancel into the next: jab, jab, roundhouse, fireball. Hit him while he's starting a move for a COUNTER. Your meter fills as you fight; when full, SUPER unleashes a rushing 7-hit combo. 35 s rounds, best of 3, 8 fighters. Hit 1 · special +2 · motion +1 · N-hit combo +(N−2) · super +5 · K.O. round +5 · perfect +3 · champion +20. Keyboard: WASD, J punch, K kick, L block, U/I/O specials, Space super. Same ladder for every player."
     >
-      {phase === 'playing' && (
-        <div className="absolute inset-x-0 bottom-0 z-30 pointer-events-none pb-[max(env(safe-area-inset-bottom),14px)] px-3 flex items-end justify-between">
-          <div className="pointer-events-auto flex items-end gap-2">
-            <Pad aria-label="Walk left" data-testid="clash-left" className={`${btn} w-16 h-16 bg-white/15 text-2xl`} onDown={() => pad('left', true)} onUp={() => pad('left', false)}>
-              ◀
-            </Pad>
-            <div className="flex flex-col items-center gap-2">
-              <Pad aria-label="Jump" data-testid="clash-jump" className={`${btn} w-14 h-14 bg-white/15 text-xl`} onDown={() => pad('jump', true)} onUp={() => pad('jump', false)}>
-                ▲
-              </Pad>
-              <Pad aria-label="Walk right" data-testid="clash-right" className={`${btn} w-16 h-16 bg-white/15 text-2xl`} onDown={() => pad('right', true)} onUp={() => pad('right', false)}>
-                ▶
-              </Pad>
+      {phase !== 'ready' && (
+        <>
+          {/* fighting HUD: health with a damage trail, round wins, timer, super meters, combo counters */}
+          <div className={`absolute inset-x-0 z-20 pointer-events-none px-2 ${rival ? 'top-[132px]' : 'top-[96px]'}`} data-testid="clash-hud">
+            <div className="flex items-center gap-1.5">
+              <Bar hp={hud.php} trail={hud.ptr} side="left" />
+              <div className="w-10 h-9 shrink-0 rounded-md bg-black/60 border border-white/15 flex items-center justify-center text-lg font-black tabular-nums text-white" data-testid="clash-time">
+                {hud.time}
+              </div>
+              <Bar hp={hud.ohp} trail={hud.otr} side="right" />
             </div>
+            <div className="mt-1 flex items-center justify-between text-[10px] font-black tracking-wider">
+              <span className="flex items-center gap-1 text-emerald-200">
+                YOU <Pips n={hud.pw} />
+              </span>
+              <span className="flex items-center gap-1 text-rose-200">
+                <Pips n={hud.ow} /> {hud.name}
+              </span>
+            </div>
+            <div className="mt-1 flex justify-between">
+              <Meter v={hud.pm} side="left" />
+              <Meter v={hud.om} side="right" />
+            </div>
+            {hud.combo >= 2 && (
+              <div className="absolute left-3 top-[78px] italic font-black text-amber-300 drop-shadow-[0_2px_0_rgba(0,0,0,0.7)]" data-testid="clash-combo">
+                <span className="text-4xl">{hud.combo}</span> <span className="text-sm">HITS</span>
+              </div>
+            )}
+            {hud.ocombo >= 2 && (
+              <div className="absolute right-3 top-[78px] italic font-black text-rose-300 drop-shadow-[0_2px_0_rgba(0,0,0,0.7)]">
+                <span className="text-4xl">{hud.ocombo}</span> <span className="text-sm">HITS</span>
+              </div>
+            )}
           </div>
-          <div className="pointer-events-auto grid grid-cols-2 gap-2">
-            <Pad
-              aria-label="Fireball"
-              data-testid="clash-special"
-              className={`${btn} relative w-16 h-16 text-[11px] overflow-hidden ${ready ? 'bg-orange-500/80 animate-pulse' : 'bg-white/10 text-white/50'}`}
-              onDown={() => pad('special', true)} onUp={() => pad('special', false)}
-            >
-              <span className="absolute inset-x-0 bottom-0 bg-orange-400/40" style={{ height: `${Math.min(100, hud.meter * 2)}%` }} />
-              <span className="relative">FIRE</span>
-            </Pad>
-            <Pad aria-label="Kick" data-testid="clash-kick" className={`${btn} w-16 h-16 bg-sky-500/70 text-xs`} onDown={() => pad('kick', true)} onUp={() => pad('kick', false)}>
-              KICK
-            </Pad>
-            <Pad aria-label="Block" data-testid="clash-block" className={`${btn} w-16 h-16 bg-indigo-500/60 text-[11px]`} onDown={() => pad('block', true)} onUp={() => pad('block', false)}>
-              BLOCK
-            </Pad>
-            <Pad aria-label="Punch" data-testid="clash-punch" className={`${btn} w-16 h-16 bg-rose-500/80 text-xs`} onDown={() => pad('punch', true)} onUp={() => pad('punch', false)}>
-              PUNCH
-            </Pad>
-          </div>
-        </div>
+
+          {phase === 'playing' && (
+            <div className="absolute inset-x-0 bottom-0 z-30 pointer-events-none pb-[max(env(safe-area-inset-bottom),12px)] px-2 flex items-end justify-between">
+              <Stick onChange={setStick} />
+              <div className="pointer-events-auto relative grid grid-cols-3 gap-1.5">
+                {superReady && (
+                  <Pad
+                    aria-label="Super"
+                    data-testid="clash-super"
+                    className={`${btn} absolute -top-14 right-0 w-full h-11 rounded-2xl bg-gradient-to-r from-violet-500 to-fuchsia-500 text-sm animate-pulse shadow-[0_0_20px_#a78bfa]`}
+                    onDown={() => press('super')}
+                    onUp={noop}
+                  >
+                    ⚡ SUPER
+                  </Pad>
+                )}
+                <Pad aria-label="Fireball" data-testid="clash-special" className={`${btn} w-[58px] h-[58px] bg-sky-500/70 text-[10px] flex-col gap-0.5`} onDown={() => press('fireball')} onUp={noop}>
+                  <span className="text-base">🔥</span>FIRE
+                </Pad>
+                <Pad aria-label="Uppercut" data-testid="clash-upper" className={`${btn} w-[58px] h-[58px] bg-orange-500/75 text-[10px] flex-col gap-0.5`} onDown={() => press('upper')} onUp={noop}>
+                  <span className="text-base">⤴</span>UPPER
+                </Pad>
+                <Pad aria-label="Whirlwind kick" data-testid="clash-spin" className={`${btn} w-[58px] h-[58px] bg-teal-500/70 text-[10px] flex-col gap-0.5`} onDown={() => press('spin')} onUp={noop}>
+                  <span className="text-base">🌀</span>SPIN
+                </Pad>
+                <Pad aria-label="Block" data-testid="clash-block" className={`${btn} w-[58px] h-[58px] bg-indigo-500/60 text-[10px]`} onDown={() => setBlock(true)} onUp={() => setBlock(false)}>
+                  BLOCK
+                </Pad>
+                <Pad aria-label="Kick" data-testid="clash-kick" className={`${btn} w-[58px] h-[58px] bg-blue-600/80 text-xs`} onDown={() => press('k')} onUp={noop}>
+                  KICK
+                </Pad>
+                <Pad aria-label="Punch" data-testid="clash-punch" className={`${btn} w-[58px] h-[58px] bg-rose-500/85 text-xs`} onDown={() => press('p')} onUp={noop}>
+                  PUNCH
+                </Pad>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </GameShell>
+  );
+}
+
+const noop = () => {};
+
+function Bar({ hp, trail, side }: { hp: number; trail: number; side: 'left' | 'right' }) {
+  const anchor = side === 'left' ? 'right-0' : 'left-0';
+  const low = hp <= 25;
+  return (
+    <div className="relative flex-1 h-4 rounded-sm bg-black/60 border border-white/25 overflow-hidden -skew-x-12" data-testid={`clash-hp-${side}`}>
+      <div className={`absolute inset-y-0 ${anchor} bg-red-500/90`} style={{ width: `${trail}%` }} />
+      <div className={`absolute inset-y-0 ${anchor} ${low ? 'bg-gradient-to-b from-orange-300 to-orange-500 animate-pulse' : 'bg-gradient-to-b from-yellow-200 to-amber-400'}`} style={{ width: `${hp}%` }} />
+    </div>
+  );
+}
+function Meter({ v, side }: { v: number; side: 'left' | 'right' }) {
+  const full = v >= 100;
+  return (
+    <div className="relative w-[38%] h-1.5 rounded-full bg-black/60 border border-white/15 overflow-hidden">
+      <div className={`absolute inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} ${full ? 'bg-gradient-to-r from-violet-400 to-fuchsia-400 animate-pulse' : 'bg-sky-400'}`} style={{ width: `${v}%` }} />
+    </div>
+  );
+}
+function Pips({ n }: { n: number }) {
+  return (
+    <span className="flex gap-0.5">
+      {[0, 1].map((i) => (
+        <span key={i} className={`w-2 h-2 rounded-full border border-white/40 ${i < n ? 'bg-amber-300 shadow-[0_0_6px_#fcd34d]' : 'bg-black/40'}`} />
+      ))}
+    </span>
+  );
+}
+
+const DIRS: [number, number][] = [
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [-1, -1],
+  [0, -1],
+  [1, -1],
+];
+/** Virtual stick: 8 directions with a dead zone, for walking, jumping, crouching and motion inputs. */
+function Stick({ onChange }: { onChange: (x: number, y: number) => void }) {
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const center = useRef({ x: 0, y: 0 });
+  const last = useRef('0,0');
+  const R = 44;
+  const update = (cx: number, cy: number) => {
+    let dx = cx - center.current.x;
+    let dy = cy - center.current.y;
+    const len = Math.hypot(dx, dy);
+    if (len > R) {
+      dx = (dx / len) * R;
+      dy = (dy / len) * R;
+    }
+    setKnob({ x: dx, y: dy });
+    let x = 0;
+    let y = 0;
+    if (len > 16) [x, y] = DIRS[((Math.round(Math.atan2(-dy, dx) / (Math.PI / 4)) % 8) + 8) % 8];
+    const k = `${x},${y}`;
+    if (k !== last.current) {
+      last.current = k;
+      onChange(x, y);
+    }
+  };
+  const end = () => {
+    setKnob({ x: 0, y: 0 });
+    last.current = '0,0';
+    onChange(0, 0);
+  };
+  return (
+    <div
+      className="pointer-events-auto relative w-[132px] h-[132px] rounded-full bg-white/10 border border-white/20 backdrop-blur touch-none select-none"
+      data-testid="clash-stick"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {}
+        const r = e.currentTarget.getBoundingClientRect();
+        center.current = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        update(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) update(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        e.stopPropagation();
+        end();
+      }}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {['▲', '▶', '▼', '◀'].map((s, i) => (
+        <span key={s} className="absolute text-[10px] text-white/40" style={{ left: 61 + [0, 50, 0, -50][i], top: 59 + [-50, 0, 50, 0][i] }}>
+          {s}
+        </span>
+      ))}
+      <div className="absolute w-14 h-14 rounded-full bg-white/35 border border-white/50 shadow-lg" style={{ left: 38 + knob.x, top: 38 + knob.y }} />
+    </div>
   );
 }
 
@@ -934,7 +2065,9 @@ function Pad({ onDown, onUp, children, ...rest }: { onDown: () => void; onUp: ()
       onPointerDown={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        e.currentTarget.setPointerCapture?.(e.pointerId);
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {}
         onDown();
       }}
       onPointerUp={(e) => {

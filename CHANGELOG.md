@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-19 — Five new games
+
+All five are full 3D, mobile-first, seeded (every player gets the same opponents, waves, racks or targets), and work in duels, arenas, cups and practice like the other games.
+- **Street Clash** (fighting, side view): your own avatar against a ladder of street fighters, each faster, smarter and harder hitting. On-screen ◀ ▶ ▲ PUNCH / KICK / BLOCK / FIRE buttons (keyboard A/D/W/S/J/K/L). 60 s fights; one loss ends the run. Clean hit 1 · fireball hit +2 · 3-hit combo +1 · KO +5 · perfect +3.
+- **Duck Blast** (shooting gallery, first person): tap ducks out of the sky over a marsh, waves of 10 with limited shells and a quota to hit. Duck 1 · quick shot +1 · gold duck +2 · perfect wave +5.
+- **Gunner Rush** (run & gun, side view): run right through a desert war zone. Soldiers, drones, tanks and a boss tank at the end of each stage; free hostages and shoot crates for the heavy machine gun, bombs or a heart. 3 hearts. Enemy 1 · tank +5 · hostage +3 · boss +10 · stage with no hits +3.
+- **Strike Bowling** (swipe bowling): real-size lane with pin physics; slide to line up, swipe to bowl, bend the swipe to hook. 10 frames with real 10th-frame rules. Pin 1 · strike +3 · spare +2 · turkey +5.
+- **Penalty Kick** (swipe soccer, first person): swipe to shoot, bend the swipe to curl it round the wall. Rounds of 5 kicks; score 3 (then 4) to go on. Goal 1 · top corner +1 · target ring +2 · perfect round +3.
+- Server score limits added for each game (`GAME_RULES`), plus cover art, profile high scores and rankings.
+
 ## 2026-11-15 — Under construction page
 
 The site now shows an **Under construction** page to everyone (every page, including /admin), and the game API is closed. To get in, tap **Admin access** at the bottom and enter the password; you stay unlocked on that browser for 30 days (HttpOnly cookie signed with HMAC-SHA256; forged or expired cookies are ignored). Wrong passwords: 10 tries per 15 minutes per IP. The Stripe webhook, cron and health check keep working.

@@ -731,6 +731,199 @@ function PrismArt() {
   );
 }
 
+
+function ClashArt() {
+  return (
+    <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="sc-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7c3aed" />
+          <stop offset="0.55" stopColor="#f43f5e" />
+          <stop offset="1" stopColor="#1e0b2b" />
+        </linearGradient>
+      </defs>
+      <rect width="300" height="430" fill="url(#sc-bg)" />
+      {[30, 80, 140, 200, 250].map((x, i) => (
+        <rect key={i} x={x} y={250 - (i % 3) * 30} width="40" height={180} fill="#1e0b2b" opacity="0.7" />
+      ))}
+      <rect y="350" width="300" height="80" fill="#2b1236" />
+      <path d="M0 350 H300" stroke="#fde68a" strokeWidth="3" opacity="0.5" />
+      {/* left fighter: kick */}
+      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round">
+        <circle cx="88" cy="232" r="17" fill="#f2c9a0" />
+        <rect x="74" y="250" width="30" height="48" rx="8" fill="#ef4444" />
+        <path d="M100 262 L132 250" stroke="#f2c9a0" strokeWidth="11" strokeLinecap="round" />
+        <path d="M80 296 L70 346" stroke="#1d4ed8" strokeWidth="13" strokeLinecap="round" />
+        <path d="M96 292 L150 276" stroke="#1d4ed8" strokeWidth="13" strokeLinecap="round" />
+      </g>
+      {/* right fighter: hit */}
+      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round" transform="rotate(10 215 290)">
+        <circle cx="218" cy="232" r="17" fill="#8d5524" />
+        <rect x="204" y="250" width="30" height="48" rx="8" fill="#22c55e" />
+        <path d="M206 262 L186 280" stroke="#8d5524" strokeWidth="11" strokeLinecap="round" />
+        <path d="M210 296 L204 346 M226 296 L236 346" stroke="#111827" strokeWidth="13" strokeLinecap="round" />
+      </g>
+      <path d="M150 276 l18 -18 l-4 14 l18 -6 l-14 16 l16 2 l-22 6z" fill="#fde047" stroke="#1b1030" strokeWidth="3" />
+      {/* fireball */}
+      <circle cx="160" cy="195" r="16" fill="#38bdf8" stroke="#1b1030" strokeWidth="4" />
+      <path d="M144 195 q-30 -10 -46 4 q20 -2 26 10" fill="#7dd3fc" stroke="#1b1030" strokeWidth="3" />
+      <Title lines={['STREET', 'CLASH']} y={70} fill={['#ffffff', '#fb7185']} size={56} tilt={-6} />
+    </svg>
+  );
+}
+
+function DuckArt() {
+  const duck = (x: number, y: number, s: number, gold = false, flip = false) => (
+    <g transform={`translate(${x} ${y}) scale(${flip ? -s : s} ${s})`} stroke="#1b1030" strokeWidth={4 / s} strokeLinejoin="round">
+      <ellipse cx="0" cy="0" rx="26" ry="15" fill={gold ? '#fbbf24' : '#8b5a2b'} />
+      <path d="M-6 -6 L-26 -38 L6 -10Z" fill={gold ? '#fde68a' : '#a16207'} />
+      <circle cx="24" cy="-12" r="11" fill={gold ? '#f59e0b' : '#15803d'} />
+      <path d="M33 -12 L46 -8 L33 -5Z" fill="#f59e0b" />
+      <circle cx="26" cy="-14" r="2.5" fill="#111" stroke="none" />
+    </g>
+  );
+  return (
+    <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="db-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#38bdf8" />
+          <stop offset="0.7" stopColor="#bae6fd" />
+          <stop offset="1" stopColor="#14532d" />
+        </linearGradient>
+      </defs>
+      <rect width="300" height="430" fill="url(#db-bg)" />
+      <circle cx="235" cy="150" r="28" fill="#fef9c3" opacity="0.9" />
+      <path d="M0 330 Q60 290 120 320 T240 305 T300 315 V430 H0Z" fill="#166534" />
+      {Array.from({ length: 22 }, (_, i) => (
+        <path key={i} d={`M${i * 14} 430 q4 -60 ${8 + (i % 3) * 3} -${70 + (i % 4) * 14}`} stroke="#15803d" strokeWidth="6" fill="none" />
+      ))}
+      {duck(95, 210, 1.15)}
+      {duck(205, 260, 0.9, false, true)}
+      {duck(150, 165, 0.75, true)}
+      <g transform="translate(150 300)" stroke="#fff" strokeWidth="4" fill="none">
+        <circle r="26" />
+        <path d="M-38 0 h22 M16 0 h22 M0 -38 v22 M0 16 v22" />
+      </g>
+      <Title lines={['DUCK', 'BLAST']} y={70} fill={['#ffffff', '#fde047']} size={60} tilt={-5} />
+    </svg>
+  );
+}
+
+function GunnerArt() {
+  return (
+    <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="gr-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fb923c" />
+          <stop offset="0.6" stopColor="#7c2d12" />
+          <stop offset="1" stopColor="#1c0f06" />
+        </linearGradient>
+      </defs>
+      <rect width="300" height="430" fill="url(#gr-bg)" />
+      <path d="M0 300 L40 250 L80 280 L130 220 L180 270 L230 230 L300 280 V430 H0Z" fill="#451a03" opacity="0.8" />
+      <rect y="345" width="300" height="85" fill="#3f2a14" />
+      <path d="M0 345 H300" stroke="#a16207" strokeWidth="4" />
+      {/* tank */}
+      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round">
+        <rect x="186" y="300" width="96" height="40" rx="10" fill="#4d7c0f" />
+        <rect x="206" y="276" width="52" height="30" rx="8" fill="#65a30d" />
+        <path d="M206 288 L160 282" stroke="#365314" strokeWidth="10" strokeLinecap="round" />
+        <circle cx="204" cy="342" r="9" fill="#1f2937" /><circle cx="234" cy="342" r="9" fill="#1f2937" /><circle cx="264" cy="342" r="9" fill="#1f2937" />
+      </g>
+      {/* gunner */}
+      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round">
+        <circle cx="74" cy="262" r="16" fill="#f2c9a0" />
+        <path d="M58 256 q16 -20 32 0z" fill="#15803d" />
+        <rect x="60" y="278" width="30" height="40" rx="8" fill="#16a34a" />
+        <rect x="80" y="286" width="56" height="12" rx="4" fill="#374151" />
+        <path d="M66 316 L58 344 M84 316 L96 344" stroke="#713f12" strokeWidth="12" strokeLinecap="round" />
+      </g>
+      <path d="M140 292 h14 M162 292 h14" stroke="#fde047" strokeWidth="6" strokeLinecap="round" />
+      <circle cx="176" cy="292" r="10" fill="#fef08a" stroke="#f59e0b" strokeWidth="4" />
+      <g transform="translate(120 170)" stroke="#1b1030" strokeWidth="4"><rect x="-26" y="-10" width="52" height="16" rx="6" fill="#64748b" /><path d="M-30 -16 h20 M10 -16 h20" stroke="#cbd5e1" strokeWidth="5" /></g>
+      <Title lines={['GUNNER', 'RUSH']} y={70} fill={['#fff7ed', '#f59e0b']} size={54} tilt={-5} />
+    </svg>
+  );
+}
+
+function BowlArt() {
+  const pin = (x: number, y: number, s: number) => (
+    <g transform={`translate(${x} ${y}) scale(${s})`} stroke="#1b1030" strokeWidth={4 / s}>
+      <path d="M0 -44 C9 -44 9 -30 6 -22 C16 -8 15 14 8 22 L-8 22 C-15 14 -16 -8 -6 -22 C-9 -30 -9 -44 0 -44Z" fill="#fff" />
+      <path d="M-6 -24 h12 M-7 -19 h14" stroke="#ef4444" strokeWidth={4 / s} />
+    </g>
+  );
+  return (
+    <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="bw-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#312e81" />
+          <stop offset="1" stopColor="#0f0a2a" />
+        </linearGradient>
+        <linearGradient id="bw-lane" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#d6a35c" />
+          <stop offset="1" stopColor="#f3d29a" />
+        </linearGradient>
+      </defs>
+      <rect width="300" height="430" fill="url(#bw-bg)" />
+      <path d="M118 170 L182 170 L270 430 L30 430Z" fill="url(#bw-lane)" stroke="#1b1030" strokeWidth="5" />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <path key={i} d={`M${120 + i * 15} 330 l6 -14 l6 14z`} fill="#7c2d12" opacity="0.7" />
+      ))}
+      {[[150, 196, 0.5], [138, 192, 0.48], [162, 192, 0.48], [126, 188, 0.46], [150, 188, 0.46], [174, 188, 0.46]].map(([x, y, sc], i) => (
+        <g key={i}>{pin(x, y, sc)}</g>
+      ))}
+      {pin(205, 232, 0.6)}
+      <g transform="rotate(25 205 232)">{pin(215, 222, 0.55)}</g>
+      <circle cx="150" cy="370" r="40" fill="#7c3aed" stroke="#1b1030" strokeWidth="6" />
+      <circle cx="140" cy="356" r="5" fill="#1b1030" /><circle cx="156" cy="354" r="5" fill="#1b1030" /><circle cx="148" cy="370" r="5" fill="#1b1030" />
+      <path d="M190 300 q-10 -40 -30 -70" stroke="#fde047" strokeWidth="4" strokeDasharray="6 8" fill="none" />
+      <Title lines={['STRIKE', 'BOWLING']} y={66} fill={['#ffffff', '#c4b5fd']} size={50} tilt={-5} />
+    </svg>
+  );
+}
+
+function KickArt() {
+  return (
+    <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="pk-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0f172a" />
+          <stop offset="0.45" stopColor="#1e3a8a" />
+          <stop offset="0.46" stopColor="#15803d" />
+          <stop offset="1" stopColor="#052e16" />
+        </linearGradient>
+      </defs>
+      <rect width="300" height="430" fill="url(#pk-bg)" />
+      {Array.from({ length: 6 }, (_, i) => (
+        <rect key={i} y={200 + i * 40} width="300" height="20" fill="#16a34a" opacity="0.35" />
+      ))}
+      {/* goal */}
+      <g stroke="#fff" strokeWidth="6" fill="none">
+        <path d="M40 210 V120 H260 V210" />
+      </g>
+      {Array.from({ length: 11 }, (_, i) => (
+        <path key={i} d={`M${40 + i * 22} 120 V210`} stroke="#fff" strokeWidth="1" opacity="0.35" />
+      ))}
+      {Array.from({ length: 4 }, (_, i) => (
+        <path key={i} d={`M40 ${130 + i * 22} H260`} stroke="#fff" strokeWidth="1" opacity="0.35" />
+      ))}
+      <circle cx="226" cy="140" r="16" fill="none" stroke="#fde047" strokeWidth="5" />
+      {/* keeper diving */}
+      <g stroke="#1b1030" strokeWidth="4" transform="rotate(-30 120 175)">
+        <rect x="100" y="160" width="44" height="22" rx="8" fill="#f97316" />
+        <circle cx="152" cy="168" r="10" fill="#f2c9a0" />
+        <path d="M100 166 l-22 -8 M144 162 l20 -14" stroke="#f97316" strokeWidth="8" strokeLinecap="round" />
+      </g>
+      {/* ball curving */}
+      <path d="M150 380 Q260 300 226 150" stroke="#fde047" strokeWidth="4" strokeDasharray="7 9" fill="none" />
+      <circle cx="150" cy="378" r="30" fill="#fff" stroke="#1b1030" strokeWidth="5" />
+      <path d="M150 366 l10 7 l-4 12 h-12 l-4 -12z" fill="#1b1030" />
+      <Title lines={['PENALTY', 'KICK']} y={66} fill={['#ffffff', '#86efac']} size={52} tilt={-5} />
+    </svg>
+  );
+}
+
 const ART: Record<GameId, () => React.ReactElement> = {
   'dunk-rush': DunkArt,
   'neon-dash': DashArt,
@@ -744,6 +937,11 @@ const ART: Record<GameId, () => React.ReactElement> = {
   'beat-tiles': TilesArt,
   'slice-storm': SliceArt,
   'prism-hop': PrismArt,
+  'street-clash': ClashArt,
+  'duck-blast': DuckArt,
+  'gunner-rush': GunnerArt,
+  'strike-bowling': BowlArt,
+  'penalty-kick': KickArt,
 };
 
 export default function GameArt({ id }: { id: GameId }) {

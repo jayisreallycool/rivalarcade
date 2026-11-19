@@ -1,8 +1,8 @@
 import type { AvatarConfig } from './avatar-types';
 import { ECONOMY } from './economy';
 
-export type GameId = 'neon-dash' | 'dunk-rush' | 'cyber-reflex' | 'gem-surge' | 'brick-blitz' | 'canopy-swing' | 'fight-night' | 'sky-stack' | 'axe-spin' | 'beat-tiles' | 'slice-storm' | 'prism-hop';
-export const GAME_IDS: GameId[] = ['brick-blitz', 'dunk-rush', 'canopy-swing', 'fight-night', 'sky-stack', 'axe-spin', 'beat-tiles', 'slice-storm', 'prism-hop', 'neon-dash', 'cyber-reflex', 'gem-surge'];
+export type GameId = 'neon-dash' | 'dunk-rush' | 'cyber-reflex' | 'gem-surge' | 'brick-blitz' | 'canopy-swing' | 'fight-night' | 'sky-stack' | 'axe-spin' | 'beat-tiles' | 'slice-storm' | 'prism-hop' | 'street-clash' | 'duck-blast' | 'gunner-rush' | 'strike-bowling' | 'penalty-kick';
+export const GAME_IDS: GameId[] = ['brick-blitz', 'dunk-rush', 'canopy-swing', 'fight-night', 'sky-stack', 'axe-spin', 'beat-tiles', 'slice-storm', 'prism-hop', 'neon-dash', 'cyber-reflex', 'gem-surge', 'street-clash', 'duck-blast', 'gunner-rush', 'strike-bowling', 'penalty-kick'];
 
 /**
  * practice   free, no stakes
@@ -27,6 +27,11 @@ export const GAME_NAMES: Record<GameId, string> = {
   'slice-storm': 'Slice Storm',
   'prism-hop': 'Prism Hop',
   'canopy-swing': 'Canopy Swing',
+  'street-clash': 'Street Clash',
+  'duck-blast': 'Duck Blast',
+  'gunner-rush': 'Gunner Rush',
+  'strike-bowling': 'Strike Bowling',
+  'penalty-kick': 'Penalty Kick',
 };
 
 export const MODE_LABEL: Record<MatchMode, string> = {
@@ -170,6 +175,16 @@ export const SCORE_BASELINE: Record<GameId, number> = {
   'beat-tiles': 90,
   'slice-storm': 60,
   'prism-hop': 12,
+  // Fighter ladder: a steady player beats 2–3 opponents (≈ 25 hits + KO bonuses).
+  'street-clash': 45,
+  // Shooting gallery: ~4 waves of ducks before missing the quota.
+  'duck-blast': 45,
+  // Run & gun: ~2 stages of soldiers, drones and a tank.
+  'gunner-rush': 60,
+  // 10 frames: ~6 pins a roll plus a few strikes/spares.
+  'strike-bowling': 90,
+  // Penalty rounds of 5: ~3 rounds of goals and targets.
+  'penalty-kick': 25,
 };
 
 /** Baselines before the 1-point scoring (v1), for rescaling old saves. */

@@ -44,9 +44,14 @@ export const TILES: Record<GameId, GameTile> = {
   'slice-storm': { id: 'slice-storm', title: 'Slice Storm', genre: 'Swipe', blurb: "Swipe to slice flying fruit. Chain combos, dodge the bombs.", from: '#fb923c', to: '#2b1306', tags: ['action', 'new'] },
   'prism-hop': { id: 'prism-hop', title: 'Prism Hop', genre: 'Tap Timing', blurb: "Hop through spinning rings — only through your own colour.", from: '#a855f7', to: '#0b0718', tags: ['puzzle', 'new'] },
   'fight-night': { id: 'fight-night', title: 'FightNight', genre: 'Boxing', blurb: 'Jab, slip and land haymakers. Read his guard, counter his punches, go for the KO.', from: '#ef4444', to: '#1c0a0a', tags: ['sports', 'action', 'new'] },
+  'street-clash': { id: 'street-clash', title: 'Street Clash', genre: 'Fighting', blurb: 'Punch, kick, block and throw fireballs. Beat fighter after fighter on the street.', from: '#f43f5e', to: '#3b0764', tags: ['action', 'new', 'popular'] },
+  'duck-blast': { id: 'duck-blast', title: 'Duck Blast', genre: 'Shooting Gallery', blurb: 'Tap to shoot the ducks before they fly off. Hit the quota every wave.', from: '#38bdf8', to: '#14532d', tags: ['action', 'new'] },
+  'gunner-rush': { id: 'gunner-rush', title: 'Gunner Rush', genre: 'Run & Gun', blurb: 'Blast soldiers, drones and tanks. Free hostages, grab the heavy gun.', from: '#f59e0b', to: '#3f1d0b', tags: ['action', 'new', 'popular'] },
+  'strike-bowling': { id: 'strike-bowling', title: 'Strike Bowling', genre: 'Swipe Bowling', blurb: 'Swipe to bowl, curve it into the pocket. Ten frames — chase the strikes.', from: '#a78bfa', to: '#1e1b4b', tags: ['sports', 'new'] },
+  'penalty-kick': { id: 'penalty-kick', title: 'Penalty Kick', genre: 'Swipe Soccer', blurb: 'Swipe to shoot, bend it round the wall and beat the keeper.', from: '#22c55e', to: '#052e16', tags: ['sports', 'new'] },
   'cyber-reflex': { id: 'cyber-reflex', title: 'Cyber Reflex', genre: 'Tap & Slash', blurb: 'Hit targets dead-centre, chain perfects, dodge hazards.', from: '#14b8a6', to: '#042f2e', tags: ['action', 'new'] },
 };
-const ORDER: GameId[] = ['dunk-rush', 'fight-night', 'sky-stack', 'slice-storm', 'beat-tiles', 'axe-spin', 'prism-hop', 'canopy-swing', 'brick-blitz', 'neon-dash', 'gem-surge', 'cyber-reflex'];
+const ORDER: GameId[] = ['street-clash', 'gunner-rush', 'duck-blast', 'strike-bowling', 'penalty-kick', 'dunk-rush', 'fight-night', 'sky-stack', 'slice-storm', 'beat-tiles', 'axe-spin', 'prism-hop', 'canopy-swing', 'brick-blitz', 'neon-dash', 'gem-surge', 'cyber-reflex'];
 
 interface ModeCard {
   mode: Exclude<MatchMode, 'tournament' | 'blitz' | 'streak'>;

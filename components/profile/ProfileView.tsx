@@ -279,6 +279,11 @@ export default function ProfileView() {
             { id: 'gem-surge', name: 'Gem Surge', score: userState.stats.highScores['gem-surge'], unit: 'PTS' },
             { id: 'brick-blitz', name: 'Brick Blitz', score: userState.stats.highScores['brick-blitz'] ?? 0, unit: 'PTS' },
             { id: 'canopy-swing', name: 'Canopy Swing', score: userState.stats.highScores['canopy-swing'] ?? 0, unit: 'PTS' },
+            { id: 'street-clash', name: 'Street Clash', score: userState.stats.highScores['street-clash'] ?? 0, unit: 'PTS' },
+            { id: 'duck-blast', name: 'Duck Blast', score: userState.stats.highScores['duck-blast'] ?? 0, unit: 'PTS' },
+            { id: 'gunner-rush', name: 'Gunner Rush', score: userState.stats.highScores['gunner-rush'] ?? 0, unit: 'PTS' },
+            { id: 'strike-bowling', name: 'Strike Bowling', score: userState.stats.highScores['strike-bowling'] ?? 0, unit: 'PTS' },
+            { id: 'penalty-kick', name: 'Penalty Kick', score: userState.stats.highScores['penalty-kick'] ?? 0, unit: 'PTS' },
           ].map((game) => (
             <div key={game.id} className="p-3.5 bg-[#0f0f13] rounded-xl border border-white/[0.06]">
               <span className="text-xs text-slate-400 block mb-1">{game.name}</span>

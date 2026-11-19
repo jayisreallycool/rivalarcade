@@ -63,6 +63,16 @@ export const GAME_RULES: Record<string, GameRule> = {
   'beat-tiles': { timed: false, roundSeconds: 0, maxScore: 7000, maxPointsPerSec: 18, maxDurationS: 1800, baseline: 90 },
   'slice-storm': { timed: false, roundSeconds: 0, maxScore: 6000, maxPointsPerSec: 16, maxDurationS: 1800, baseline: 60 },
   'prism-hop': { timed: false, roundSeconds: 0, maxScore: 2500, maxPointsPerSec: 7, maxDurationS: 1800, baseline: 12 },
+  // Ladder of 60 s fights, ends when you lose one.
+  'street-clash': { timed: false, roundSeconds: 0, maxScore: 1500, maxPointsPerSec: 6, maxDurationS: 1200, baseline: 45 },
+  // Waves of 10 ducks, ends when you miss a wave's quota.
+  'duck-blast': { timed: false, roundSeconds: 0, maxScore: 2500, maxPointsPerSec: 6, maxDurationS: 1200, baseline: 45 },
+  // Side-scrolling stages, ends when your hearts run out.
+  'gunner-rush': { timed: false, roundSeconds: 0, maxScore: 3000, maxPointsPerSec: 8, maxDurationS: 1200, baseline: 60 },
+  // Exactly 10 frames.
+  'strike-bowling': { timed: false, roundSeconds: 0, maxScore: 400, maxPointsPerSec: 5, maxDurationS: 900, baseline: 90 },
+  // Rounds of 5 kicks, ends when you miss a round's quota.
+  'penalty-kick': { timed: false, roundSeconds: 0, maxScore: 1500, maxPointsPerSec: 4, maxDurationS: 1200, baseline: 25 },
 };
 
 export interface CupTemplate {

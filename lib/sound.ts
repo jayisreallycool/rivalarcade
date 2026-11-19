@@ -214,6 +214,48 @@ class ArcadeAudioEngine {
     src.start(t);
   }
 
+  /** Short noise burst through a filter (gunshots, blasts, pin clatter). */
+  private burst(dur: number, freq: number, q: number, vol: number, type: BiquadFilterType = 'lowpass', sweepTo?: number) {
+    if (!this.enabled) return;
+    this.initCtx();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2.2;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(freq, t);
+    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.sfxNode());
+    src.start(t);
+  }
+
+  /** Gunshot: a sharp crack (heavy = shotgun/heavy machine gun). */
+  public playShot(heavy = false) {
+    this.burst(heavy ? 0.22 : 0.12, heavy ? 1800 : 3200, 0.7, heavy ? 0.32 : 0.22, 'lowpass', 400);
+  }
+
+  /** Explosion: a long low rumble. */
+  public playExplosion(big = false) {
+    this.burst(big ? 0.9 : 0.5, 900, 0.5, big ? 0.45 : 0.32, 'lowpass', 60);
+  }
+
+  /** Bowling pins clattering: `n` (1–10) pins → longer, louder clatter. */
+  public playPins(n: number) {
+    const k = Math.max(1, Math.min(10, n));
+    for (let i = 0; i < Math.min(5, k); i++) setTimeout(() => this.burst(0.06 + k * 0.01, 2600 + Math.random() * 1600, 4, 0.08 + k * 0.012, 'bandpass'), i * (30 + Math.random() * 40));
+  }
+
   /** Whoosh of a missed / slipped punch. */
   public playWhiff() {
     if (!this.enabled) return;

@@ -84,6 +84,11 @@ const GAMES_3D: Record<GameId, React.ComponentType<GameProps>> = {
   'gem-surge': dynamic(() => import('./GemSurge3DGame'), { ssr: false, loading: GameLoading }),
   'brick-blitz': dynamic(() => import('./BrickBlitz3DGame'), { ssr: false, loading: GameLoading }),
   'canopy-swing': dynamic(() => import('./CanopySwing3DGame'), { ssr: false, loading: GameLoading }),
+  'street-clash': dynamic(() => import('./StreetClash3DGame'), { ssr: false, loading: GameLoading }),
+  'duck-blast': dynamic(() => import('./DuckBlast3DGame'), { ssr: false, loading: GameLoading }),
+  'gunner-rush': dynamic(() => import('./GunnerRush3DGame'), { ssr: false, loading: GameLoading }),
+  'strike-bowling': dynamic(() => import('./StrikeBowling3DGame'), { ssr: false, loading: GameLoading }),
+  'penalty-kick': dynamic(() => import('./PenaltyKick3DGame'), { ssr: false, loading: GameLoading }),
 };
 
 export interface GameModalProps {

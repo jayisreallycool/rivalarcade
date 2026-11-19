@@ -1,6 +1,6 @@
 # RivalArcade
 
-Competitive skill games for the phone browser: 1v1 duels, live arenas and cups, the **RivalRank** ladder, **Rival Coins (RC)** and collectible cosmetics. No pay-to-win.
+Competitive skill games for the phone browser (17 games, including Street Clash, Duck Blast, Gunner Rush, Strike Bowling and Penalty Kick): 1v1 duels, live arenas and cups, the **RivalRank** ladder, **Rival Coins (RC)** and collectible cosmetics. No pay-to-win.
 
 Live: https://rivalarcade.vercel.app · Repo: `jayisreallycool/rivalarcade` · Deploys to Vercel on every push to `main`.
 

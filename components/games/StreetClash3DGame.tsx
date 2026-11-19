@@ -167,7 +167,7 @@ const FOES: { name: string; cfg: Partial<AvatarConfig> }[] = [
   { name: 'KING', cfg: { gender: 'male', skinToneId: 'espresso', hairStyleId: 'hair_short_fade', hairColorId: 'solar_gold', shirtId: 'shirt_diamond_royale', pantsId: 'pants_gold_trim', headwearId: 'headwear_crown' } },
 ];
 
-const INITIAL_HUD = { score: 0, php: 100, ptr: 100, ohp: 100, otr: 100, pm: 0, om: 0, time: ROUND_S, round: 1, pw: 0, ow: 0, foe: 1, name: FOES[0].name, combo: 0, ocombo: 0 };
+const INITIAL_HUD = { score: 0, php: 100, ptr: 100, ohp: 100, otr: 100, pm: 0, om: 0, time: ROUND_S, round: 1, tb: false, pw: 0, ow: 0, foe: 1, name: FOES[0].name, combo: 0, ocombo: 0 };
 const NO_CTRL: Ctrl = { x: 0, y: 0, p: false, k: false, guard: false, sp: null, motion: false };
 
 export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match, onExit }: GameProps) {
@@ -263,12 +263,14 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       const winTex = engine.own(new THREE.CanvasTexture(winC));
       winTex.colorSpace = THREE.SRGBColorSpace;
       const bMat = engine.own(new THREE.MeshStandardMaterial({ map: winTex, emissiveMap: winTex, emissive: 0xffffff, emissiveIntensity: 0.22, roughness: 0.9 }));
+      const city = new THREE.Group(); // the night street; swapped for the harvest stage in tiebreakers
+      scene.add(city);
       const br = mulberry32(11);
       for (let i = -7; i <= 7; i++) {
         const h = 5 + br() * 7;
         const b = new THREE.Mesh(engine.own(new THREE.BoxGeometry(2.6 + br() * 1.6, h, 3)), bMat);
         b.position.set(i * 3.4 + br(), h / 2, -6.5 - br() * 1.5);
-        scene.add(b);
+        city.add(b);
       }
       const signC = document.createElement('canvas');
       signC.width = 512;
@@ -288,7 +290,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       const signMat = engine.own(new THREE.MeshBasicMaterial({ map: signTex, transparent: true, fog: false }));
       const sign = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(4, 1)), signMat);
       sign.position.set(0, 4.3, -4.9);
-      scene.add(sign);
+      city.add(sign);
       // the crowd jumps when something big lands
       const crowdMat = engine.own(new THREE.MeshStandardMaterial({ color: 0x0b0a16, roughness: 1 }));
       const crowdGeo = engine.own(new THREE.CapsuleGeometry(0.22, 0.8, 3, 8));
@@ -308,6 +310,279 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         crowd.push(c);
       }
       let cheer = 0;
+
+      const turkeyNecks: THREE.Group[] = [];
+      let glowTexCache: THREE.Texture | null = null;
+      function glowTexEarly() {
+        if (glowTexCache) return glowTexCache;
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const g = c.getContext('2d')!;
+        const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+        gr.addColorStop(0, 'rgba(255,255,255,1)');
+        gr.addColorStop(0.25, 'rgba(255,255,255,0.75)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr;
+        g.fillRect(0, 0, 128, 128);
+        glowTexCache = engine.own(new THREE.CanvasTexture(c));
+        return glowTexCache;
+      }
+
+      // ================= the Thanksgiving tiebreaker stage =================
+      // A harvest festival at sunset: autumn trees, a red barn, hay bales, pumpkins, corn stalks,
+      // turkeys, string lights and falling leaves. Only shown for a tiebreaker round.
+      const harvest = new THREE.Group();
+      harvest.visible = false;
+      scene.add(harvest);
+      const hr = mulberry32(1125);
+      const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => engine.own(new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra }));
+      const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = harvest) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.castShadow = quality.shadows;
+        parent.add(m);
+        return m;
+      };
+      {
+        // sunset sky + a low sun
+        const skyC = document.createElement('canvas');
+        skyC.width = 4;
+        skyC.height = 256;
+        const g = skyC.getContext('2d')!;
+        const gr = g.createLinearGradient(0, 0, 0, 256);
+        gr.addColorStop(0, '#2a1240');
+        gr.addColorStop(0.45, '#9d2f4a');
+        gr.addColorStop(0.75, '#f0782f');
+        gr.addColorStop(1, '#ffc46b');
+        g.fillStyle = gr;
+        g.fillRect(0, 0, 4, 256);
+        const skyTex = engine.own(new THREE.CanvasTexture(skyC));
+        skyTex.colorSpace = THREE.SRGBColorSpace;
+        const sky = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(80, 22)), engine.own(new THREE.MeshBasicMaterial({ map: skyTex, fog: false, depthWrite: false })));
+        sky.position.set(0, 9, -16);
+        harvest.add(sky);
+        const sun = new THREE.Sprite(engine.own(new THREE.SpriteMaterial({ map: glowTexEarly(), color: 0xffb35c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false })));
+        sun.scale.setScalar(9);
+        sun.position.set(-3.5, 2.6, -15);
+        harvest.add(sun);
+        // rolling hills
+        const hillMat = std(0x4a2a2e, { flatShading: true, roughness: 1 });
+        const hillGeo = engine.own(new THREE.SphereGeometry(1, 12, 8));
+        for (let i = 0; i < 7; i++) {
+          const h = new THREE.Mesh(hillGeo, hillMat);
+          h.scale.set(5 + hr() * 4, 1.6 + hr() * 1.6, 2);
+          h.position.set(-18 + i * 6 + hr() * 2, 0, -12 - hr() * 2);
+          harvest.add(h);
+        }
+        // red barn
+        const barn = new THREE.Group();
+        const red = std(0xa1272b);
+        const white = std(0xf5efe6);
+        put(engine.own(new THREE.BoxGeometry(4, 2.8, 3)), red, 0, 1.4, 0, barn);
+        const roofGeo = engine.own(new THREE.CylinderGeometry(0.01, 2.6, 1.6, 4, 1));
+        const roof = put(roofGeo, std(0x3f2a24), 0, 3.6, 0, barn);
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(1.1, 1, 0.82);
+        put(engine.own(new THREE.BoxGeometry(1.4, 1.8, 0.05)), white, 0, 0.9, 1.52, barn);
+        const loft = put(engine.own(new THREE.BoxGeometry(0.8, 0.7, 0.05)), std(0x2b1810), 0, 2.5, 1.52, barn);
+        loft.material = std(0x2b1810);
+        barn.position.set(6.5, 0, -8.5);
+        barn.rotation.y = -0.25;
+        harvest.add(barn);
+        // autumn trees
+        const trunkGeo = engine.own(new THREE.CylinderGeometry(0.12, 0.2, 2.4, 7));
+        const trunkMat = std(0x5b3a24);
+        const crownGeo = engine.own(new THREE.IcosahedronGeometry(1, 0));
+        const leafCols = [0xea580c, 0xdc2626, 0xf59e0b, 0xb45309, 0xfacc15];
+        const crownMats = leafCols.map((c) => std(c, { flatShading: true }));
+        for (let x = -11; x <= 11; x += 2.2 + hr() * 1.4) {
+          if (Math.abs(x - 6.5) < 2.5) continue;
+          const z = -5.6 - hr() * 2.5;
+          put(trunkGeo, trunkMat, x, 1.2, z);
+          for (let k = 0; k < 3; k++) {
+            const c = put(crownGeo, crownMats[Math.floor(hr() * crownMats.length)], x + (hr() - 0.5) * 0.9, 2.6 + hr() * 0.9, z + (hr() - 0.5) * 0.6);
+            c.scale.setScalar(0.75 + hr() * 0.5);
+            c.rotation.set(hr() * 3, hr() * 3, 0);
+          }
+        }
+        // hay bales, pumpkins, corn stalks along the curb
+        const hayGeo = engine.own(new THREE.CylinderGeometry(0.42, 0.42, 0.9, 14));
+        const hayMat = std(0xd9a441, { roughness: 1 });
+        const pumpGeo = engine.own(new THREE.SphereGeometry(0.28, 14, 10));
+        const pumpMat = std(0xf97316, { roughness: 0.6 });
+        const stemGeo = engine.own(new THREE.CylinderGeometry(0.03, 0.04, 0.12, 6));
+        const stemMat = std(0x4d7c0f);
+        const pumpkin = (x: number, y: number, z: number, sc: number) => {
+          const pm = put(pumpGeo, pumpMat, x, y + 0.2 * sc, z);
+          pm.scale.set(sc, sc * 0.75, sc);
+          put(stemGeo, stemMat, x, y + 0.42 * sc, z).scale.setScalar(sc);
+        };
+        const stalkGeo = engine.own(new THREE.ConeGeometry(0.06, 2.2, 5));
+        const stalkLeafGeo = engine.own(new THREE.ConeGeometry(0.08, 0.9, 3));
+        const stalkMat = std(0xc8a25a, { flatShading: true });
+        for (let x = -9; x <= 9; x += 2.6) {
+          const z = -2.7 - hr() * 0.4;
+          const r = hr();
+          if (r < 0.5) {
+            const hb = put(hayGeo, hayMat, x, 0.42, z);
+            hb.rotation.z = Math.PI / 2;
+            pumpkin(x + 0.1, 0.84, z, 0.8 + hr() * 0.4);
+            pumpkin(x + 0.7, 0, z + 0.4, 1 + hr() * 0.3);
+          } else {
+            for (let k = 0; k < 5; k++) {
+              const sx = x + (hr() - 0.5) * 0.5;
+              const st = put(stalkGeo, stalkMat, sx, 1.1, z + (hr() - 0.5) * 0.3);
+              st.rotation.z = (hr() - 0.5) * 0.15;
+              for (let j = 0; j < 2; j++) {
+                const lf = put(stalkLeafGeo, stalkMat, sx + (j ? 0.18 : -0.18), 0.9 + j * 0.4, st.position.z);
+                lf.rotation.z = j ? -1.0 : 1.0;
+              }
+            }
+            pumpkin(x + 0.6, 0, z + 0.3, 1.2);
+          }
+        }
+        // turkeys on a couple of bales (the one at left bobs his head)
+        const turkey = (x: number, z: number, flip: number) => {
+          const tg = new THREE.Group();
+          const brown = std(0x6b3f22);
+          const body = put(engine.own(new THREE.SphereGeometry(0.28, 14, 10)), brown, 0, 0.32, 0, tg);
+          body.scale.set(1, 0.95, 0.9);
+          const featherGeo = engine.own(new THREE.SphereGeometry(0.2, 10, 8));
+          const featherCols = [0xb91c1c, 0xea580c, 0xf59e0b, 0x7c2d12, 0xfacc15, 0xb91c1c, 0xea580c];
+          featherCols.forEach((c, i) => {
+            const a = Math.PI * (0.12 + (i / (featherCols.length - 1)) * 0.76);
+            const f = put(featherGeo, std(c), Math.cos(a) * 0.36, 0.34 + Math.sin(a) * 0.36, -0.18, tg);
+            f.scale.set(0.55, 1.5, 0.18);
+            f.rotation.z = a - Math.PI / 2;
+          });
+          const neck = new THREE.Group();
+          neck.position.set(0, 0.45, 0.2);
+          const head = put(engine.own(new THREE.SphereGeometry(0.11, 12, 8)), std(0x8b5a3c), 0, 0.12, 0.05, neck);
+          put(engine.own(new THREE.ConeGeometry(0.035, 0.1, 6)), std(0xf59e0b), 0, 0.11, 0.16, neck).rotation.x = Math.PI / 2;
+          put(engine.own(new THREE.SphereGeometry(0.04, 8, 6)), std(0xdc2626), 0.02, 0.03, 0.13, neck).scale.set(0.8, 1.6, 0.8);
+          const eyeMat = std(0x111111);
+          put(engine.own(new THREE.SphereGeometry(0.018, 6, 4)), eyeMat, 0.05, 0.16, 0.13, neck);
+          put(engine.own(new THREE.SphereGeometry(0.018, 6, 4)), eyeMat, -0.05, 0.16, 0.13, neck);
+          head.scale.setScalar(1);
+          tg.add(neck);
+          tg.position.set(x, 0.84, z);
+          tg.rotation.y = flip * 0.5;
+          harvest.add(tg);
+          return neck;
+        };
+        const hb1 = put(hayGeo, hayMat, -3.4, 0.42, -2.4);
+        hb1.rotation.z = Math.PI / 2;
+        const hb2 = put(hayGeo, hayMat, 3.6, 0.42, -2.4);
+        hb2.rotation.z = Math.PI / 2;
+        turkeyNecks.push(turkey(-3.4, -2.4, 1), turkey(3.6, -2.4, -1));
+        // string lights between two poles
+        const poleMat = std(0x3f2a24);
+        const poleGeo = engine.own(new THREE.CylinderGeometry(0.05, 0.06, 4, 6));
+        put(poleGeo, poleMat, -7.5, 2, -2.2);
+        put(poleGeo, poleMat, 7.5, 2, -2.2);
+        const bulbGeo = engine.own(new THREE.SphereGeometry(0.06, 8, 6));
+        const bulbCols = [0xffd27a, 0xff9f43, 0xfff1c1, 0xff6b3d];
+        const bulbMats = bulbCols.map((c) => engine.own(new THREE.MeshBasicMaterial({ color: c })));
+        for (let i = 0; i <= 40; i++) {
+          const u = i / 40;
+          const x = -7.5 + u * 15;
+          const y = 3.9 - Math.sin(u * Math.PI) * 0.8 - Math.sin(u * Math.PI * 3) * 0.12;
+          put(bulbGeo, bulbMats[i % bulbMats.length], x, y, -2.2);
+        }
+        // banner
+        const banC = document.createElement('canvas');
+        banC.width = 1024;
+        banC.height = 256;
+        const bg = banC.getContext('2d')!;
+        bg.fillStyle = '#7c2d12';
+        bg.fillRect(0, 0, 1024, 256);
+        bg.strokeStyle = '#fbbf24';
+        bg.lineWidth = 10;
+        bg.strokeRect(10, 10, 1004, 236);
+        bg.textAlign = 'center';
+        bg.textBaseline = 'middle';
+        bg.font = '900 80px Georgia, serif';
+        bg.fillStyle = '#fde68a';
+        bg.shadowColor = '#f97316';
+        bg.shadowBlur = 18;
+        bg.fillText('HAPPY THANKSGIVING', 512, 104);
+        bg.font = '900 54px system-ui, sans-serif';
+        bg.fillStyle = '#fed7aa';
+        bg.fillText('🍂  TIEBREAKER  🍂', 512, 194);
+        const banTex = engine.own(new THREE.CanvasTexture(banC));
+        banTex.colorSpace = THREE.SRGBColorSpace;
+        const banner = new THREE.Mesh(engine.own(new THREE.PlaneGeometry(4.6, 1.15)), engine.own(new THREE.MeshBasicMaterial({ map: banTex, fog: false })));
+        banner.position.set(0, 4.6, -4.6);
+        harvest.add(banner);
+        for (const sx of [-2.35, 2.35]) put(engine.own(new THREE.CylinderGeometry(0.04, 0.04, 4.6, 6)), poleMat, sx, 2.3, -4.62);
+      }
+      // leaves: a carpet on the road and a slow fall from the trees
+      const leafGeo = engine.own(new THREE.PlaneGeometry(0.16, 0.11));
+      const leafMat = engine.own(new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }));
+      const groundLeaves = new THREE.InstancedMesh(leafGeo, leafMat, 160);
+      const fallLeaves = new THREE.InstancedMesh(leafGeo, leafMat, quality.tier === 'low' ? 30 : 60);
+      {
+        const m4 = new THREE.Matrix4();
+        const q = new THREE.Quaternion();
+        const e = new THREE.Euler();
+        const col = new THREE.Color();
+        const cols = [0xea580c, 0xdc2626, 0xf59e0b, 0xb45309, 0xfacc15];
+        for (let i = 0; i < groundLeaves.count; i++) {
+          q.setFromEuler(e.set(-Math.PI / 2, 0, hr() * Math.PI * 2));
+          m4.compose(new THREE.Vector3((hr() - 0.5) * 22, 0.012, -3 + hr() * 6), q, new THREE.Vector3(1, 1, 1));
+          groundLeaves.setMatrixAt(i, m4);
+          groundLeaves.setColorAt(i, col.setHex(cols[Math.floor(hr() * cols.length)]));
+        }
+        for (let i = 0; i < fallLeaves.count; i++) fallLeaves.setColorAt(i, col.setHex(cols[Math.floor(hr() * cols.length)]));
+      }
+      harvest.add(groundLeaves, fallLeaves);
+      const leafState = Array.from({ length: fallLeaves.count }, () => ({ x: (hr() - 0.5) * 16, y: hr() * 5, z: -2.5 + hr() * 3.5, s: 0.4 + hr() * 0.6, a: hr() * 6, w: 1 + hr() * 2 }));
+      const leafM4 = new THREE.Matrix4();
+      const leafQ = new THREE.Quaternion();
+      const leafE = new THREE.Euler();
+      const leafP = new THREE.Vector3();
+      const leafS = new THREE.Vector3(1, 1, 1);
+      const stepLeaves = (dt: number, t: number) => {
+        leafState.forEach((l, i) => {
+          l.y -= l.s * dt;
+          l.x += Math.sin(t * l.w + l.a) * 0.6 * dt + 0.15 * dt;
+          if (l.y < 0.02) {
+            l.y = 4.5 + hr() * 1.5;
+            l.x = camera.position.x + (hr() - 0.5) * 12;
+          }
+          leafQ.setFromEuler(leafE.set(t * l.w + l.a, t * 1.3 + l.a, Math.sin(t * 2 + l.a)));
+          leafM4.compose(leafP.set(l.x, l.y, l.z), leafQ, leafS);
+          fallLeaves.setMatrixAt(i, leafM4);
+        });
+        fallLeaves.instanceMatrix.needsUpdate = true;
+      };
+
+      // stage looks: lights, sky colour and fog for each stage
+      const STAGES = {
+        city: { bg: 0x0c0a1d, fog: 0x0c0a1d, density: 0.018, sky: 0xc4b5fd, ground: 0x1e1b4b, hemi: 0.7, key: 0xffffff, a: 0xf472b6, b: 0x22d3ee, lamp: 18, road: 0x1b1b2b, crowd: 0x0b0a16 },
+        harvest: { bg: 0x2a1240, fog: 0x5a2a36, density: 0.012, sky: 0xffd7a8, ground: 0x5b3a1e, hemi: 0.95, key: 0xffc58a, a: 0xf97316, b: 0xfacc15, lamp: 14, road: 0x2b2420, crowd: 0x2a160f },
+      };
+      let stageLook = STAGES.city;
+      let tiebreak = false;
+      const setStage = (tb: boolean) => {
+        tiebreak = tb;
+        stageLook = tb ? STAGES.harvest : STAGES.city;
+        harvest.visible = tb;
+        city.visible = !tb;
+        (scene.background as THREE.Color).setHex(stageLook.bg);
+        const fog = scene.fog as THREE.FogExp2 | null;
+        if (fog) {
+          fog.color.setHex(stageLook.fog);
+          fog.density = stageLook.density;
+        }
+        hemi.color.setHex(stageLook.sky);
+        hemi.groundColor.setHex(stageLook.ground);
+        key.color.setHex(stageLook.key);
+        pink.color.setHex(stageLook.a);
+        cyan.color.setHex(stageLook.b);
+        (road.material as THREE.MeshStandardMaterial).color.setHex(stageLook.road);
+        crowdMat.color.setHex(stageLook.crowd);
+      };
 
       // ================= effects =================
       const particles = new ParticleBursts(engine);
@@ -554,15 +829,32 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       };
 
       const beginRound = () => {
+        // level after two (or more) rounds → the tiebreaker, on the Thanksgiving harvest stage
+        let tb = round >= 3 && me.wins === foe.wins;
+        // test builds only: preview the tiebreaker stage from round 1
+        if (process.env.NEXT_PUBLIC_RA_TEST_AUTH === '1') {
+          try {
+            if (localStorage.getItem('ra.clash.tiebreak')) tb = true;
+          } catch {}
+        }
+        setStage(tb);
         placeFighters();
         roundT = ROUND_S;
         fighting = false;
         timeScale = 1;
         focus = null;
-        pushHud({ round, time: ROUND_S, pw: me.wins, ow: foe.wins, php: 100, ptr: 100, ohp: 100, otr: 100, combo: 0, ocombo: 0 }, true);
-        popups.current?.banner(me.wins === 1 && foe.wins === 1 ? 'FINAL ROUND' : `ROUND ${round}`, '#f9a8d4');
-        sound.playBell(1);
-        between = 1.3;
+        pushHud({ round, tb, time: ROUND_S, pw: me.wins, ow: foe.wins, php: 100, ptr: 100, ohp: 100, otr: 100, combo: 0, ocombo: 0 }, true);
+        if (tb) {
+          popups.current?.banner('🦃 TIEBREAKER · HARVEST FEST 🍂', '#fdba74');
+          engine.flash(0.5);
+          cheer = 2;
+          sound.playBell(1);
+          setTimeout(() => sound.playBell(1.2), 260);
+        } else {
+          popups.current?.banner(`ROUND ${round}`, '#f9a8d4');
+          sound.playBell(1);
+        }
+        between = tb ? 1.9 : 1.3;
         afterBetween = () => {
           fighting = true;
           me.st = 'stand';
@@ -579,6 +871,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         foe.wins = 0;
         foe.meter = Math.min(50, level * 8);
         round = 1;
+        setStage(false);
         const name = FOES[level % FOES.length].name;
         pushHud({ foe: level + 1, name, pw: 0, ow: 0 }, true);
         popups.current?.banner(`FIGHT ${level + 1}/${LADDER} · VS ${name}`, '#c4b5fd');
@@ -600,9 +893,21 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         setTimeout(() => onFinishRef.current(book.score, { maxCombo: level + 1, breakdown: book.breakdown() }), 1800);
       };
 
-      const roundOver = (winner: 'me' | 'foe', byKo: boolean) => {
+      const roundOver = (winner: 'me' | 'foe' | null, byKo: boolean) => {
         if (!fighting) return;
         fighting = false;
+        if (!winner) {
+          // a dead-even round: nobody scores it, fight it again (two level rounds → tiebreaker)
+          endCombo(me);
+          endCombo(foe);
+          popups.current?.banner('TIME · DRAW!', '#fde68a');
+          between = 2.0;
+          afterBetween = () => {
+            round += 1;
+            beginRound();
+          };
+          return;
+        }
         const w = winner === 'me' ? me : foe;
         const l = other(w);
         w.wins += 1;
@@ -612,6 +917,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           if (byKo) parts['K.O. rounds'] = 5;
           const perfect = me.roundDamage <= 0;
           if (perfect) parts['Perfect rounds'] = 3;
+          if (tiebreak) parts['Tiebreakers won'] = 3;
           setTimeout(() => {
             if (!playing) return;
             points(parts, me.x, 2.6, perfect ? 'jackpot' : 'gold');
@@ -1726,7 +2032,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             if (roundT <= 0) {
               roundT = 0;
               sound.playBuzzer();
-              roundOver(me.hp > foe.hp ? 'me' : 'foe', false);
+              roundOver(Math.round(me.hp) > Math.round(foe.hp) ? 'me' : Math.round(me.hp) < Math.round(foe.hp) ? 'foe' : null, false);
             }
           }
         }
@@ -1756,10 +2062,14 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         // a super darkens the street
         dim += ((freeze > 0 || me.st === 'rush' || foe.st === 'rush' ? 1 : 0) - dim) * Math.min(1, real * 8);
         const lit = 1 - dim * 0.75;
-        hemi.intensity = 0.7 * lit;
+        hemi.intensity = stageLook.hemi * lit;
         key.intensity = 1.6 * (1 - dim * 0.5);
-        pink.intensity = (18 + Math.sin(t * 3) * 3) * lit;
-        cyan.intensity = (18 + Math.cos(t * 2.6) * 3) * lit;
+        pink.intensity = (stageLook.lamp + Math.sin(t * 3) * 3) * lit;
+        cyan.intensity = (stageLook.lamp + Math.cos(t * 2.6) * 3) * lit;
+        if (tiebreak) {
+          stepLeaves(real, t);
+          turkeyNecks.forEach((n, i) => (n.rotation.x = Math.max(0, Math.sin(t * (i ? 2.2 : 3.1) + i)) * 0.6));
+        }
         bMat.emissiveIntensity = 0.22 * lit;
         signMat.opacity = lit;
 
@@ -1842,7 +2152,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       score={hud.score}
       chips={
         <span className="px-2 py-0.5 rounded-full bg-black/50 text-pink-200 text-[11px] font-black whitespace-nowrap" data-testid="clash-fight">
-          FIGHT {hud.foe}/{LADDER} · ROUND {hud.round}
+          FIGHT {hud.foe}/{LADDER} · {hud.tb ? '🦃 TIEBREAKER' : `ROUND ${hud.round}`}
         </span>
       }
       rival={rival}
@@ -1864,9 +2174,10 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           { label: 'Combo of N hits (3+)', value: '+N−2', tone: 'fire' },
           { label: 'Super', value: '+5', tone: 'jackpot' },
           { label: 'K.O. round · perfect', value: '+5 · +3', tone: 'gold' },
+          { label: 'Tiebreaker won', value: '+3', tone: 'bonus' },
           { label: 'Champion', value: '+20', tone: 'jackpot' },
         ],
-        ends: 'Lose a match (2 rounds) and the run is over',
+        ends: 'First to 2 round wins. Level after 2 → Thanksgiving tiebreaker. Lose a match and the run is over',
       }}
       tutorial={[
         { icon: <Hand className="w-6 h-6" />, label: 'Jab → kick → cancel' },
@@ -1874,7 +2185,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         { icon: <Swords className="w-6 h-6" />, label: 'Hold away = block' },
         { icon: <Zap className="w-6 h-6" />, label: 'Full meter: SUPER' },
       ]}
-      scoring="A classic arcade street fight with your own avatar. Stick: walk, jump (↖↑↗), crouch, tap →→ / ←← to dash, and HOLD AWAY from him to block — crouch-block his sweeps, stand-block his jump-ins (the BLOCK button blocks too). PUNCH jabs (crouching: low jab); right next to him + toward + PUNCH throws him, which beats blocking. KICK is a roundhouse (crouching: a SWEEP that knocks down; in the air: a jump kick). Specials by button or by stick motion (motions score +1): FIREBALL ↓↘→+P, UPPERCUT →↓↘+P (invincible start, great against jumps), WHIRLWIND ↓↙←+K (3 hits, sails over fireballs). A move that connects can cancel into the next: jab, jab, roundhouse, fireball. Hit him while he's starting a move for a COUNTER. Your meter fills as you fight; when full, SUPER unleashes a rushing 7-hit combo. 35 s rounds, best of 3, 8 fighters. Hit 1 · special +2 · motion +1 · N-hit combo +(N−2) · super +5 · K.O. round +5 · perfect +3 · champion +20. Keyboard: WASD, J punch, K kick, L block, U/I/O specials, Space super. Same ladder for every player."
+      scoring="A classic arcade street fight with your own avatar. Stick: walk, jump (↖↑↗), crouch, tap →→ / ←← to dash, and HOLD AWAY from him to block — crouch-block his sweeps, stand-block his jump-ins (the BLOCK button blocks too). PUNCH jabs (crouching: low jab); right next to him + toward + PUNCH throws him, which beats blocking. KICK is a roundhouse (crouching: a SWEEP that knocks down; in the air: a jump kick). Specials by button or by stick motion (motions score +1): FIREBALL ↓↘→+P, UPPERCUT →↓↘+P (invincible start, great against jumps), WHIRLWIND ↓↙←+K (3 hits, sails over fireballs). A move that connects can cancel into the next: jab, jab, roundhouse, fireball. Hit him while he's starting a move for a COUNTER. Your meter fills as you fight; when full, SUPER unleashes a rushing 7-hit combo. 35 s rounds, first to 2 round wins; if it's level after two rounds the deciding TIEBREAKER is fought on a special Thanksgiving harvest stage (+3 for winning it). 8 fighters. Hit 1 · special +2 · motion +1 · N-hit combo +(N−2) · super +5 · K.O. round +5 · perfect +3 · champion +20. Keyboard: WASD, J punch, K kick, L block, U/I/O specials, Space super. Same ladder for every player."
     >
       {phase !== 'ready' && (
         <>

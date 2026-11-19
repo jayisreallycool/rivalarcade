@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-19 — Street Clash: first to 2, Thanksgiving tiebreaker
+
+- A match is first to **2 round wins**. A round that ends dead-even on time is a **draw**; nobody gets it and it's fought again.
+- When it's **level after two or more rounds**, the deciding **TIEBREAKER** moves to a special **Thanksgiving harvest stage**:
+  - a sunset sky, rolling hills and a red barn
+  - autumn trees with falling leaves and a leaf-covered road
+  - hay bales, pumpkins and corn stalks
+  - two head-bobbing turkeys and warm string lights
+  - a "HAPPY THANKSGIVING · TIEBREAKER" banner and warm amber lighting
+- Winning the tiebreaker scores **+3**. The HUD shows 🦃 TIEBREAKER. The next opponent starts back on Rival St.
+
 ## 2026-11-19 — Street Clash rebuilt as a real fighting game
 
 - **Controls:** an 8-way virtual stick (walk, jump ↖↑↗, crouch, tap →→ / ←← to dash) plus PUNCH, KICK, BLOCK and special buttons. Keyboard: WASD, J/K/L, U/I/O, Space.

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-19 — Gunner Rush: side-stepping, hills and catwalks, four war zones, fair enemy fire
+
+- **Side-step:** the left stick now runs ◀ ▶ *and* steps ▲ ▼ into and out of the screen (keyboard W/S). The lane has real depth: enemies, crates, hostages and tanks stand at different depths, and your gun auto-aims across lanes, up and down.
+- **Terrain that goes up and down:** every stage has ramps, cliffs you jump up, drops, and stacked catwalk ledges at the back of the lane (two tiers high in places). Stand in the back lanes to land on a catwalk; step forward to drop off. Snipers, hostages and supply crates sit up on some of them. The camera rides up and down with you. Bullets stop at the ground and cliff faces.
+- **Four war zones** that cycle stage by stage: DESERT → JUNGLE → SNOW → NIGHT CITY (lit skyscrapers, stars), each with its own sky, ground, cliff strata, scenery, distant layer, lighting and enemy uniforms. The sky and light fade across when a stage changes.
+- **Enemy graphics:** soldiers have helmets with glowing goggles, vests, pouches, belts, backpacks, boots, walk cycles and both arms on a rifle that tilts to aim at you. Drones are quadcopters with spinning see-through rotors, a red eye, landing skids and an underslung bomb. Tanks have tracks with turning road wheels, a sloped front, a hexagonal turret that elevates its barrel, a commander in the hatch and an antenna, and they tilt with the slope; damaged tanks smoke. The boss has twin barrels, armour skirts with a red stripe, warning lamps and a machine-gun turret.
+- **Impossible-to-dodge shots fixed:**
+  - Every attack is telegraphed: rifles glow before they fire, tank barrels glow and a red ring marks where the shell will land, a drone's shadow turns red before it drops, and the boss lights up the lane its machine gun will rake. (The old boss burst covered every height at once; that's gone.)
+  - Enemy bullets fly in a straight line to where you *were*, a little slower, with a glowing tracer. Side-step or jump and they miss.
+  - No enemy fires in its first moment on screen, there's a cap on enemy shots in the air (3 + stage, max 8) and a short gap between any two shots.
+  - A hit clears the enemy fire around you and gives a slightly longer blink, so one mistake never chains into another.
+  - Hits are checked along each bullet's path, so nothing skips through you (or your bullets through a target) on a slow frame.
+- **Controls:** translucent stick on the left; JUMP, BOMB and a big FIRE on the right, all usable at the same time. Gamepad: stick/d-pad, A jump, X/RT fire, B/RB bomb.
+
 ## 2026-11-19 — Street Clash: 360° camera, faster and snappier, better controls on every screen
 
 - **Camera:** tap 🎥 to switch between three modes.

@@ -126,7 +126,7 @@ export function buildStages(engine: GameEngine) {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.scale.set(sx, sy, sz);
-    if (quality.shadows) m.castShadow = true;
+    m.castShadow = false; // only the fighters cast shadows — a much cheaper shadow pass
     parent.add(m);
     return m;
   };
@@ -170,6 +170,11 @@ export function buildStages(engine: GameEngine) {
     m.scale.set(w, h, 1);
     m.position.set(0, y, z);
     parent.add(m);
+    // the same sky behind the camera, so a 360° orbit never looks into the void
+    const back = m.clone();
+    back.position.set(0, y, -z);
+    back.rotation.y = Math.PI;
+    parent.add(back);
     return m;
   };
   const logoTex = canvasTex(drawLogo());
@@ -278,6 +283,9 @@ export function buildStages(engine: GameEngine) {
   };
 
   const groups = {} as Record<StageId, THREE.Group>;
+  const builders = {} as Record<StageId, () => void>;
+  const built = new Set<StageId>();
+  const near = new Map<StageId, THREE.Object3D[]>();
   const updates: Partial<Record<StageId, (dt: number, t: number, camX: number) => void>> = {};
   for (const id of STAGE_IDS) {
     const g = new THREE.Group();
@@ -287,7 +295,7 @@ export function buildStages(engine: GameEngine) {
   }
 
   // ---------------------------------------------------------------- RIVAL ST. (night street)
-  {
+  builders.street = () => {
     const G = groups.street;
     const r = mulberry32(11);
     const lineMat = basic(0xfacc15);
@@ -319,10 +327,10 @@ export function buildStages(engine: GameEngine) {
     sg.fillText('RIVAL ST.', 256, 66);
     const sign = put(G, PLANE, own(new THREE.MeshBasicMaterial({ map: canvasTex(signC), transparent: true, fog: false })), -5.5, 3.2, -4.9, 2.4, 0.6, 1);
     sign.castShadow = false;
-  }
+  };
 
   // ---------------------------------------------------------------- SAKURA DOJO
-  {
+  builders.dojo = () => {
     const G = groups.dojo;
     const r = mulberry32(21);
     sky(G, [
@@ -402,10 +410,10 @@ export function buildStages(engine: GameEngine) {
     for (const x of [-9, -7.4, 7.6, 9.3, -11.5, 11.6]) tree(G, x, -5.4 - r() * 1.5, pinks, r, trunk, 2.6);
     updates.dojo = fallers(G, quality.tier === 'low' ? 30 : 70, [0xf9a8d4, 0xfbcfe8, 0xffffff], [0.09, 0.07], 31);
     groundScatter(G, 90, [0xf9a8d4, 0xfbcfe8], 33);
-  }
+  };
 
   // ---------------------------------------------------------------- NEON ARCADE
-  {
+  builders.arcade = () => {
     const G = groups.arcade;
     const r = mulberry32(41);
     const checker = document.createElement('canvas');
@@ -484,10 +492,10 @@ export function buildStages(engine: GameEngine) {
       screens.forEach((m, i) => m.color.setScalar(0.75 + Math.abs(Math.sin(t * 3 + i * 1.7)) * 0.35));
       coin.visible = Math.floor(t * 2) % 2 === 0;
     };
-  }
+  };
 
   // ---------------------------------------------------------------- SKYLINE ROOF
-  {
+  builders.rooftop = () => {
     const G = groups.rooftop;
     const r = mulberry32(51);
     sky(G, [
@@ -557,10 +565,10 @@ export function buildStages(engine: GameEngine) {
     logo(G, 4, 3.6, -5.15, 4.5);
     glow(G, 0xfff1b8, 4, 4.8, -5.0, 3);
     updates.rooftop = (dt, t) => beacons.forEach((b, i) => (b.visible = Math.sin(t * 2.5 + i) > 0.2));
-  }
+  };
 
   // ---------------------------------------------------------------- SUNSET PIER
-  {
+  builders.beach = () => {
     const G = groups.beach;
     const r = mulberry32(61);
     sky(G, [
@@ -634,11 +642,11 @@ export function buildStages(engine: GameEngine) {
       b.rotation.z = 0.12;
     }
     updates.beach = (dt, t) => glints.forEach((g, i) => ((g.material as THREE.SpriteMaterial).opacity = 0.3 + 0.7 * Math.max(0, Math.sin(t * 2.2 + i * 1.9))));
-  }
+  };
 
   // ---------------------------------------------------------------- HARVEST FEST (Thanksgiving tiebreaker)
   const turkeyNecks: THREE.Group[] = [];
-  {
+  builders.harvest = () => {
     const G = groups.harvest;
     const hr = mulberry32(1125);
     sky(G, [
@@ -755,7 +763,7 @@ export function buildStages(engine: GameEngine) {
       fall(dt, t, camX);
       turkeyNecks.forEach((n, i) => (n.rotation.x = Math.max(0, Math.sin(t * (i ? 2.2 : 3.1) + i)) * 0.6));
     };
-  }
+  };
 
   let current: StageId = 'street';
   return {
@@ -763,7 +771,32 @@ export function buildStages(engine: GameEngine) {
     get current() {
       return current;
     },
+    /**
+     * Props close to the fight (could stand between a 360° camera and the fighters) — the game
+     * hides the ones on the camera's side. Big backdrops (skies, sea, far hills) are left out.
+     */
+    nearProps(id: StageId) {
+      const cached = near.get(id);
+      if (cached) return cached;
+      const list = groups[id].children.filter((o) => {
+        const d = Math.hypot(o.position.x, o.position.z);
+        const big = o.scale.x > 30 || o.scale.y > 20;
+        return d < 9.5 && !big && !(o instanceof THREE.Points) && !(o instanceof THREE.InstancedMesh);
+      });
+      near.set(id, list);
+      return list;
+    },
+        /** Build a stage the first time it's needed (keeps loading fast). */
+    ensure(id: StageId) {
+      if (built.has(id)) return;
+      built.add(id);
+      builders[id]();
+    },
     set(id: StageId) {
+      if (!built.has(id)) {
+        built.add(id);
+        builders[id]();
+      }
       current = id;
       for (const k of STAGE_IDS) groups[k].visible = k === id;
     },

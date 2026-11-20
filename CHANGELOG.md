@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-11-19 — Street Clash: 360° camera, faster and snappier, better controls on every screen
+
+- **Camera:** tap 🎥 to switch between three modes.
+  - **3D** (default): a slowly drifting angled camera that gives the fight real depth.
+  - **360°**: drag the empty screen to orbit all the way round. Props that would block the view hide themselves, and the stick's left and right flip so they still match the screen when you're on the far side.
+  - **2D**: the classic flat side view.
+  - Supers swing the camera a full circle round the fight, and K.O.s get a slow-motion half orbit.
+- **More 3D feel:** soft contact shadows under the fighters, a rim light from behind, floating dust in the air, crowds on both sides of the arena, and backdrops all round.
+- **Movement:**
+  - Every punch and kick dashes forward into the strike.
+  - **Double jump:** press ↑ again in the air.
+  - **DASH button** on the ground (back + DASH backdashes), and an **air dash**. Double-tapping → still dashes.
+  - The game runs about 15% faster: quicker walking and jumps, heavier gravity. The round timer stays in real seconds.
+- **Animation:** attacks wind up before they strike and snap out faster. Hits flash the fighter white and squash them for a moment. Kicks leave crescent swoosh arcs.
+- **Controls on every screen:** several buttons can be pressed at once with the stick (pointer capture per finger), and long-press menus, tap highlights and double-tap zoom are switched off. The controls scale with the screen (small phones, big phones, tablets, landscape) and respect notch safe areas. **Gamepads** work too: stick or d-pad to move, X LP, Y HP, A LK, B HK, LB/LT block, RB dash, RT super.
+- **Move list** opens automatically when a game starts. It's see-through and taps pass through it, and it closes when the first round's FIGHT! begins.
+- **Speed and loading:**
+  - Stages are built only when they're first used.
+  - Stage props no longer cast shadows; only the fighters do, so the shadow pass is much cheaper.
+  - A game's code starts downloading as soon as you tap its tile.
+
 ## 2026-11-19 — Street Clash: live 1v1 vs real people, endless Arcade, technical fighting
 
 **Live 1v1, real people only**

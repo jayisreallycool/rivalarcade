@@ -71,26 +71,34 @@ function GameLoading() {
   );
 }
 
-// Every game is full 3D; each (and three.js) is code-split so it only downloads when a match opens.
-const GAMES_3D: Record<GameId, React.ComponentType<GameProps>> = {
-  'neon-dash': dynamic(() => import('./NeonDash3DGame'), { ssr: false, loading: GameLoading }),
-  'dunk-rush': dynamic(() => import('./DunkRush3DGame'), { ssr: false, loading: GameLoading }),
-  'cyber-reflex': dynamic(() => import('./CyberReflex3DGame'), { ssr: false, loading: GameLoading }),
-  'fight-night': dynamic(() => import('./FightNight3DGame'), { ssr: false, loading: GameLoading }),
-  'sky-stack': dynamic(() => import('./SkyStack3DGame'), { ssr: false, loading: GameLoading }),
-  'axe-spin': dynamic(() => import('./AxeSpin3DGame'), { ssr: false, loading: GameLoading }),
-  'beat-tiles': dynamic(() => import('./BeatTiles3DGame'), { ssr: false, loading: GameLoading }),
-  'slice-storm': dynamic(() => import('./SliceStorm3DGame'), { ssr: false, loading: GameLoading }),
-  'prism-hop': dynamic(() => import('./PrismHop3DGame'), { ssr: false, loading: GameLoading }),
-  'gem-surge': dynamic(() => import('./GemSurge3DGame'), { ssr: false, loading: GameLoading }),
-  'brick-blitz': dynamic(() => import('./BrickBlitz3DGame'), { ssr: false, loading: GameLoading }),
-  'canopy-swing': dynamic(() => import('./CanopySwing3DGame'), { ssr: false, loading: GameLoading }),
-  'street-clash': dynamic(() => import('./StreetClash3DGame'), { ssr: false, loading: GameLoading }),
-  'duck-blast': dynamic(() => import('./DuckBlast3DGame'), { ssr: false, loading: GameLoading }),
-  'gunner-rush': dynamic(() => import('./GunnerRush3DGame'), { ssr: false, loading: GameLoading }),
-  'strike-bowling': dynamic(() => import('./StrikeBowling3DGame'), { ssr: false, loading: GameLoading }),
-  'penalty-kick': dynamic(() => import('./PenaltyKick3DGame'), { ssr: false, loading: GameLoading }),
+// Every game is full 3D; each (and three.js) is code-split so it only downloads when needed.
+const LOADERS: Record<GameId, () => Promise<{ default: React.ComponentType<GameProps> }>> = {
+  'neon-dash': () => import('./NeonDash3DGame'),
+  'dunk-rush': () => import('./DunkRush3DGame'),
+  'cyber-reflex': () => import('./CyberReflex3DGame'),
+  'fight-night': () => import('./FightNight3DGame'),
+  'sky-stack': () => import('./SkyStack3DGame'),
+  'axe-spin': () => import('./AxeSpin3DGame'),
+  'beat-tiles': () => import('./BeatTiles3DGame'),
+  'slice-storm': () => import('./SliceStorm3DGame'),
+  'prism-hop': () => import('./PrismHop3DGame'),
+  'gem-surge': () => import('./GemSurge3DGame'),
+  'brick-blitz': () => import('./BrickBlitz3DGame'),
+  'canopy-swing': () => import('./CanopySwing3DGame'),
+  'street-clash': () => import('./StreetClash3DGame'),
+  'duck-blast': () => import('./DuckBlast3DGame'),
+  'gunner-rush': () => import('./GunnerRush3DGame'),
+  'strike-bowling': () => import('./StrikeBowling3DGame'),
+  'penalty-kick': () => import('./PenaltyKick3DGame'),
 };
+const GAMES_3D = Object.fromEntries((Object.keys(LOADERS) as GameId[]).map((id) => [id, dynamic(LOADERS[id], { ssr: false, loading: GameLoading })])) as Record<GameId, React.ComponentType<GameProps>>;
+const preloaded = new Set<GameId>();
+/** Start downloading a game's code early (when its tile is tapped) so the match opens faster. */
+export function preloadGame(id: GameId) {
+  if (preloaded.has(id) || !LOADERS[id]) return;
+  preloaded.add(id);
+  void LOADERS[id]().catch(() => preloaded.delete(id));
+}
 
 export interface GameModalProps {
   gameId: GameId;

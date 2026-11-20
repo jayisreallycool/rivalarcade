@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { CoinShopBanner } from '@/components/store/CoinShop';
 import { useUserStore, userStore, usd } from '@/lib/user-store';
 import GameArt from './GameArt';
-import GameModal from './GameModal';
+import GameModal, { preloadGame } from './GameModal';
 import QuickMatchCard, { quickMatchLine } from './QuickMatch';
 import { sound } from '@/lib/sound';
 import { ARENA_SIZE, GameId, MatchMode, arenaPrizes, duelPrize } from '@/lib/game-types';
@@ -177,8 +177,10 @@ export default function GameLibraryView() {
               key={id}
               onClick={() => {
                 sound.playTap();
+                preloadGame(id);
                 setSheet(id);
               }}
+              onPointerEnter={() => preloadGame(id)}
               className="group relative aspect-[300/430] overflow-hidden rounded-[22px] text-left shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)] ring-1 ring-white/10 active:scale-[0.97] transition-transform"
               style={{ background: `linear-gradient(160deg, ${g.from}, ${g.to})` }}
               data-testid={`tile-${id}`}

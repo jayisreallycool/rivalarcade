@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-11-19 — Gunner Rush: more skill, harder missions, sharper graphics
+
+- **Skill-based aiming:** the gun still aims up and down for you, but it now only locks on to enemies in (or near) your lane. Side-step to line up your shot. A yellow ▼ marks your current lock. Drones, jetpack troopers and bosses lock from a bit further off, and the war suit's lock is wider.
+- **Knife:** up close, FIRE becomes a knife slash that drops any trooper in one hit, riot shields included (+1 bonus).
+- **Combos:** kills within 3 seconds chain. A counter shows on the HUD, 5+ is ON FIRE (double points), and getting hit breaks the chain.
+- **Mission grade** replaces the old no-hit bonus. Each boss kill ends the mission with a grade from hits taken, accuracy and time: S +6, A +4, B +2. The banner shows your accuracy and time.
+- **Harder:**
+  - Squads now flank from behind from mission 2 (a ⚠ BEHIND! warning comes first, and they need a moment to walk in).
+  - Telegraphs shorten each mission (down to about 70%), and enemy bullets are faster.
+  - Rifle squads are larger, and bosses have about 20% more health.
+  - The war suit has 6 armour pips (was 8) and 16 missiles (was 24).
+  - Hearts and shields drop less often.
+- **Graphics:**
+  - **Enemies:** camouflage uniforms (blotch camo in the wild, digital camo in the city and docks), shoulder pads, chest straps, knee pads, boots, gloves and radio antennas. Troopers and drones flash when hit.
+  - **Mechs:** the war suit has a sloped front plate, hazard-striped skirts, headlights, exhausts, an antenna, leg pistons, knee caps and "01" unit numbers. Tanks have exhausts, stowage boxes, smoke launchers and hazard stripes. Every boss has a pulsing red weak-point core.
+  - **Weapons:** a distinct model in your hand for each weapon: pistol, heavy machine gun (shroud and drum), rocket tube with warhead, flamethrower with tank and pilot light, pump shotgun, and a laser rifle with glowing coils. Star-shaped muzzle flashes, ejected brass casings and glowing tracers.
+  - **Explosions:** fireballs that burn from yellow to red, a shock ring and rising smoke puffs, on top of the sparks.
+  - **World:** a mid-distance layer for each zone (dunes and watchtowers, jungle canopy, pine ridges, rock spires, warehouses, mid-rise blocks), drifting clouds tinted per zone (ash over the volcano), a sun or moon, horizon haze, and ground detail across the lane: pebbles, grass tufts, snow lumps, glowing lava rocks, debris, and rocks along the cliff edge.
+
 ## 2026-11-19 — Gunner Rush: war suit, weapon power-ups, new enemies, four bosses, six war zones
 
 - **WAR SUIT:** a two-legged mech is parked in every mission (look for the glowing marker). Walk into it to climb in:

@@ -43,7 +43,7 @@ const RUN_V = 3.8;
 const STEP_V = 2.8;
 const BULLET_V = 18;
 const HEARTS = 3;
-const SUIT_MAX = 8;
+const SUIT_MAX = 6;
 const CAM_Z = 9;
 const Z_MIN = -1.5;
 const Z_MAX = 1.3;
@@ -122,6 +122,7 @@ interface Foe {
   lane: number;
   burst: number;
   marks: Mark[];
+  white?: boolean;
   mesh: THREE.Group;
   parts: Record<string, THREE.Object3D>;
   spin: THREE.Object3D[];
@@ -146,6 +147,7 @@ interface Shot {
   target?: Foe | null;
   hit?: Set<Foe>;
   marker?: THREE.Mesh;
+  counted?: boolean;
 }
 interface Pickup {
   kind: Drop;
@@ -162,6 +164,7 @@ interface Spawn {
   n: number;
   drop?: Drop;
   ledge?: Ledge;
+  flank?: boolean;
 }
 type Props = 'desert' | 'jungle' | 'snow' | 'volcano' | 'harbor' | 'city';
 interface Theme {
@@ -209,7 +212,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
   const seedRef = useLatest(seed);
   const popups = useRef<PopupApi | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'over'>('ready');
-  const [hud, pushHud] = useThrottledHud({ score: 0, hearts: HEARTS, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, stage: 1, boss: -1, bossMax: 1, bossName: '', suit: 0, missiles: 0, shield: 0 });
+  const [hud, pushHud] = useThrottledHud({ score: 0, hearts: HEARTS, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, stage: 1, boss: -1, bossMax: 1, bossName: '', suit: 0, missiles: 0, shield: 0, combo: 0 });
   // stick / keys / pad are read separately and combined every frame
   const input = useRef({ sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false });
   const api = useRef({ start: () => {} });
@@ -413,7 +416,27 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       });
 
       // per-zone materials, made the first time a zone is needed
-      type TM = Record<'top' | 'face' | 'ledge' | 'post' | 'far' | 'a' | 'b' | 'leaf' | 'accent' | 'uni' | 'uniDark' | 'visor' | 'tank' | 'tankDark' | 'win' | 'snowCap', THREE.Material>;
+      type TM = Record<'top' | 'face' | 'ledge' | 'post' | 'far' | 'a' | 'b' | 'leaf' | 'accent' | 'uni' | 'uniDark' | 'visor' | 'tank' | 'tankDark' | 'win' | 'snowCap' | 'mid' | 'scatter', THREE.Material>;
+      /** Camouflage for the uniforms: blotches in the wild, digital squares in the city and docks. */
+      const camoTex = (i: number, th: Theme) =>
+        canvasTex(64, 64, (g) => {
+          const c0 = new THREE.Color(th.uni);
+          const c1 = new THREE.Color(th.uniDark);
+          const c2 = c0.clone().lerp(new THREE.Color(0xffffff), 0.22);
+          g.fillStyle = '#' + c0.getHexString();
+          g.fillRect(0, 0, 64, 64);
+          const r = mulberry32(400 + i);
+          const digital = th.props === 'city' || th.props === 'harbor';
+          for (let k = 0; k < (digital ? 90 : 26); k++) {
+            g.fillStyle = '#' + (r() < 0.55 ? c1 : c2).getHexString();
+            if (digital) g.fillRect(Math.floor(r() * 16) * 4, Math.floor(r() * 16) * 4, 4 + Math.floor(r() * 2) * 4, 4);
+            else {
+              g.beginPath();
+              g.ellipse(r() * 64, r() * 64, 3 + r() * 7, 2 + r() * 4, r() * Math.PI, 0, Math.PI * 2);
+              g.fill();
+            }
+          }
+        });
       const tmCache: Record<number, TM> = {};
       const themeMats = (i: number): TM => {
         if (tmCache[i]) return tmCache[i];
@@ -486,13 +509,15 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           b: std({ color: pick({ desert: 0x9b8458, jungle: 0x7c8a7a, snow: 0x9aa8b8, volcano: 0x44403c, harbor: 0xc2410c, city: 0x52525b }), map: P === 'harbor' ? containerTex : null, flatShading: true }),
           leaf: std({ color: pick({ desert: 0x4d7c2f, jungle: 0x1f6b2a, snow: 0x1e4d3a, volcano: 0x1c1917, harbor: 0x15803d, city: 0x334155 }), flatShading: true, side: THREE.DoubleSide }),
           accent: std({ color: pick({ desert: 0xf59e0b, jungle: 0xfacc15, snow: 0xef4444, volcano: 0xf97316, harbor: 0xfacc15, city: 0xf472b6 }), emissive: P === 'city' || P === 'volcano' ? pick({ desert: 0, jungle: 0, snow: 0, volcano: 0xf97316, harbor: 0, city: 0xf472b6 }) : 0x000000, emissiveIntensity: 1.6 }),
-          uni: std({ color: th.uni, roughness: 0.85 }),
+          uni: std({ color: 0xffffff, map: camoTex(i, th), roughness: 0.85 }),
           uniDark: std({ color: th.uniDark, roughness: 0.85 }),
           visor: std({ color: th.visor, emissive: th.visor, emissiveIntensity: 1.6, roughness: 0.3 }),
           tank: std({ color: th.tank, roughness: 0.6, metalness: 0.3 }),
           tankDark: std({ color: th.tankDark, roughness: 0.8, metalness: 0.2 }),
           win: std({ color: 0xffffff, map: windowTex, emissive: 0xffffff, emissiveMap: windowTex, emissiveIntensity: 1.1, roughness: 0.7 }),
           snowCap: std({ color: 0xf8fafc, roughness: 1 }),
+          mid: std({ color: new THREE.Color(th.far).lerp(new THREE.Color(th.fog), 0.4).getHex(), roughness: 1, flatShading: true }),
+          scatter: std({ color: new THREE.Color(th.face).lerp(new THREE.Color(th.top), 0.5).getHex(), roughness: 1, flatShading: true }),
         };
         return tmCache[i];
       };
@@ -522,6 +547,230 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const waveMat = own(new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
       const bubbleMat = own(new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
       const myBulletMat = own(new THREE.MeshBasicMaterial({ color: 0xfff3a3 }));
+      const hitMat = own(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.6 }));
+      const lightMat = own(new THREE.MeshStandardMaterial({ color: 0xfff7cc, emissive: 0xfff1a8, emissiveIntensity: 2 }));
+      const coreMat = own(new THREE.MeshStandardMaterial({ color: 0xff2d2d, emissive: 0xff1a1a, emissiveIntensity: 2.5, roughness: 0.3 }));
+      const wpnLight = own(new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.3, metalness: 0.6 }));
+      const wpnCyan = own(new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x22d3ee, emissiveIntensity: 2.2 }));
+      const wpnOrange = own(new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.5, metalness: 0.3 }));
+      const wpnPurple = own(new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.5, metalness: 0.3 }));
+      const hazardMat = own(
+        new THREE.MeshStandardMaterial({
+          map: canvasTex(64, 64, (g) => {
+            g.fillStyle = '#facc15';
+            g.fillRect(0, 0, 64, 64);
+            g.fillStyle = '#111111';
+            for (let k = -64; k < 128; k += 16) {
+              g.beginPath();
+              g.moveTo(k, 0);
+              g.lineTo(k + 8, 0);
+              g.lineTo(k + 72, 64);
+              g.lineTo(k + 64, 64);
+              g.fill();
+            }
+          }),
+          roughness: 0.6,
+        }),
+      );
+      const flashStar = own(
+        new THREE.SpriteMaterial({
+          map: canvasTex(
+            64,
+            64,
+            (g) => {
+              g.translate(32, 32);
+              for (let k = 0; k < 6; k++) {
+                g.rotate(Math.PI / 3);
+                const gr = g.createLinearGradient(0, 0, 31, 0);
+                gr.addColorStop(0, 'rgba(255,255,255,1)');
+                gr.addColorStop(1, 'rgba(255,255,255,0)');
+                g.fillStyle = gr;
+                g.beginPath();
+                g.moveTo(0, -5);
+                g.lineTo(31, 0);
+                g.lineTo(0, 5);
+                g.fill();
+              }
+              const rg = g.createRadialGradient(0, 0, 0, 0, 0, 14);
+              rg.addColorStop(0, 'rgba(255,255,255,1)');
+              rg.addColorStop(1, 'rgba(255,255,255,0)');
+              g.fillStyle = rg;
+              g.fillRect(-14, -14, 28, 28);
+            },
+            false,
+          ),
+          color: 0xfff1a8,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          transparent: true,
+        }),
+      );
+      const smokeTex = canvasTex(
+        64,
+        64,
+        (g) => {
+          const r = mulberry32(8);
+          for (let k = 0; k < 7; k++) {
+            const x = 20 + r() * 24;
+            const y = 20 + r() * 24;
+            const gr = g.createRadialGradient(x, y, 0, x, y, 14 + r() * 8);
+            gr.addColorStop(0, 'rgba(255,255,255,0.55)');
+            gr.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = gr;
+            g.fillRect(0, 0, 64, 64);
+          }
+        },
+        false,
+      );
+      const slashMat = own(
+        new THREE.SpriteMaterial({
+          map: canvasTex(
+            128,
+            128,
+            (g) => {
+              g.strokeStyle = 'rgba(255,255,255,0.95)';
+              g.lineCap = 'round';
+              for (let k = 0; k < 3; k++) {
+                g.lineWidth = 10 - k * 3;
+                g.globalAlpha = 1 - k * 0.3;
+                g.beginPath();
+                g.arc(40, 64, 48 - k * 6, -1.1, 1.1);
+                g.stroke();
+              }
+            },
+            false,
+          ),
+          color: 0xe0f2fe,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          transparent: true,
+        }),
+      );
+      const lockMat = own(
+        new THREE.SpriteMaterial({
+          map: canvasTex(
+            64,
+            64,
+            (g) => {
+              g.fillStyle = '#fde047';
+              g.strokeStyle = '#000000';
+              g.lineWidth = 4;
+              g.beginPath();
+              g.moveTo(12, 14);
+              g.lineTo(52, 14);
+              g.lineTo(32, 48);
+              g.closePath();
+              g.stroke();
+              g.fill();
+            },
+            false,
+          ),
+          depthTest: false,
+          transparent: true,
+        }),
+      );
+      const numMat = own(
+        new THREE.MeshStandardMaterial({
+          map: canvasTex(
+            64,
+            48,
+            (g) => {
+              g.fillStyle = '#4b5232';
+              g.fillRect(0, 0, 64, 48);
+              g.fillStyle = '#fde047';
+              g.font = '900 34px system-ui';
+              g.textAlign = 'center';
+              g.textBaseline = 'middle';
+              g.fillText('01', 32, 26);
+            },
+            false,
+          ),
+          roughness: 0.6,
+        }),
+      );
+      const numGeo = own(new THREE.PlaneGeometry(0.34, 0.24));
+      /** Hit flash: swap a foe's meshes to white for a beat. */
+      const setWhite = (f: Foe, on: boolean) => {
+        if (!!f.white === on) return;
+        f.white = on;
+        f.mesh.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || m instanceof THREE.InstancedMesh) return;
+          if (on) {
+            m.userData.om = m.material;
+            m.material = hitMat;
+          } else if (m.userData.om) m.material = m.userData.om;
+        });
+      };
+      // sky dressing: drifting clouds, a sun (or moon), haze on the horizon
+      const cloudMat = own(
+        new THREE.SpriteMaterial({
+          map: canvasTex(
+            256,
+            128,
+            (g) => {
+              const r = mulberry32(12);
+              for (let k = 0; k < 14; k++) {
+                const x = 40 + r() * 176;
+                const y = 50 + r() * 40 - Math.abs(x - 128) * 0.15;
+                const rad = 22 + r() * 26;
+                const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+                gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+                gr.addColorStop(0.6, 'rgba(255,255,255,0.5)');
+                gr.addColorStop(1, 'rgba(255,255,255,0)');
+                g.fillStyle = gr;
+                g.fillRect(0, 0, 256, 128);
+              }
+            },
+            false,
+          ),
+          transparent: true,
+          depthWrite: false,
+          fog: false,
+          opacity: 0.85,
+        }),
+      );
+      const clouds: THREE.Sprite[] = [];
+      {
+        const r = mulberry32(21);
+        for (let k = 0; k < 12; k++) {
+          const c = new THREE.Sprite(cloudMat);
+          c.scale.set(18 + r() * 20, 6 + r() * 4, 1);
+          c.userData.bx = (r() - 0.5) * 170;
+          c.userData.by = 7 + r() * 12;
+          c.position.set(0, c.userData.by, -56 - r() * 8);
+          c.renderOrder = -1;
+          scene.add(c);
+          clouds.push(c);
+        }
+      }
+      const sunDiscMat = own(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff4d6, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+      const sunDisc = new THREE.Sprite(sunDiscMat);
+      sunDisc.scale.setScalar(14);
+      sunDisc.renderOrder = -1;
+      scene.add(sunDisc);
+      const hazeMat = own(
+        new THREE.MeshBasicMaterial({
+          map: canvasTex(
+            4,
+            128,
+            (g) => {
+              const gr = g.createLinearGradient(0, 0, 0, 128);
+              gr.addColorStop(0, 'rgba(255,255,255,0)');
+              gr.addColorStop(0.65, 'rgba(255,255,255,0.55)');
+              gr.addColorStop(1, 'rgba(255,255,255,0.9)');
+              g.fillStyle = gr;
+              g.fillRect(0, 0, 4, 128);
+            },
+            false,
+          ),
+          transparent: true,
+          depthWrite: false,
+          fog: false,
+        }),
+      );
+      const haze = new THREE.Mesh(own(new THREE.PlaneGeometry(420, 22)), hazeMat);
+      scene.add(haze);
       const heavyBulletMat = own(new THREE.MeshBasicMaterial({ color: 0xffa94d }));
       const laserBoltMat = own(new THREE.MeshBasicMaterial({ color: 0xa5f3fc }));
       const foeBulletMat = own(new THREE.MeshBasicMaterial({ color: 0xff5236 }));
@@ -633,6 +882,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         group: THREE.Group;
         far: THREE.Group;
         geos: THREE.BufferGeometry[];
+        inst: THREE.InstancedMesh[];
       }
       const chunks = new Map<number, Chunk>();
       const buildChunk = (s: number) => {
@@ -705,20 +955,58 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         // the far layer is its own group: only the current zone's horizon shows
         const far = new THREE.Group();
         for (let x = a - 30; x < b + 20; x += 9 + r() * 9) addFar(far, th, tm, x, -28 - r() * 14, r);
+        // mid layer between the plateau and the horizon
+        for (let x = a - 8; x < b + 8; x += 3.5 + r() * 4) addMid(far, th, tm, x, -12 - r() * 6, r);
         far.visible = s === stage;
         group.add(far);
+        // ground scatter: pebbles, tufts, snow lumps or debris; rocks along the front lip
+        const inst: THREE.InstancedMesh[] = [];
+        const scatter = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number, zA: number, zB: number, s0: number, s1: number, lift: number) => {
+          const im = new THREE.InstancedMesh(geo, mat, n);
+          const m4 = new THREE.Matrix4();
+          const q = new THREE.Quaternion();
+          const e = new THREE.Euler();
+          const v = new THREE.Vector3();
+          const sc = new THREE.Vector3();
+          let k = 0;
+          for (let i = 0; i < n; i++) {
+            const x = a + r() * (b - a);
+            const sz = s0 + r() * (s1 - s0);
+            const z = zA + r() * (zB - zA);
+            if (Math.abs(gY(x + 0.15) - gY(x - 0.15)) > 0.15) continue;
+            v.set(x, gY(x) + sz * lift, z);
+            e.set(0, r() * Math.PI * 2, 0);
+            q.setFromEuler(e);
+            sc.set(sz, sz * (0.5 + r() * 0.6), sz);
+            m4.compose(v, q, sc);
+            im.setMatrixAt(k++, m4);
+          }
+          im.count = k;
+          im.instanceMatrix.needsUpdate = true;
+          im.receiveShadow = quality.shadows;
+          group.add(im);
+          inst.push(im);
+        };
+        const P = th.props;
+        scatter(rockGeo, tm.scatter, 80, -2.8, Z_FRONT - 0.1, 0.06, 0.18, 0.3);
+        scatter(rockGeo, tm.face, 60, Z_FRONT - 0.3, Z_FRONT + 0.05, 0.2, 0.42, 0.12);
+        if (P === 'jungle' || P === 'desert') scatter(coneGeo, tm.leaf, P === 'jungle' ? 150 : 50, -3, Z_FRONT - 0.1, 0.12, 0.32, 0.45);
+        if (P === 'snow') scatter(sphGeo, tm.snowCap, 70, -3, Z_FRONT - 0.1, 0.2, 0.5, 0.05);
+        if (P === 'volcano') scatter(rockGeo, lavaMat, 30, -3, Z_FRONT - 0.2, 0.05, 0.1, 0.3);
+        if (P === 'city' || P === 'harbor') scatter(boxGeo, tm.b, 34, -2.8, Z_FRONT - 0.2, 0.08, 0.2, 0.4);
         group.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh && m !== top && m !== face && m.geometry !== discGeo) m.castShadow = quality.shadows && m.position.z > -5 && m.position.z < 0;
         });
         scene.add(group);
-        chunks.set(s, { group, far, geos: [topG, faceG] });
+        chunks.set(s, { group, far, geos: [topG, faceG], inst });
       };
       const dropChunk = (s: number) => {
         const c = chunks.get(s);
         if (!c) return;
         scene.remove(c.group);
         c.geos.forEach((g) => g.dispose());
+        c.inst.forEach((m) => m.dispose());
         chunks.delete(s);
       };
 
@@ -818,6 +1106,34 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           }
         }
       }
+      function addMid(g: THREE.Group, th: Theme, tm: TM, x: number, z: number, r: () => number) {
+        const P = th.props;
+        const y0 = -1.6;
+        if (P === 'desert') {
+          if (r() < 0.6) g.add(mesh(sphGeo, tm.mid, 6 + r() * 6, 2.5 + r() * 2, 4, x, y0, z));
+          else {
+            const h = 3 + r() * 4;
+            g.add(box(tm.mid, 1.4, h, 1.4, x, y0 + h / 2, z), mesh(coneGeo, tm.mid, 1.8, 1.2, 1.8, x, y0 + h + 0.6, z));
+          }
+        } else if (P === 'jungle') {
+          const h = 5 + r() * 5;
+          g.add(mesh(cylGeo, tm.mid, 0.35, h, 0.35, x, y0 + h / 2, z), mesh(sphGeo, tm.mid, 3 + r() * 2, 2.2 + r(), 2.6, x, y0 + h, z));
+        } else if (P === 'snow') {
+          const h = 4 + r() * 4;
+          g.add(mesh(coneGeo, tm.mid, 2.2, h, 2.2, x, y0 + h / 2, z), mesh(coneGeo, tm.snowCap, 1.1, h * 0.35, 1.1, x, y0 + h * 0.85, z + 0.1));
+        } else if (P === 'volcano') {
+          const h = 3 + r() * 6;
+          g.add(mesh(coneGeo, tm.mid, 1.6 + r() * 1.5, h, 1.6, x, y0 + h / 2, z));
+          if (r() < 0.3) g.add(sprite(glowOrange, 3, x, y0 + 0.5, z + 0.5));
+        } else if (P === 'harbor') {
+          const h = 2.5 + r() * 3;
+          const w = 4 + r() * 4;
+          g.add(box(tm.mid, w, h, 3, x, y0 + h / 2, z), box(tm.mid, w + 0.4, 0.4, 3.4, x, y0 + h + 0.2, z));
+        } else {
+          const h = 5 + r() * 9;
+          g.add(box(r() < 0.5 ? tm.win : tm.mid, 2 + r() * 2.5, h, 2, x, y0 + h / 2, z));
+        }
+      }
       function addFar(g: THREE.Group, th: Theme, tm: TM, x: number, z: number, r: () => number) {
         const P = th.props;
         if (P === 'desert') g.add(mesh(cyl6Geo, tm.far, 8 + r() * 8, 6 + r() * 6, 7, x, 1.5, z));
@@ -848,6 +1164,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const applyTheme = (s: number, instant: boolean) => {
         const th = themeOf(s);
         for (const [k, c] of chunks) c.far.visible = k === s;
+        cloudMat.color.setHex({ desert: 0xffffff, jungle: 0xdfe9df, snow: 0xe2e8f0, volcano: 0x4a2a24, harbor: 0xffffff, city: 0x6d5ba8 }[th.props]);
+        cloudMat.opacity = th.props === 'city' ? 0.45 : th.props === 'volcano' ? 0.95 : 0.85;
+        sunDiscMat.color.setHex({ desert: 0xfff1c1, jungle: 0xfffbe0, snow: 0xffffff, volcano: 0xff5a1f, harbor: 0xfff7e0, city: 0xdbe4ff }[th.props]);
+        sunDisc.scale.setScalar(th.props === 'volcano' ? 24 : th.props === 'city' ? 7 : 14);
         paintSky(th);
         tgt.bg.setHex(th.bg);
         tgt.fog.setHex(th.fog);
@@ -882,7 +1202,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         const leg = (z: number) => {
           const p = new THREE.Group();
           p.position.set(0, 0.86, z);
-          p.add(mesh(capGeo, tm.uni, 0.17, 0.42, 0.17, 0, -0.3, 0), box(rubber, 0.26, 0.14, 0.16, -0.05, -0.8, 0), box(tm.uniDark, 0.16, 0.12, 0.17, 0, -0.42, 0));
+          p.add(mesh(capGeo, tm.uni, 0.17, 0.42, 0.17, 0, -0.3, 0), box(rubber, 0.22, 0.16, 0.17, -0.02, -0.79, 0), mesh(sphGeo, rubber, 0.16, 0.13, 0.17, -0.12, -0.81, 0), box(tm.uniDark, 0.17, 0.08, 0.18, 0, -0.62, 0), mesh(sphGeo, tm.uniDark, 0.12, 0.15, 0.16, -0.08, -0.44, 0));
           return p;
         };
         const lL = leg(0.11);
@@ -898,6 +1218,14 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           box(rubber, 0.36, 0.07, 0.42, 0, 0.06, 0),
           box(metalLight, 0.04, 0.05, 0.08, -0.19, 0.06, 0),
         );
+        torso.add(
+          mesh(helmGeo, heavyKit ? metal : tm.uniDark, 0.24, 0.16, 0.24, 0, 0.6, 0.2),
+          mesh(helmGeo, heavyKit ? metal : tm.uniDark, 0.24, 0.16, 0.24, 0, 0.6, -0.2),
+          box(rubber, 0.03, 0.44, 0.05, -0.22, 0.32, 0.1),
+          box(rubber, 0.03, 0.44, 0.05, -0.22, 0.32, -0.1),
+          mesh(cylGeo, tm.uniDark, 0.26, 0.08, 0.26, 0, 0.66, 0),
+        );
+        if (kind === 'soldier') torso.add(box(metal, 0.015, 0.55, 0.015, 0.3, 0.85, -0.1), mesh(sphGeo, red, 0.03, 0.03, 0.03, 0.3, 1.13, -0.1));
         if (kind !== 'jet') torso.add(box(tm.uniDark, 0.22, 0.42, 0.34, 0.24, 0.36, 0), mesh(cylGeo, tm.uni, 0.1, 0.34, 0.1, 0.26, 0.6, 0).rotateX(Math.PI / 2));
         const head = new THREE.Group();
         head.position.y = 0.78;
@@ -914,7 +1242,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           rifle.add(box(metal, 0.62, 0.09, 0.07), box(metal, 0.22, 0.11, 0.06, 0.38, -0.02, 0), box(metal, 0.07, 0.16, 0.05, -0.04, -0.1, 0), mesh(cylGeo, metal, 0.035, 0.32, 0.035, -0.46, 0.015, 0).rotateZ(Math.PI / 2), box(metalLight, 0.12, 0.03, 0.03, -0.05, 0.07, 0));
           muzzle.position.set(-0.66, 0.015, 0);
           rifle.add(muzzle);
-          aimP.add(rifle, mesh(capGeo, tm.uni, 0.12, 0.34, 0.12, -0.18, -0.06, 0.16).rotateZ(Math.PI / 2 - 0.2), mesh(capGeo, tm.uni, 0.12, 0.3, 0.12, -0.1, -0.1, -0.12).rotateZ(Math.PI / 2 + 0.3), mesh(sphGeo, skinMat, 0.1, 0.1, 0.1, -0.36, -0.08, 0.14));
+          aimP.add(rifle, mesh(capGeo, tm.uni, 0.12, 0.34, 0.12, -0.18, -0.06, 0.16).rotateZ(Math.PI / 2 - 0.2), mesh(capGeo, tm.uni, 0.12, 0.3, 0.12, -0.1, -0.1, -0.12).rotateZ(Math.PI / 2 + 0.3), mesh(sphGeo, rubber, 0.11, 0.1, 0.11, -0.36, -0.08, 0.14));
           parts.rifle = rifle;
         } else if (kind === 'grenadier') {
           // throwing arm on the pivot, a grenade in hand, a bandolier of them
@@ -974,8 +1302,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           hip.position.set(x, 1.1, -0.05);
           const knee = new THREE.Group();
           knee.position.set(0, -0.55, 0.12);
-          hip.add(box(suitDark, 0.24, 0.62, 0.26, 0, -0.27, 0.06), mesh(sphGeo, metal, 0.26, 0.26, 0.26), knee);
-          knee.add(box(suitMat, 0.26, 0.56, 0.24, 0, -0.26, -0.08), box(suitDark, 0.32, 0.12, 0.56, 0, -0.56, 0.06), mesh(sphGeo, metal, 0.22, 0.22, 0.22));
+          hip.add(box(suitDark, 0.24, 0.62, 0.26, 0, -0.27, 0.06), box(suitMat, 0.28, 0.32, 0.06, 0, -0.22, 0.2), mesh(cylGeo, metalLight, 0.05, 0.5, 0.05, 0, -0.3, -0.12), mesh(sphGeo, metal, 0.26, 0.26, 0.26), knee);
+          knee.add(box(suitMat, 0.26, 0.56, 0.24, 0, -0.26, -0.08), box(suitDark, 0.32, 0.12, 0.56, 0, -0.56, 0.06), box(hazardMat, 0.33, 0.05, 0.1, 0, -0.5, 0.3), mesh(sphGeo, metal, 0.22, 0.22, 0.22), mesh(sphGeo, suitStripe, 0.14, 0.14, 0.12, 0, 0, 0.12));
           g.add(hip);
           legs.push(hip, knee);
         }
@@ -989,6 +1317,25 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         );
         const canopy = mesh(helmGeo, glass, 0.78, 0.62, 0.7, 0, 0.3, 0.05);
         pod.add(canopy);
+        // armour detail: sloped front plate, hazard-striped skirts, headlights, exhausts, antenna, unit number
+        const fp = box(suitMat, 0.9, 0.42, 0.12, 0, -0.02, 0.5);
+        fp.rotation.x = 0.35;
+        pod.add(
+          fp,
+          box(hazardMat, 0.04, 0.24, 0.74, 0.6, -0.1, 0),
+          box(hazardMat, 0.04, 0.24, 0.74, -0.6, -0.1, 0),
+          mesh(cylGeo, metal, 0.08, 0.5, 0.08, 0.26, 0.45, -0.45),
+          mesh(cylGeo, metal, 0.08, 0.5, 0.08, 0.12, 0.45, -0.45),
+          box(metal, 0.02, 0.7, 0.02, -0.2, 0.75, -0.42),
+          mesh(sphGeo, red, 0.05, 0.05, 0.05, -0.2, 1.1, -0.42),
+        );
+        for (const hx of [-0.36, 0.36]) pod.add(mesh(cylGeo, lightMat, 0.12, 0.06, 0.12, hx, 0.14, 0.5).rotateX(Math.PI / 2), sprite(glowYellow, 0.3, hx, 0.14, 0.56));
+        for (const sx of [1, -1]) {
+          const n = new THREE.Mesh(numGeo, numMat);
+          n.position.set(sx * 0.585, 0.12, -0.1);
+          n.rotation.y = (sx * Math.PI) / 2;
+          pod.add(n);
+        }
         // missile pod on the back shoulder
         const mpod = new THREE.Group();
         mpod.position.set(-0.38, 0.45, -0.32);
@@ -1008,7 +1355,9 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         const muzzle = new THREE.Object3D();
         muzzle.position.z = 0.36;
         gatling.add(muzzle);
-        const flash = sprite(glowYellow, 0, 0, 0, 0.4);
+        const flash = new THREE.Sprite(flashStar);
+        flash.scale.setScalar(0);
+        flash.position.set(0, 0, 0.42);
         gatling.add(flash);
         cannon.add(gatling);
         pod.add(cannon);
@@ -1094,6 +1443,9 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           pivot.add(muzzle);
           turret.add(pivot);
           g.add(turret, box(tm.accent, 0.24, 0.24, 0.02, 0.3, 0.64, 0.51));
+          g.add(mesh(cylGeo, metal, 0.1, 0.35, 0.1, 1.05, 0.95, 0.3), mesh(cylGeo, metal, 0.1, 0.35, 0.1, 1.05, 0.95, -0.3), box(tm.tankDark, 0.7, 0.16, 0.12, 0.2, 0.78, 0.56), box(metal, 0.5, 0.06, 0.08, -0.4, 0.86, 0.56), box(tm.tankDark, 0.7, 0.16, 0.12, 0.2, 0.78, -0.56));
+          for (const sz of [0.36, -0.36]) turret.add(mesh(cylGeo, tm.tankDark, 0.08, 0.22, 0.08, -0.3, 0.14, sz).rotateZ(0.9));
+          turret.add(box(hazardMat, 0.04, 0.12, 0.92, -0.56, 0.0, 0));
           Object.assign(parts, { turret, pivot, muzzle, cmdr });
           if (boss) {
             g.add(box(tm.tankDark, 2.5, 0.3, 0.06, 0, 0.45, 0.68), box(tm.tankDark, 2.5, 0.3, 0.06, 0, 0.45, -0.68), box(red, 2.5, 0.05, 0.065, 0, 0.5, 0.69), mesh(sphGeo, red, 0.12, 0.12, 0.12, -1.25, 0.72, 0.42), mesh(sphGeo, red, 0.12, 0.12, 0.12, -1.25, 0.72, -0.42));
@@ -1104,6 +1456,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             const pod = box(tm.tankDark, 0.5, 0.3, 0.5, 0.5, 0.35, 0.25);
             const podGlow = sprite(glowRed, 0, 0.5, 0.6, 0.25);
             turret.add(mg, pod, podGlow);
+            g.add(mesh(sphGeo, coreMat, 0.3, 0.3, 0.3, 0.95, 0.95, 0), box(hazardMat, 2.5, 0.12, 0.07, 0, 0.32, 0.69));
             Object.assign(parts, { mg, mgGlow, podGlow });
             g.scale.setScalar(1.8);
           }
@@ -1128,6 +1481,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           const muzzle = sprite(glowOrange, 0, -1.5, 0.1, 0);
           g.add(podGlow, muzzle, mesh(cylGeo, metal, 0.12, 0.45, 0.12, -1.4, 0.15, 0).rotateZ(Math.PI / 2));
           for (const z of [0.4, -0.4]) g.add(box(metal, 1.8, 0.05, 0.06, -0.1, -0.15, z), box(metal, 0.05, 0.4, 0.05, -0.5, 0.05, z), box(metal, 0.05, 0.4, 0.05, 0.4, 0.05, z));
+          g.add(mesh(sphGeo, coreMat, 0.36, 0.26, 0.36, 0, 0.12, 0), box(hazardMat, 0.3, 0.3, 0.02, 2.95, 0.9, 0.04));
           Object.assign(parts, { podGlow, muzzle });
           g.scale.setScalar(1.25);
         } else if (kind === 'boss' && bk === 'walker') {
@@ -1155,7 +1509,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           const muzzle = sprite(glowOrange, 0, -1.7, -0.25, 1.0);
           const mgGlow = sprite(glowRed, 0, -1.5, -0.3, -1.0);
           const podGlow = sprite(glowRed, 0, 0.3, 1.2, 0);
-          torso.add(muzzle, mgGlow, podGlow);
+          torso.add(muzzle, mgGlow, podGlow, mesh(sphGeo, coreMat, 0.38, 0.38, 0.3, -0.92, 0.1, 0), box(hazardMat, 0.05, 0.2, 1.62, -0.9, -0.52, 0));
           g.add(torso);
           Object.assign(parts, { torso, muzzle, mgGlow, podGlow, hipA: legs[0], hipB: legs[1] });
         } else if (kind === 'boss' && bk === 'crab') {
@@ -1244,13 +1598,45 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const gun = new THREE.Group();
       const muzzle = new THREE.Object3D();
       muzzle.position.set(0, -0.86, 0.04);
-      gun.add(box(metal, 0.1, 0.42, 0.14, 0, -0.62, 0.04), box(metal, 0.06, 0.12, 0.16, 0, -0.55, 0.14), muzzle);
-      const flashS = sprite(glowYellow, 0, 0, -0.92, 0.04);
-      gun.add(flashS);
+      const flashS = new THREE.Sprite(flashStar);
+      flashS.scale.setScalar(0);
+      gun.add(muzzle, flashS);
       me.rightArm.add(gun);
-      const weaponBarrel = box(pickupMats.H, 0.14, 0.22, 0.18, 0, -0.78, 0.04);
-      weaponBarrel.visible = false;
-      gun.add(weaponBarrel);
+      // a real model for every weapon (barrels run down the arm, -y)
+      const TIP: Record<Weapon, number> = { pistol: -0.86, H: -1.16, R: -1.42, F: -1.12, S: -1.2, L: -1.14 };
+      const wModels = {} as Record<Weapon, THREE.Group>;
+      {
+        const G = () => new THREE.Group();
+        const pistol = G();
+        pistol.add(box(metal, 0.1, 0.42, 0.14, 0, -0.62, 0.04), box(metal, 0.06, 0.12, 0.16, 0, -0.55, 0.14), box(metalLight, 0.03, 0.22, 0.03, 0, -0.66, -0.04));
+        const H = G();
+        H.add(box(metal, 0.15, 0.36, 0.18, 0, -0.62, 0.04), mesh(cylGeo, metalLight, 0.11, 0.4, 0.11, 0, -0.98, 0.04), mesh(cylGeo, metal, 0.05, 0.18, 0.05, 0, -1.1, 0.04), mesh(cylGeo, wpnOrange, 0.25, 0.1, 0.25, 0, -0.62, -0.13).rotateX(Math.PI / 2), box(metal, 0.04, 0.14, 0.1, 0, -0.52, 0.16));
+        const R = G();
+        R.add(mesh(cylGeo, grenadeMat, 0.17, 0.95, 0.17, 0, -0.82, 0.1), mesh(coneGeo, red, 0.15, 0.24, 0.15, 0, -1.4, 0.1).rotateZ(Math.PI), mesh(cylGeo, metal, 0.22, 0.08, 0.22, 0, -0.36, 0.1), box(metal, 0.05, 0.12, 0.06, 0, -0.64, 0.22), box(wpnLight, 0.04, 0.16, 0.06, 0.09, -0.72, 0.18));
+        const F = G();
+        F.add(box(metal, 0.13, 0.3, 0.16, 0, -0.6, 0.04), mesh(cylGeo, metalLight, 0.08, 0.36, 0.08, 0, -0.9, 0.04), mesh(coneGeo, metal, 0.13, 0.12, 0.13, 0, -1.06, 0.04).rotateZ(Math.PI), mesh(capGeo, wpnOrange, 0.17, 0.22, 0.17, 0, -0.58, -0.15), sprite(glowFlame, 0.16, 0, -1.12, 0.04));
+        const S = G();
+        S.add(box(wpnPurple, 0.12, 0.3, 0.16, 0, -0.58, 0.04), mesh(cylGeo, metal, 0.07, 0.62, 0.07, 0, -0.94, 0.08), mesh(cylGeo, metal, 0.06, 0.5, 0.06, 0, -0.9, -0.01), box(rubber, 0.1, 0.16, 0.13, 0, -0.92, -0.03), box(wpnPurple, 0.08, 0.2, 0.1, 0, -0.36, 0.0));
+        const L = G();
+        L.add(box(wpnLight, 0.13, 0.52, 0.17, 0, -0.74, 0.04), box(metal, 0.06, 0.2, 0.08, 0, -1.04, 0.04), sprite(glowCyan, 0.18, 0, -1.14, 0.04));
+        for (const yy of [-0.82, -0.92, -1.02]) L.add(mesh(cylGeo, wpnCyan, 0.17, 0.035, 0.21, 0, yy, 0.04));
+        Object.assign(wModels, { pistol, H, R, F, S, L });
+        for (const m of Object.values(wModels)) {
+          m.visible = false;
+          m.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh) o.castShadow = quality.shadows;
+          });
+          gun.add(m);
+        }
+        pistol.visible = true;
+      }
+      const knife = new THREE.Group();
+      knife.add(box(rubber, 0.05, 0.14, 0.06, 0, -0.56, 0.04), box(metalLight, 0.025, 0.36, 0.08, 0, -0.8, 0.06));
+      knife.visible = false;
+      me.leftArm.add(knife);
+      const slash = new THREE.Sprite(slashMat);
+      slash.visible = false;
+      scene.add(slash);
       const bubble = new THREE.Mesh(sphGeo, bubbleMat);
       bubble.scale.set(1.4, 2.1, 1.4);
       bubble.visible = false;
@@ -1266,14 +1652,102 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       reticle.visible = false;
       reticle.renderOrder = 10;
       scene.add(reticle);
+      const lockS = new THREE.Sprite(lockMat);
+      lockS.visible = false;
+      lockS.renderOrder = 10;
+      scene.add(lockS);
 
       const particles = new ParticleBursts(engine);
+
+      // ---- explosion FX: fireballs, shock rings and smoke puffs from small pools
+      interface Fx {
+        o: THREE.Mesh | THREE.Sprite;
+        mat: THREE.MeshBasicMaterial | THREE.SpriteMaterial;
+        t: number;
+        life: number;
+        r: number;
+        kind: 0 | 1 | 2;
+        vx: number;
+        vy: number;
+      }
+      const fxPool: Fx[] = [];
+      const mkFx = (kind: 0 | 1 | 2) => {
+        let o: THREE.Mesh | THREE.Sprite;
+        let mat: THREE.MeshBasicMaterial | THREE.SpriteMaterial;
+        if (kind === 0) {
+          mat = own(new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+          o = new THREE.Mesh(sphGeo, mat);
+        } else if (kind === 1) {
+          mat = own(new THREE.MeshBasicMaterial({ color: 0xffe0a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+          o = new THREE.Mesh(ringGeo, mat);
+        } else {
+          const sm = own(new THREE.SpriteMaterial({ map: smokeTex, color: 0x52525b, transparent: true, depthWrite: false }));
+          mat = sm;
+          o = new THREE.Sprite(sm);
+        }
+        o.visible = false;
+        scene.add(o);
+        fxPool.push({ o, mat, t: 0, life: 1, r: 1, kind, vx: 0, vy: 0 });
+      };
+      for (let i = 0; i < 12; i++) mkFx(0);
+      for (let i = 0; i < 8; i++) mkFx(1);
+      for (let i = 0; i < 28; i++) mkFx(2);
+      const takeFx = (kind: 0 | 1 | 2) => {
+        let best: Fx | null = null;
+        for (const f of fxPool) {
+          if (f.kind !== kind) continue;
+          if (!f.o.visible) return f;
+          if (!best || f.t / f.life > best.t / best.life) best = f;
+        }
+        return best!;
+      };
+      const fxBurst = (x: number, y: number, z: number, big: boolean) => {
+        const r = big ? 1.5 : 0.8;
+        const b = takeFx(0);
+        Object.assign(b, { t: 0, life: big ? 0.45 : 0.3, r });
+        b.o.position.set(x, y, z + 0.3);
+        b.o.visible = true;
+        const ring = takeFx(1);
+        Object.assign(ring, { t: 0, life: 0.32, r: r * 1.6 });
+        ring.o.position.set(x, y, z + 0.35);
+        ring.o.visible = true;
+        for (let i = 0; i < (big ? 5 : 3); i++) {
+          const sm = takeFx(2);
+          Object.assign(sm, { t: 0, life: 1 + Math.random() * 0.6, r: r * (0.8 + Math.random() * 0.6), vx: (Math.random() - 0.5) * 0.8, vy: 0.5 + Math.random() * 0.6 });
+          sm.o.position.set(x + (Math.random() - 0.5) * r * 0.6, y + Math.random() * 0.3, z + 0.1);
+          sm.o.visible = true;
+        }
+      };
+      const tickFx = (dt: number) => {
+        for (const f of fxPool) {
+          if (!f.o.visible) continue;
+          f.t += dt;
+          const k = f.t / f.life;
+          if (k >= 1) {
+            f.o.visible = false;
+            continue;
+          }
+          if (f.kind === 0) {
+            f.o.scale.setScalar(f.r * (0.35 + k * 0.8));
+            f.mat.opacity = 1 - k;
+            f.mat.color.setHSL(0.13 - k * 0.11, 1, 0.65 - k * 0.25);
+          } else if (f.kind === 1) {
+            f.o.scale.setScalar(f.r * (0.2 + k * 1.6));
+            f.mat.opacity = (1 - k) * 0.8;
+          } else {
+            f.o.scale.setScalar(f.r * (0.6 + k * 1.2));
+            f.mat.opacity = 0.6 * (1 - k) * Math.min(1, k * 6);
+            f.o.position.x += f.vx * dt;
+            f.o.position.y += f.vy * dt;
+          }
+        }
+      };
 
       // ---------------- state
       let rng = mulberry32(1);
       let book = new ScoreBook();
       let playing = false;
-      const p = { x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0 };
+      const p = { x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0, knifeT: 0 };
       let camX = 0;
       let camY = 0;
       let stage = 1;
@@ -1284,6 +1758,11 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       let clock = 0;
       let lastFoeShot = -9;
       let lockT = 0;
+      let combo = 0;
+      let comboT = 0;
+      let mShots = 0;
+      let mHits = 0;
+      let mStart = 0;
       const foes: Foe[] = [];
       const shots: Shot[] = [];
       const pickups: Pickup[] = [];
@@ -1298,9 +1777,9 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const pd = () => (p.suit > 0 ? 0.5 : 0.32);
       const chest = () => p.y + (p.suit > 0 ? 1.45 : 1.0);
 
-      const points = (parts: Record<string, number>, x: number, y: number, z: number, tone?: 'bonus' | 'gold' | 'jackpot') => {
+      const points = (parts: Record<string, number>, x: number, y: number, z: number, tone?: 'bonus' | 'gold' | 'jackpot', streak = 0) => {
         const raw = Object.values(parts).reduce((a, c) => a + c, 0);
-        const a = award(raw, {});
+        const a = award(raw, { streak });
         book.record(a, parts);
         const s = engine.toScreen(tmpV.set(x, y, z));
         popups.current?.pop(`+${a.total}`, s.x, s.y, popStyle(a.total, tone));
@@ -1319,8 +1798,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         ['S', 1.3],
         ['L', 1.1],
         ['bombs', 1.4],
-        ['heart', 0.9],
-        ['shield', 0.8],
+        ['heart', 0.6],
+        ['shield', 0.6],
       ];
       const pickDrop = (): Drop => {
         let r = rng() * DROPS.reduce((a, d) => a + d[1], 0);
@@ -1369,8 +1848,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             sinceHostage = 0;
           } else {
             const k = pickKind(s, x, start);
-            const n = k === 'soldier' ? 1 + Math.floor(rng() * Math.min(4, 1 + s * 0.7)) : k === 'grenadier' || k === 'drone' ? 1 + (rng() < 0.12 * s ? 1 : 0) : k === 'jet' ? 1 + (s >= 4 && rng() < 0.4 ? 1 : 0) : 1;
-            out.push({ x, kind: k, n, drop: k === 'crate' ? pickDrop() : undefined });
+            const n = k === 'soldier' ? 1 + Math.floor(rng() * Math.min(5, 1.5 + s * 0.7)) : k === 'grenadier' || k === 'drone' ? 1 + (rng() < 0.12 * s ? 1 : 0) : k === 'jet' ? 1 + (s >= 4 && rng() < 0.4 ? 1 : 0) : 1;
+            out.push({ x, kind: k, n, drop: k === 'crate' ? pickDrop() : undefined, flank: s >= 2 && TROOP.has(k) && k !== 'jet' && rng() < 0.12 + s * 0.02 });
           }
           x += 3.2 + rng() * 2.8 - Math.min(1.4, s * 0.15);
         }
@@ -1394,7 +1873,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         let dims = { soldier: [0.5, 1.7, 0.55], grenadier: [0.5, 1.7, 0.55], shield: [0.65, 1.7, 0.6], rocket: [0.5, 1.7, 0.55], jet: [0.6, 1.7, 0.6], drone: [0.9, 0.5, 0.9], tank: [2.4, 1.4, 1.3], boss: [4, 2, 2], crate: [0.8, 0.8, 0.8], hostage: [0.6, 1.2, 0.6], suit: [1.1, 2.2, 1.0] }[kind];
         if (kind === 'boss' && opts.boss) {
           const B = BOSSES[opts.boss];
-          hp = B.hp + stage * 18 + Math.max(0, lvl - 3) * 10;
+          hp = Math.round(B.hp * 1.15) + stage * 20 + Math.max(0, lvl - 3) * 12;
           dims = [B.w, B.h, B.d];
         }
         const y = opts.y ?? (kind === 'drone' ? gY(x) + 2.9 : kind === 'jet' ? gY(x) + 2.6 : gY(x));
@@ -1446,6 +1925,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           else core.scale.set(mine ? 2.8 : 2.4, mine ? 1 : 1.35, mine ? 1 : 1.35);
           grp.add(core);
           if (!mine) grp.add(sprite(glowRed, 0.55));
+          else if (!laserB) grp.add(sprite(kind === 'pellet' ? glowOrange : glowYellow, kind === 'suitgun' ? 0.5 : 0.3));
           if (laserB) grp.add(sprite(glowCyan, 0.6));
           obj = grp;
         }
@@ -1509,6 +1989,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       };
 
       const explode = (x: number, y: number, z: number, big: boolean) => {
+        fxBurst(x, y, z, big);
         particles.emit(tmpV.set(x, y, z + 0.2), 0xffa23a, { count: big ? 50 : 24, speed: big ? 6 : 4, life: big ? 0.9 : 0.6, gravity: 3 });
         particles.emit(tmpV.set(x, y, z + 0.2), 0xfff3a3, { count: big ? 16 : 8, speed: big ? 8 : 5, life: 0.25, gravity: 0 });
         particles.emit(tmpV.set(x, y, z), 0x3f3f46, { count: big ? 20 : 8, speed: 2, life: 1.1, gravity: -1 });
@@ -1530,7 +2011,15 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         if (f.kind === 'tank') parts.Tanks = 5;
         if (f.kind === 'boss') parts.Bosses = 10 + Math.min(10, stage - 1);
         if (how === 'stomp') parts['Suit stomps'] = 1;
-        points(parts, f.x, f.y + f.h + 0.4, f.z, f.kind === 'boss' ? 'jackpot' : f.kind === 'tank' ? 'gold' : undefined);
+        if (how === 'knife') parts['Knife kills'] = 1;
+        // combo chain: kills within 3 s of each other; 5+ is ON FIRE (double points)
+        combo += 1;
+        comboT = 3;
+        points(parts, f.x, f.y + f.h + 0.4, f.z, f.kind === 'boss' ? 'jackpot' : f.kind === 'tank' ? 'gold' : undefined, combo);
+        pushHud({ combo }, true);
+        if (combo === 5) popups.current?.banner('COMBO x5 · ON FIRE!', '#fb923c');
+        else if (combo > 5 && combo % 10 === 0) popups.current?.banner(`COMBO x${combo}!`, '#fb923c');
+        setWhite(f, false);
         if (f.kind === 'tank' || f.kind === 'boss' || f.kind === 'drone') explode(f.x, f.y + f.h * 0.5, f.z, f.kind !== 'drone');
         else {
           particles.emit(tmpV.set(f.x, f.y + 1.1, f.z + 0.2), 0x9f1239, { count: 10, speed: 2.5, life: 0.4, gravity: 6 });
@@ -1552,16 +2041,27 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           sound.playWin();
           haptic('big');
           engine.flash(0.6);
-          if (!stageHit)
+          {
+            // mission grade: no hits, accuracy and speed
+            const secs = clock - mStart;
+            const acc = mShots ? Math.min(1, mHits / mShots) : 1;
+            const par = 80 + (stage - 1) * 4;
+            const gp = (stageHit ? 0 : 2) + (acc >= 0.5 ? 1 : 0) + (acc >= 0.7 ? 1 : 0) + (secs <= par ? 1 : 0) + (secs <= par * 0.7 ? 1 : 0);
+            const grade = gp >= 5 ? 'S' : gp >= 4 ? 'A' : gp >= 2 ? 'B' : 'C';
+            const bonus = { S: 6, A: 4, B: 2, C: 0 }[grade];
             later(900, () => {
               if (!playing) return;
-              points({ 'Clean missions': 3 }, p.x, p.y + 2.6, p.z, 'bonus');
-              popups.current?.banner('NO HITS TAKEN +3', '#fde047');
+              popups.current?.banner(`GRADE ${grade} · ${Math.round(acc * 100)}% · ${Math.round(secs)}s${stageHit ? '' : ' · NO HIT'}`, grade === 'S' ? '#f472b6' : grade === 'A' ? '#fde047' : '#e5e7eb');
+              if (bonus) points({ 'Mission grades': bonus }, p.x, p.y + 2.6, p.z, 'bonus');
             });
+          }
           later(2300, () => {
             if (!playing) return;
             stage += 1;
             stageHit = false;
+            mShots = 0;
+            mHits = 0;
+            mStart = clock;
             bossOn = false;
             bossDown = false;
             if (planned < stage + 1) {
@@ -1626,6 +2126,9 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const hurt = (dmg = 1) => {
         if (p.inv > 0 || !playing) return;
         stageHit = true;
+        combo = 0;
+        comboT = 0;
+        pushHud({ combo: 0 }, true);
         sound.playPunch(true);
         haptic('fail');
         feel.kick(0.5);
@@ -1695,7 +2198,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         planTerrain(2);
         buildChunk(1);
         buildChunk(2);
-        Object.assign(p, { x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol', ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0 });
+        Object.assign(p, { x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol', ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0, knifeT: 0 });
         camX = halfW * 0.45;
         camY = 0;
         stage = 1;
@@ -1705,6 +2208,11 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         clock = 0;
         lastFoeShot = -9;
         lockT = 0;
+        combo = 0;
+        comboT = 0;
+        mShots = 0;
+        mHits = 0;
+        mStart = 0;
         laser.visible = false;
         reticle.visible = false;
         spawns = planStage(1);
@@ -1811,6 +2319,9 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           if (f.dead || f.kind === 'hostage' || f.kind === 'suit') continue;
           const dx = (f.x - p.x) * p.face;
           if (dx < 0.3 || dx > halfW * 1.5) continue;
+          // skill: the gun only locks on to targets in (or near) your lane, so line up first
+          const air = f.kind === 'drone' || f.kind === 'jet' || f.kind === 'boss';
+          if (Math.abs(f.z - p.z) > f.d / 2 + (air ? 0.8 : 0.42) + (p.suit > 0 ? 0.25 : 0)) continue;
           const sc = dx + Math.abs(f.y - p.y) * 0.4 + Math.abs(f.z - p.z) * 0.3;
           if (sc < bd) {
             bd = sc;
@@ -2074,7 +2585,17 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             }
           }
           p.cool -= dt;
-          if (firing && p.cool <= 0) {
+          const close = !inSuit && firing && p.cool <= 0 ? foes.find((f) => !f.dead && TROOP.has(f.kind) && f.kind !== 'jet' && Math.abs(f.x - p.x) < 0.95 && (f.x - p.x) * p.face > -0.25 && Math.abs(f.z - p.z) < 0.55 && Math.abs(f.y - p.y) < 1.1) : undefined;
+          if (close) {
+            // knife: up close FIRE slashes instead, one hit on any trooper (riot shields too)
+            p.cool = 0.3;
+            p.knifeT = 0.22;
+            sound.playSwish();
+            haptic('tap');
+            particles.emit(tmpV.set(close.x, close.y + 1.1, close.z + 0.2), 0xffffff, { count: 8, speed: 3, life: 0.2, gravity: 0 });
+            close.hp = 0;
+            killFoe(close, 'knife');
+          } else if (firing && p.cool <= 0) {
             const tg = aimTarget();
             let ang = 0;
             let vz = 0;
@@ -2087,8 +2608,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
               ang = THREE.MathUtils.clamp(Math.atan2(ty - my, dist), -0.6, 0.95);
               vz = THREE.MathUtils.clamp(((tg.z - p.z) * BULLET_V) / dist, -8, 8);
             }
-            const shoot = (kind: ShotKind, a: number, speed: number, dmg: number, extra: { life?: number; vz?: number; home?: number; target?: Foe | null } = {}) =>
-              fire(kind, mx, my, p.z, Math.cos(a) * speed * p.face, Math.sin(a) * speed, extra.vz ?? (vz * speed) / BULLET_V, { dmg, life: extra.life, home: extra.home, target: extra.target });
+            const shoot = (kind: ShotKind, a: number, speed: number, dmg: number, extra: { life?: number; vz?: number; home?: number; target?: Foe | null } = {}) => {
+              if (kind !== 'flame') mShots++;
+              return fire(kind, mx, my, p.z, Math.cos(a) * speed * p.face, Math.sin(a) * speed, extra.vz ?? (vz * speed) / BULLET_V, { dmg, life: extra.life, home: extra.home, target: extra.target });
+            };
             if (inSuit) {
               p.cool = 0.07;
               shoot('suitgun', ang + (Math.random() - 0.5) * 0.05, 20, 1.5);
@@ -2132,6 +2655,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
               }
             }
             p.fireT = 0.08;
+            if (!inSuit && (p.weapon === 'pistol' || p.weapon === 'H' || p.weapon === 'S')) particles.emit(tmpV.set(p.x, p.y + 1.25, p.z + 0.1), 0xd4a017, { count: 1, speed: 1.6, life: 0.45, gravity: 9 });
+            else if (inSuit) particles.emit(tmpV.set(p.x, p.y + 1.3, p.z + 0.2), 0xd4a017, { count: 1, speed: 2, life: 0.45, gravity: 9 });
           }
         }
         inp.jump = false;
@@ -2172,6 +2697,14 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         }
         p.inv = Math.max(0, p.inv - dt);
         p.fireT = Math.max(0, p.fireT - dt);
+        p.knifeT = Math.max(0, p.knifeT - dt);
+        if (comboT > 0) {
+          comboT -= dt;
+          if (comboT <= 0) {
+            combo = 0;
+            pushHud({ combo: 0 }, true);
+          }
+        }
         if (p.shield > 0) p.shield -= dt;
         const stageEnd = stage * STAGE_LEN;
         const leftWall = camX - halfW + 0.4;
@@ -2202,7 +2735,12 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             const l = s.ledge;
             spawn(s.kind, THREE.MathUtils.clamp(s.x, l.x0 + 0.4, l.x1 - 0.4), LEDGE_ZM, { y: l.y, drop: s.drop, perch: l });
           } else if (s.kind === 'suit') spawn('suit', Math.max(s.x, edge - 0.6), 0.1);
-          else if (TROOP.has(s.kind) || s.kind === 'drone') for (let i = 0; i < s.n; i++) spawn(s.kind, edge + i * (s.kind === 'drone' ? 1.4 : 0.9), lane());
+          else if (s.flank) {
+            // a squad flanks from behind: the warning comes first, they need a beat to walk in
+            for (let i = 0; i < s.n; i++) spawn(s.kind, camX - halfW - 0.8 - i * 0.9, lane());
+            popups.current?.pop('⚠ BEHIND!', ...xy(camX - halfW * 0.65, camY + 2.6, 0), { color: '#f87171', size: 'md' });
+            sound.playBuzzer();
+          } else if (TROOP.has(s.kind) || s.kind === 'drone') for (let i = 0; i < s.n; i++) spawn(s.kind, edge + i * (s.kind === 'drone' ? 1.4 : 0.9), lane());
           else if (s.kind === 'tank') spawn('tank', edge + 1.2, THREE.MathUtils.clamp(lane(), -0.8, 0.6));
           else if (s.kind === 'boss') {
             const bk = bossOf(stage);
@@ -2279,7 +2817,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
               f.parts.lR.rotation.z = 0.9;
             }
             const aimP = f.parts.aimP;
-            const tele = TELE[f.kind] ?? 0.5;
+            const tele = (TELE[f.kind] ?? 0.5) * Math.max(0.68, 1 - lvl * 0.05);
             if (f.kind === 'grenadier') aimP.rotation.z += ((f.aim > 0 ? -1.4 * (1 - f.aim / tele) : 0) - aimP.rotation.z) * Math.min(1, dt * 10);
             else if (f.kind === 'shield') aimP.rotation.z += ((f.aim > 0 ? 1.2 * (1 - f.aim / tele) : f.recoil > 0 ? -1.4 : 0) - aimP.rotation.z) * Math.min(1, dt * 14);
             else {
@@ -2312,7 +2850,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
                     shotFired();
                     sound.playThunk(0.9);
                   } else {
-                    aimShot(f.x + sgn * 0.75, f.y + 1.36, f.z, Math.min(7, 4.6 + lvl * 0.3));
+                    aimShot(f.x + sgn * 0.75, f.y + 1.36, f.z, Math.min(7.8, 5.0 + lvl * 0.35));
                     sound.playShot(false);
                   }
                   f.recoil = 1;
@@ -2410,17 +2948,18 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             if (playing && p.ejectT <= 0 && d < 0.8 && Math.abs(p.z - f.z) < 0.8 && Math.abs(p.y - f.y) < 1.2) {
               if (p.suit > 0) {
                 p.suit = SUIT_MAX;
-                p.missiles = Math.max(p.missiles, 24);
+                p.missiles = Math.max(p.missiles, 16);
                 popups.current?.banner('SUIT REPAIRED', '#bef264');
                 sound.playPowerup();
                 hudSync();
-              } else enterSuit(f.hp, 24);
+              } else enterSuit(f.hp, 16);
               f.dead = true;
               f.dieT = 9;
               continue;
             }
           } else if (f.kind === 'crate' && !f.perch) f.y = gY(f.x);
           f.mesh.position.set(f.x, f.y, f.z);
+          if (f.kind !== 'boss' && f.kind !== 'tank') setWhite(f, f.flash > 0.55);
           if (f.flash > 0) {
             f.mesh.position.x += (Math.random() - 0.5) * 0.06 * f.flash;
             const base = f.kind === 'boss' ? (f.boss === 'tank' ? 1.8 : f.boss === 'heli' ? 1.25 : 1) : 1;
@@ -2514,6 +3053,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
                   particles.emit(tmpV.set(f.x + f.face * 0.4, s.y, f.z + 0.2), 0xe5e7eb, { count: 5, speed: 3, life: 0.2, gravity: 2 });
                   sound.playThunk(2.2);
                   break;
+                }
+                if (!s.counted) {
+                  s.counted = true;
+                  mHits++;
                 }
                 if (blast) {
                   s.life = 0;
@@ -2631,6 +3174,11 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         if (walking) p.run += dt * (inSuit ? 8 : 12);
         const sw = walking ? Math.sin(p.run) : 0;
         const tg = playing ? aimTarget() : null;
+        lockS.visible = !!tg;
+        if (tg) {
+          lockS.position.set(tg.x, tg.y + tg.h + 0.38 + Math.sin(t * 6) * 0.06, tg.z);
+          lockS.scale.setScalar(0.34);
+        }
         const aimUp = tg ? THREE.MathUtils.clamp(Math.atan2(tg.y + tg.h * 0.5 - (p.y + (inSuit ? 1.3 : 1.2)), Math.abs(tg.x - p.x)), -0.6, 0.95) : 0;
         if (inSuit) {
           // mech legs, gatling spin, cannon pitch, thrusters
@@ -2651,16 +3199,27 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           me.leftArm.rotation.set(-0.9, 0, -0.1);
           suit.g.visible = p.inv <= 0 || Math.floor(t * 16) % 2 === 0;
           me.group.visible = true;
+          knife.visible = false;
+          slash.visible = false;
         } else {
           me.leftLeg.rotation.set(!p.ground ? -0.9 : sw * 0.7, 0, 0);
           me.rightLeg.rotation.set(!p.ground ? -0.4 : -sw * 0.7, 0, 0);
           me.group.position.y = walking ? Math.abs(Math.sin(p.run)) * 0.05 : 0;
           me.rightArm.rotation.set(-Math.PI / 2 - aimUp + p.fireT * 2, 0, 0.12);
           me.leftArm.rotation.set(-Math.PI / 2 - aimUp * 0.8 + 0.25, 0, -0.35);
-          weaponBarrel.visible = p.weapon !== 'pistol';
-          if (weaponBarrel.visible) weaponBarrel.material = pickupMats[p.weapon as Drop];
-          flashS.material = p.weapon === 'L' ? glowCyan : p.weapon === 'F' ? glowFlame : glowYellow;
-          flashS.scale.setScalar(p.fireT > 0.04 ? 0.45 + Math.random() * 0.2 : 0);
+          for (const [w, m] of Object.entries(wModels)) m.visible = w === p.weapon;
+          muzzle.position.y = TIP[p.weapon];
+          flashS.position.set(0, TIP[p.weapon] - 0.08, 0.04);
+          flashS.material = p.weapon === 'L' ? glowCyan : p.weapon === 'F' ? glowFlame : flashStar;
+          flashS.scale.setScalar(p.fireT > 0.04 ? (p.weapon === 'S' ? 0.85 : 0.5) + Math.random() * 0.25 : 0);
+          flashS.material.rotation = Math.random() * Math.PI;
+          knife.visible = p.knifeT > 0;
+          if (p.knifeT > 0) me.leftArm.rotation.set(-Math.PI / 2 - 1.2 + (1 - p.knifeT / 0.22) * 2.2, 0, -0.2);
+          slash.visible = p.knifeT > 0.06;
+          if (slash.visible) {
+            slash.position.set(p.x + p.face * 0.75, p.y + 1.1, p.z + 0.15);
+            slash.scale.set(1.3 * p.face, 1.3, 1);
+          }
           me.group.visible = p.inv <= 0 || Math.floor(t * 16) % 2 === 0;
         }
         bubble.visible = p.shield > 0 && !inSuit;
@@ -2685,6 +3244,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         starMat.opacity += (night * 0.85 - starMat.opacity) * k;
         stars.visible = starMat.opacity > 0.02;
         lavaMat.emissiveIntensity = 2 + Math.sin(clock * 2.2) * 0.5;
+        coreMat.emissiveIntensity = 2.2 + Math.sin(clock * 7) * 1.2;
         const wTarget = weatherKind === 'none' ? 0 : weatherKind === 'dust' ? 0.35 : 0.85;
         wMat.opacity += (wTarget - wMat.opacity) * k;
         weather.visible = wMat.opacity > 0.02;
@@ -2715,6 +3275,16 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         sun.position.set(camX - 6, camY + 13, 8);
         sun.target.position.set(camX, camY, 0);
         rim.position.set(camX + 6, camY + 5, -8);
+        for (const c of clouds) {
+          let x = c.userData.bx + clock * 0.5 - camX * 0.12;
+          x = ((((x + 90) % 180) + 180) % 180) - 90;
+          c.position.x = camX + x;
+          c.position.y = camY + c.userData.by;
+        }
+        sunDisc.position.set(camX + 16, camY + 17, -66);
+        haze.position.set(camX, camY + 2, -23);
+        if (fogCol) hazeMat.color.copy(fogCol);
+        tickFx(dt);
       });
 
       /** Re-target for a rocket whose target died: nearest live foe ahead of it. */
@@ -2778,6 +3348,12 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           <span className={`px-2 py-0.5 rounded-full bg-black/50 text-[11px] font-black whitespace-nowrap ${wCol[hud.weapon]}`} data-testid="gun-weapon">
             {hud.weapon === 'pistol' ? 'GUN ∞' : `${hud.weapon} ${hud.ammo}`}
           </span>
+          {hud.combo >= 2 && (
+            <span className="px-2 py-0.5 rounded-full bg-orange-600/80 text-white text-[11px] font-black whitespace-nowrap" data-testid="gun-combo">
+              x{hud.combo}
+              {hud.combo >= 5 ? ' 🔥' : ''}
+            </span>
+          )}
           {inSuit ? (
             <span className="px-2 py-0.5 rounded-full bg-lime-900/70 text-lime-200 text-[11px] font-black whitespace-nowrap" data-testid="gun-suit">
               SUIT {'▮'.repeat(Math.max(0, hud.suit))}
@@ -2809,7 +3385,9 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           { label: 'Hostage freed', value: '+3', tone: 'bonus' },
           { label: 'Rocket shot down', value: '1' },
           { label: 'Boss', value: '+10 and up', tone: 'jackpot' },
-          { label: 'Mission without a hit', value: '+3', tone: 'fire' },
+          { label: 'Knife kill (up close)', value: '+1', tone: 'bonus' },
+          { label: 'Combo of 5+ kills', value: 'x2', tone: 'fire' },
+          { label: 'Mission grade S / A / B', value: '+6 / +4 / +2', tone: 'gold' },
         ],
         ends: 'Lose all 3 hearts',
       }}
@@ -2818,7 +3396,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         { icon: <Bot className="w-6 h-6" />, label: 'Jump in the war suit' },
         { icon: <Users className="w-6 h-6" />, label: 'Free hostages' },
       ]}
-      scoring="Side-scrolling run and gun with depth, using your own avatar. Stick ◀ ▶ runs, ▲ ▼ side-steps into and out of the screen. Hold FIRE (auto-aims up, down and across lanes), JUMP over shots and up cliffs and catwalks, BOMB lobs a grenade. A WAR SUIT is parked in every mission: walk into it for armour, a vulcan cannon, homing missiles (BOMB), a hover jump (hold JUMP) and a stomp that crushes troops. EJECT leaves it parked; if its armour runs out it blows up and throws you clear. Crates and hostages drop weapons: H heavy machine gun, R homing rockets, F flame, S shotgun, L piercing laser, plus bombs, hearts and a shield bubble. Enemies: riflemen, grenadiers, riot shields (shoot their backs, or use rockets, flame, laser, bombs or the suit), rocket troopers (shoot their rockets down), jetpack troopers, drones and tanks. Bosses: Iron Behemoth tank, Sky Reaper gunship, Frost Titan walker, Magma Crab. Zones: desert, jungle, snow, volcano, harbor, night city, harder every mission. Every attack warns first: glows, red landing rings, red shadows, lane lasers, a lock-on reticle before missiles, a raised leg before a shockwave (jump it). Three hearts. Enemy 1 · elite 2 · tank +5 · hostage +3 · rocket shot down 1 · boss +10 and up · mission without a hit +3. Keyboard: A/D run, W/S side-step, Space jump, J fire, K bomb, E eject. Gamepad: stick/d-pad, A jump, X/RT fire, B/RB bomb, Y eject. Same war for every player."
+      scoring="Side-scrolling run and gun with depth, using your own avatar. Stick ◀ ▶ runs, ▲ ▼ side-steps into and out of the screen. Hold FIRE: the gun aims up and down by itself but only locks on to enemies in or near your lane (a yellow marker shows the lock), so line up first. Up close, FIRE becomes a knife slash that drops any trooper, riot shields included. JUMP over shots and up cliffs and catwalks; BOMB lobs a grenade. Kills within 3 seconds of each other build a combo, and 5+ is ON FIRE for double points; getting hit breaks it. Every mission ends with a grade from hits taken, accuracy and time (S +6, A +4, B +2). Squads sometimes flank from behind (watch for BEHIND!). A WAR SUIT is parked in every mission: armour, a vulcan cannon, homing missiles (BOMB), a hover jump (hold JUMP) and a stomp that crushes troops. EJECT leaves it parked. Crates and hostages drop weapons: H heavy machine gun, R homing rockets, F flame, S shotgun, L piercing laser, plus bombs, hearts and a shield bubble. Enemies: riflemen, grenadiers, riot shields, rocket troopers (shoot their rockets down), jetpack troopers, drones and tanks. Bosses: Iron Behemoth, Sky Reaper, Frost Titan, Magma Crab. Zones: desert, jungle, snow, volcano, harbor, night city, and each mission is faster and tougher. Every attack still warns first. Three hearts. Enemy 1 · elite 2 · tank +5 · hostage +3 · knife +1 · rocket shot down 1 · boss +10 and up. Keyboard: A/D run, W/S side-step, Space jump, J fire, K bomb, E eject. Gamepad: stick/d-pad, A jump, X/RT fire, B/RB bomb, Y eject. Same war for every player."
     >
       {phase === 'playing' && (
         <>

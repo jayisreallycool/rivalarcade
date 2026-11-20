@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-19 — Gunner Rush: war suit, weapon power-ups, new enemies, four bosses, six war zones
+
+- **WAR SUIT:** a two-legged mech is parked in every mission (look for the glowing marker). Walk into it to climb in:
+  - Armour bar (8 pips) instead of losing hearts. When it runs out the suit blows up and throws you clear.
+  - **Vulcan cannon** on FIRE (spinning gatling barrels, aims with you). **Homing missiles** on the BOMB button, two per press.
+  - Higher jump plus a **hover**: hold JUMP on the way down.
+  - **Stomp:** land on troops to crush them.
+  - **EJECT** button (keyboard E, gamepad Y) leaves it parked so you can climb back in. Walking into a second suit while you're in one repairs yours.
+- **Weapon power-ups** from crates and hostages: **H** heavy machine gun, **R** homing rocket launcher (blast damage), **F** flame shot (short range, burns through groups), **S** shotgun (5-pellet spread), **L** laser (pierces everything in a line). Ammo shows on the HUD, and grabbing the same letter again adds ammo. Support drops: **B** +3 bombs (or +8 missiles in the suit), **♥** heart, **◎** shield bubble (blocks one hit; in the suit it repairs armour).
+- **New enemy types** that arrive as the missions go on:
+  - **Grenadiers** lob grenades onto a red ring.
+  - **Riot shields** block bullets from the front. Jump over and shoot their backs (they turn slowly), or use rockets, flame, laser, bombs or the suit.
+  - **Rocket troopers** kneel and fire rockets you can shoot out of the air.
+  - **Jetpack troopers** hover above and shoot down at you.
+  - Plus riflemen, drones and tanks. There are more enemies per wave each mission, and they move and fire faster.
+- **Four bosses** in rotation, each with its own telegraphed attacks and a health bar with its name:
+  - **IRON BEHEMOTH** (twin-barrel tank): shell lobs and a machine-gun lane sweep, plus missiles from mission 5.
+  - **SKY REAPER** (gunship): bombing runs down your lane, lock-on missiles and lane sweeps.
+  - **FROST TITAN** (assault walker): stomp shockwaves you must jump, missile volleys, shell lobs and lane sweeps.
+  - **MAGMA CRAB**: low claw-beam sweeps, shell lobs and claw-slam shockwaves.
+  - Bosses get tougher every mission.
+- **Six war zones** in rotation: DESERT → JUNGLE → SNOW → **VOLCANO** (lava pools, glowing cracks and strata, dead trees, erupting peaks, rising embers) → **HARBOR** (stacked shipping containers, dock cranes, bollards, sea and ships) → NIGHT CITY (rain). Snow falls in the snow zone and dust blows in the desert. Each zone has its own terrain style (the volcano is rougher, the harbor flatter with more catwalks). Only the current zone's horizon shows.
+- **Still fair:** every new attack warns first. Grenades and bombing runs show red rings, missiles show a red lock-on reticle around you before launch, a boss raises its leg or claws and marks the ground before a shockwave, and lane sweeps light the lane. Enemy rockets can be shot down.
+- Score: enemy 1, elite troopers 2, tank +5, hostage +3, rocket shot down 1, boss +10 (more on later missions), mission without a hit +3.
+
 ## 2026-11-19 — Gunner Rush: side-stepping, hills and catwalks, four war zones, fair enemy fire
 
 - **Side-step:** the left stick now runs ◀ ▶ *and* steps ▲ ▼ into and out of the screen (keyboard W/S). The lane has real depth: enemies, crates, hostages and tanks stand at different depths, and your gun auto-aims across lanes, up and down.

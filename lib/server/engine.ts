@@ -68,7 +68,7 @@ export const GAME_RULES: Record<string, GameRule> = {
   // Waves of 10 ducks, ends when you miss a wave's quota.
   'duck-blast': { timed: false, roundSeconds: 0, maxScore: 2500, maxPointsPerSec: 6, maxDurationS: 1200, baseline: 45 },
   // Side-scrolling stages, ends when your hearts run out.
-  'gunner-rush': { timed: false, roundSeconds: 0, maxScore: 3000, maxPointsPerSec: 8, maxDurationS: 1200, baseline: 60 },
+  'gunner-rush': { timed: false, roundSeconds: 0, maxScore: 8000, maxPointsPerSec: 10, maxDurationS: 2400, baseline: 60 },
   // Exactly 10 frames.
   'strike-bowling': { timed: false, roundSeconds: 0, maxScore: 400, maxPointsPerSec: 5, maxDurationS: 900, baseline: 90 },
   // Rounds of 5 kicks, ends when you miss a round's quota.

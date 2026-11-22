@@ -32,6 +32,7 @@ import { GuestCarried, GuestNudge, GuestStrip } from '@/components/auth/GuestNot
 import { BoostStrip, LuckySpinCard, useSpinStatus } from '@/components/rewards/LuckySpin';
 import WinnersTicker from '@/components/ticker/WinnersTicker';
 import AdminSignals from '@/components/AdminSignals';
+import MovieIntro from '@/components/MovieIntro';
 import { setActivity } from '@/lib/client/presence';
 import { InstallBanner, useServiceWorker } from '@/components/pwa/InstallApp';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
@@ -67,6 +68,7 @@ export default function Home() {
     <>
       <SplashMarkup />
       <SplashGate />
+      <MovieIntro />
       <AuthGate>
         <App />
       </AuthGate>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 /**
  * RivalArcade brand mark: a gold crest (crown over a faceted shield) carrying the same
@@ -13,25 +13,27 @@ export const MARK_PATHS = {
 };
 
 export function RivalArcadeMark({ size = 40, className = '', animate = false }: { size?: number; className?: string; animate?: boolean }) {
+  // Each mark gets its own gradient id: a shared id breaks every copy when one is removed.
+  const gid = `ra-mark-gold-${useId().replace(/:/g, '')}`;
   return (
     <svg viewBox="0 0 64 64" width={size} height={size} className={className} role="img" aria-label="RivalArcade">
       <title>RivalArcade</title>
       <defs>
-        <linearGradient id="ra-mark-gold" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fff1b8" />
           <stop offset="0.45" stopColor="#e9b949" />
           <stop offset="1" stopColor="#8a5a0c" />
         </linearGradient>
       </defs>
-      <path d={MARK_PATHS.shield} fill="#101014" stroke="url(#ra-mark-gold)" strokeWidth="3.2" />
+      <path d={MARK_PATHS.shield} fill="#101014" stroke={`url(#${gid})`} strokeWidth="3.2" />
       <path d="M32 13.5 L50 19.4 V33 C50 43.5 42 51 32 55.3 Z" fill="#ffffff" opacity="0.04" />
-      <g fill="none" stroke="url(#ra-mark-gold)" strokeWidth="4.6" strokeLinejoin="miter" strokeLinecap="butt" transform="translate(-1.5 0)">
+      <g fill="none" stroke={`url(#${gid})`} strokeWidth="4.6" strokeLinejoin="miter" strokeLinecap="butt" transform="translate(-1.5 0)">
         {MARK_PATHS.r.map((d) => (
           <path key={d} d={d} />
         ))}
         <path d={MARK_PATHS.bar} strokeWidth="2.8" />
       </g>
-      <path d={MARK_PATHS.crown} fill="url(#ra-mark-gold)" stroke="#5c3705" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d={MARK_PATHS.crown} fill={`url(#${gid})`} stroke="#5c3705" strokeWidth="1.2" strokeLinejoin="round" />
       {animate && (
         <path d={MARK_PATHS.shield} fill="none" stroke="#fff6d0" strokeWidth="2" strokeDasharray="30 170" className="ra-mark-trace" />
       )}

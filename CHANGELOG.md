@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-22 — Movie intro
+
+- **Cinematic intro after the lock screen:** unlocking with the admin password now plays a short movie-style open before the app (about 10 seconds):
+  - letterbox bars and film grain
+  - a light flare with "A RivalArcade Original"
+  - fast flash-cuts of real Gunner Rush, Street Clash, Neon Dash and Dunk Rush gameplay, with big titles (17 Games · 1v1 Duels · Live Cups · One Rank)
+  - a riser into the logo slam: shockwave rings, sparks, a gold light sweep and camera shake
+  - "RIVAL ARCADE · Skill · Not · Luck", which then zooms through into the app
+- **Sound:** synthesised in the browser (booms, riser, whooshes and a shimmer chord), so no audio files load. If the browser blocks sound, a "Sound on" button appears.
+- **When it plays:** after the admin unlock, once on a player's first visit after launch, and any time at `/?intro=1`. **Skip** is always available. People with reduced motion get a short logo fade instead.
+- **Fix:** the gold RivalArcade crest no longer loses its gold when another copy of the logo (such as the loading splash) is removed.
+
 ## 2026-11-22 — AI item studio builds exactly what you ask for
 
 - **New request reader:** every request is read into exact settings before anything is designed:

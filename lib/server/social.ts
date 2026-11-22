@@ -8,7 +8,7 @@ import { BUILT_IN, CATEGORIES, RARITIES, cleanCatalogEdit, invalidateCatalog, lo
 import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
 import { liveSessions, onlineCount, signalSessions } from './presence';
-import { designItems, type DesignOptions } from './ai-items';
+import { designItems, refineItem, type DesignOptions, type ItemDraft } from './ai-items';
 import type { CosmeticCategory, Rarity } from '../avatar-types';
 import { insights, resolveError } from './insights';
 import { redeemReferral, referralInfo } from './referrals';
@@ -626,6 +626,22 @@ export class Social {
     };
   }
 
+  /** AI item studio: revise one draft from a change request ("darker, add flames, legendary"). */
+  async adminAiRefine(uid: string, draft: Record<string, unknown>, instruction: string) {
+    this.admin(uid, 'owner');
+    const ins = instruction.trim();
+    if (ins.length < 2) fail('bad_prompt');
+    const t = Date.now();
+    const recent = (AI_CALLS.get(uid) ?? []).filter((x) => x > t - 60_000);
+    if (recent.length >= 20) fail('rate_limited', 429);
+    recent.push(t);
+    AI_CALLS.set(uid, recent);
+    const id = typeof draft.id === 'string' && /^[a-z0-9_]{3,48}$/.test(draft.id) ? draft.id : fail('bad_id');
+    const cur = { ...draft, id } as unknown as ItemDraft;
+    if (!CATEGORIES.includes(cur.category) || typeof cur.name !== 'string') fail('bad_item');
+    return await refineItem(cur, ins);
+  }
+
   /** AI item studio: drafts from a brief (nothing is saved until an owner publishes one). */
   async adminAiItems(uid: string, prompt: string, opts: DesignOptions) {
     this.admin(uid, 'owner');
@@ -1035,6 +1051,8 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
     }
     case 'adminPlayers':
       return await so.adminPlayers(uid, typeof args.sort === 'string' ? args.sort : 'active', Number(args.page) || 0);
+    case 'adminAiRefine':
+      return await so.adminAiRefine(uid, (args.draft && typeof args.draft === 'object' ? args.draft : {}) as Record<string, unknown>, s(args.instruction, 'instruction', 300));
     case 'adminAiItems': {
       const cat = typeof args.category === 'string' && args.category ? (args.category as CosmeticCategory) : null;
       const rar = typeof args.rarity === 'string' && args.rarity ? (args.rarity as Rarity) : null;

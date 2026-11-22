@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-21 — AI item studio: refine until you love it
+
+- **Workbench:** open any AI draft and keep iterating. Type what to change ("darker red with gold trim, add flames, call it Dragon Fang") or tap a quick tweak (Darker, Brighter, More glow, Add flames, Chrome finish, Holographic, Different shape, New colours, Rarer, Cheaper …). Each change re-renders the real 3D item and the chat lists exactly what changed.
+- **Versions:** every change is a new version with a thumbnail. Undo / redo, or tap any version to go back to it. "Start over" re-designs from the same brief without losing history.
+- **Hand edits:** name, description, rarity, price, shape, print, finish, colours, collection and limited-time sale length are all editable alongside the AI.
+- **Publish, then keep going:** publish any version to the shop. Refine a live item further and press **Update shop to vN** to push the new version to every open app.
+- Drafts and their versions are saved in your browser, so you can close the console and come back.
+- Asking for a price outside the rarity's range now explains the range instead of silently clamping; "More glow" on an already-glowing item turns the glow up.
+
 ## 2026-11-21 — Site locked until launch + new under-construction screen
 
 - **Locked:** in production the whole site shows the under-construction screen and the game API stays closed until launch. Setting `MAINTENANCE=off` in Vercel no longer opens it. Launch = set `LAUNCHED = true` in `lib/maintenance.ts` and redeploy. The owner password still unlocks your own browser for 30 days, and the new **Admin → Lock this browser** button locks it again.

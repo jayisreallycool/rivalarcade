@@ -149,8 +149,7 @@ const parseItems = (text: string): Record<string, unknown>[] => {
   return j.items.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object');
 };
 
-async function askClaude(prompt: string, opts: DesignOptions) {
-  const { system, user } = brief(prompt, opts);
+async function askClaude(system: string, user: string) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' },
@@ -159,11 +158,10 @@ async function askClaude(prompt: string, opts: DesignOptions) {
   });
   const j = (await r.json().catch(() => ({}))) as { content?: { type: string; text?: string }[]; error?: { message?: string } };
   if (!r.ok) throw new Error(j.error?.message ?? `claude_${r.status}`);
-  return parseItems((j.content ?? []).map((c) => c.text ?? '').join(''));
+  return (j.content ?? []).map((c) => c.text ?? '').join('');
 }
 
-async function askGemini(prompt: string, opts: DesignOptions) {
-  const { system, user } = brief(prompt, opts);
+async function askGemini(system: string, user: string) {
   const model = process.env.GEMINI_ITEM_MODEL || 'gemini-2.5-flash';
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
@@ -173,8 +171,9 @@ async function askGemini(prompt: string, opts: DesignOptions) {
   });
   const j = (await r.json().catch(() => ({}))) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; error?: { message?: string } };
   if (!r.ok) throw new Error(j.error?.message ?? `gemini_${r.status}`);
-  return parseItems((j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join(''));
+  return (j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
 }
+const askAI = (engine: 'claude' | 'gemini', system: string, user: string) => (engine === 'claude' ? askClaude(system, user) : askGemini(system, user));
 
 export const aiEngine = (): DesignResult['engine'] => (process.env.ANTHROPIC_API_KEY ? 'claude' : process.env.GEMINI_API_KEY ? 'gemini' : 'builtin');
 
@@ -187,7 +186,8 @@ export async function designItems(prompt: string, opts: DesignOptions, existing:
   let note: string | undefined;
   if (engine !== 'builtin') {
     try {
-      const raw = engine === 'claude' ? await askClaude(prompt, o) : await askGemini(prompt, o);
+      const { system, user } = brief(prompt, o);
+      const raw = parseItems(await askAI(engine, system, user));
       const items = raw.map((r) => cleanDraft(r, o, taken, rng)).filter((x): x is ItemDraft => !!x).slice(0, count);
       if (items.length) return { engine, items };
       note = 'The AI reply had no usable items, so the built-in designer made these.';
@@ -304,4 +304,246 @@ function builtinDesign(prompt: string, opts: DesignOptions, rng: () => number): 
     });
   }
   return out;
+}
+
+
+// ------------------------------------------------------------------------------------ refining
+
+export interface RefineResult {
+  engine: DesignResult['engine'];
+  item: ItemDraft;
+  /** What changed, in plain words ("Main colour → #ef4444", "Print → flames"). */
+  changes: string[];
+  note?: string;
+}
+
+const FIELD_LABEL: Partial<Record<keyof ItemDraft, string>> = { name: 'Name', description: 'Description', category: 'Slot', model: 'Shape', rarity: 'Rarity', cost: 'Price', color: 'Main colour', accentColor: 'Accent colour', glowColor: 'Glow colour', pattern: 'Print', finish: 'Finish', collection: 'Collection' };
+export function describeChanges(a: ItemDraft, b: ItemDraft) {
+  const out: string[] = [];
+  for (const k of Object.keys(FIELD_LABEL) as (keyof ItemDraft)[]) {
+    if (JSON.stringify(a[k] ?? null) === JSON.stringify(b[k] ?? null)) continue;
+    const v = k === 'model' ? (BUILT_IN.get(String(b[k]))?.name ?? b[k]) : k === 'description' ? 'rewritten' : k === 'cost' ? `${Number(b[k]).toLocaleString('en-US')} RC` : b[k] ?? '—';
+    out.push(`${FIELD_LABEL[k]} → ${v}`);
+  }
+  return out;
+}
+
+/** Clean a revised item, keeping the draft's id (refining never renames the record). */
+function cleanRevision(raw: Record<string, unknown>, cur: ItemDraft, rng: () => number) {
+  const merged = { ...cur, ...raw } as Record<string, unknown>;
+  const c = cleanDraft(merged, { count: 1 }, new Set(), rng);
+  return c ? { ...c, id: cur.id } : null;
+}
+
+/** Revise one draft from a change request ("darker, add flames, make it legendary"). */
+export async function refineItem(cur: ItemDraft, instruction: string): Promise<RefineResult> {
+  const rng = mulberry32(hashSeed(`${cur.id}:${instruction}:${Date.now()}`));
+  const engine = aiEngine();
+  let note: string | undefined;
+  if (engine !== 'builtin') {
+    try {
+      const { system } = brief('', { count: 1, category: null });
+      const user = [
+        'Revise this item. Apply the change request and keep everything it does not mention the same.',
+        'Reply with JSON only: {"item":{...}} using the same fields.',
+        `Current item: ${JSON.stringify({ name: cur.name, description: cur.description, category: cur.category, model: cur.model, color: cur.color, accentColor: cur.accentColor, glowColor: cur.glowColor ?? null, pattern: cur.pattern, finish: cur.finish, palette: cur.palette ?? [], rarity: cur.rarity, cost: cur.cost, collection: cur.collection ?? null })}`,
+        `Change request: ${instruction}`,
+      ].join('\n');
+      const text = await askAI(engine, system, user);
+      const a = text.indexOf('{');
+      const b = text.lastIndexOf('}');
+      const j = JSON.parse(text.slice(a, b + 1)) as { item?: Record<string, unknown>; items?: Record<string, unknown>[] };
+      const raw = j.item ?? j.items?.[0];
+      const item = raw && cleanRevision(raw, cur, rng);
+      if (item) return { engine, item, changes: describeChanges(cur, item) };
+      note = 'The AI reply wasn’t usable, so the built-in designer made this change.';
+    } catch (e) {
+      console.warn('[ai refine]', e);
+      note = `The AI service didn’t answer (${String((e as Error).message ?? e).slice(0, 80)}), so the built-in designer made this change.`;
+    }
+  }
+  const { raw, understood, note: bnote } = builtinRefine(cur, instruction, rng);
+  if (bnote) note = (note ? `${note} ` : '') + bnote;
+  const item = cleanRevision(raw, cur, rng) ?? cur;
+  const changes = describeChanges(cur, item);
+  if (!understood) note = (note ? `${note} ` : '') + 'I didn’t catch a specific change there, so I made a fresh variation. Try words like “red”, “darker”, “add flames”, “chrome”, “more glow”, “legendary”, “cheaper”, “different shape” or “call it …”.';
+  return { engine: 'builtin', item, changes, ...(note ? { note } : {}) };
+}
+
+// colour helpers for the built-in refiner
+const toHsl = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  let h = 0;
+  let s = 0;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h /= 6;
+  }
+  return [h, s, l] as const;
+};
+const fromHsl = (h: number, s: number, l: number) => {
+  const f = (n: number) => {
+    const k = (n + h * 12) % 12;
+    const a = s * Math.min(l, 1 - l);
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return `#${[f(0), f(8), f(4)].map((x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('')}`;
+};
+const shade = (hex: string, dl: number, ds = 0, dh = 0) => {
+  const [h, s, l] = toHsl(hex);
+  return fromHsl((h + dh + 1) % 1, Math.max(0, Math.min(1, s + ds)), Math.max(0.03, Math.min(0.97, l + dl)));
+};
+const RARITY_UP: Record<Rarity, Rarity> = { common: 'uncommon', uncommon: 'rare', rare: 'epic', epic: 'legendary', legendary: 'mythic', mythic: 'mythic' };
+const RARITY_DOWN: Record<Rarity, Rarity> = { common: 'common', uncommon: 'common', rare: 'uncommon', epic: 'rare', legendary: 'epic', mythic: 'legendary' };
+
+function builtinRefine(cur: ItemDraft, instruction: string, rng: () => number): { raw: Record<string, unknown>; understood: boolean; note?: string } {
+  let priceNote: string | undefined;
+  const p = instruction.toLowerCase();
+  const x: Record<string, unknown> = { ...cur };
+  let hit = false;
+  const has = (re: RegExp) => re.test(p);
+
+  // name
+  const nm = /(?:call it|name it|rename(?: it)?(?: to)?|named?)\s+["“']?([^"”'.,!]{3,40})/i.exec(instruction);
+  if (nm) {
+    x.name = nm[1].trim().replace(/\b\w/g, (c) => c.toUpperCase());
+    hit = true;
+  }
+  // slot / garment / shape
+  const models = modelsBySlot();
+  const slot = SLOT_WORDS.map(([re, c]) => ({ m: re.exec(p), c })).find((s) => s.m && /make it|turn it|change|into|as a|instead/.test(p));
+  if (slot && slot.c !== cur.category && slot.c !== 'pose') {
+    x.category = slot.c;
+    const pool = models[slot.c];
+    const word = slot.m![1].replace(/s$/, '');
+    x.model = (pool.find((m) => m.name.toLowerCase().includes(word)) ?? pool[Math.floor(rng() * pool.length)])?.id;
+    if (!nm) x.name = String(cur.name).replace(/\s+\S+$/, '') + ' ' + slot.m![1].replace(/\b\w/g, (c) => c.toUpperCase());
+    hit = true;
+  } else if (has(/different shape|another shape|new shape|other (model|style|cut)|change (the )?shape/)) {
+    const pool = models[cur.category];
+    const i = pool.findIndex((m) => m.id === cur.model);
+    x.model = pool[(i + 1 + Math.floor(rng() * Math.max(1, pool.length - 1))) % pool.length]?.id ?? cur.model;
+    hit = true;
+  }
+  // theme words swap the whole colour story
+  const theme = THEMES.find((t) => t.re.test(p));
+  if (theme) {
+    x.color = theme.colors[0];
+    x.accentColor = theme.colors[1];
+    if (theme.colors[2]) x.glowColor = theme.colors[2];
+    x.palette = theme.colors.filter(Boolean);
+    hit = true;
+  }
+  // named colours: "accent gold", "glow cyan", else main then accent
+  const named = Object.entries(COLORS).filter(([w]) => new RegExp(`\\b${w}\\b`).test(p));
+  if (named.length) {
+    const slotOf = (w: string) => {
+      const i = p.indexOf(w);
+      const near = p.slice(Math.max(0, i - 18), i + w.length + 18);
+      return /accent|trim|detail|secondary/.test(near) ? 'accentColor' : /glow|light|shine/.test(near) ? 'glowColor' : null;
+    };
+    let main = 0;
+    for (const [w, c] of named) {
+      const k = slotOf(w) ?? (main++ === 0 ? 'color' : 'accentColor');
+      x[k] = c;
+    }
+    x.palette = [x.color, x.accentColor, x.glowColor ?? x.accentColor].filter(Boolean);
+    hit = true;
+  }
+  // lightness / saturation
+  const both = (f: (c: string) => string) => {
+    x.color = f(String(x.color));
+    x.accentColor = f(String(x.accentColor));
+    hit = true;
+  };
+  if (has(/darker|dark(en)?\b|black.?out|murdered|night/)) both((c) => shade(c, -0.18));
+  if (has(/lighter|light(en)?\b|pale|pastel|soft(er)? colou?r/)) both((c) => shade(c, 0.18, -0.1));
+  if (has(/brighter|bright|vibrant|saturated|pop|louder/)) both((c) => shade(c, 0.06, 0.25));
+  if (has(/muted|desaturat|subtle|tone it down|calmer/)) both((c) => shade(c, 0, -0.3));
+  if (has(/swap (the )?colou?rs|invert|switch colou?rs/)) {
+    [x.color, x.accentColor] = [x.accentColor, x.color];
+    hit = true;
+  }
+  if (has(/shift (the )?hue|other colou?rs?|different colou?rs?|new colou?rs?|recolou?r/) && !named.length && !theme) both((c) => shade(c, 0, 0, 0.18 + rng() * 0.5));
+  // print
+  if (has(/no (print|pattern)|plain|remove (the )?(print|pattern)|solid colou?r/)) {
+    x.pattern = 'solid';
+    hit = true;
+  } else {
+    const pat = PATTERN_WORDS.find(([re]) => re.test(p));
+    if (pat) {
+      x.pattern = pat[1];
+      hit = true;
+    }
+  }
+  // finish + glow
+  const fin = FINISH_WORDS.find(([re]) => re.test(p));
+  if (fin) {
+    x.finish = fin[1];
+    hit = true;
+  }
+  if (has(/more glow|glowing|light up|lit up|emissive|shine/)) {
+    const already = !!x.glowColor && (x.finish === 'neon' || x.finish === 'holo');
+    x.finish = x.finish === 'holo' ? 'holo' : 'neon';
+    // Already glowing: push the glow brighter and more saturated each time.
+    x.glowColor = already ? shade(String(x.glowColor), 0.12, 0.15) : (x.glowColor ?? shade(String(x.accentColor), 0.1, 0.2));
+    if (already && x.pattern === 'solid') x.pattern = 'circuit';
+    hit = true;
+  }
+  if (has(/no glow|less glow|remove (the )?glow/)) {
+    delete x.glowColor;
+    if (x.finish === 'neon') x.finish = 'gloss';
+    hit = true;
+  }
+  // rarity + price
+  const rr = RARITIES.find((r) => new RegExp(`\\b${r}\\b`).test(p));
+  if (rr) x.rarity = rr;
+  else if (has(/rarer|more rare|upgrade|premium|more exclusive|higher tier/)) x.rarity = RARITY_UP[cur.rarity];
+  else if (has(/less rare|downgrade|more common|lower tier/)) x.rarity = RARITY_DOWN[cur.rarity];
+  if (x.rarity !== cur.rarity) {
+    x.cost = priceIn(x.rarity as Rarity, 0.5);
+    hit = true;
+  }
+  const [lo, hi] = RARITY[x.rarity as Rarity].price;
+  const price = /(\d[\d,]{1,7})\s*(rc|coins?)?/.exec(p);
+  if (price && /price|cost|coins|rc|\bfor\b/.test(p)) {
+    const want = Number(price[1].replace(/,/g, ''));
+    x.cost = Math.max(lo, Math.min(hi, Math.round(want / 50) * 50));
+    if (want < lo || want > hi) priceNote = `${RARITY[x.rarity as Rarity].label} items sell for ${lo.toLocaleString('en-US')}–${hi.toLocaleString('en-US')} RC, so I set ${Number(x.cost).toLocaleString('en-US')}. Change the rarity to go ${want < lo ? 'lower' : 'higher'}.`;
+    hit = true;
+  } else if (has(/cheaper|lower (the )?price|less expensive|discount/)) {
+    x.cost = Math.max(lo, Math.round((Number(x.cost) - (hi - lo) * 0.2) / 50) * 50);
+    hit = true;
+  } else if (has(/pricier|more expensive|raise (the )?price|charge more/)) {
+    x.cost = Math.min(hi, Math.round((Number(x.cost) + (hi - lo) * 0.2) / 50) * 50);
+    hit = true;
+  }
+  // collection
+  const col = /(?:collection|drop|set)\s*[:=]?\s*["“']([^"”']{2,40})["”']/i.exec(instruction);
+  if (col) {
+    x.collection = col[1].trim();
+    hit = true;
+  }
+  // description
+  if (has(/description|describe|rewrite|blurb/)) {
+    x.description = `${x.name} — ${['built for the final round', 'made to stand out in every lobby', 'for players who never back down', 'turning heads from the first match'][Math.floor(rng() * 4)]}.`;
+    hit = true;
+  }
+  // nothing recognised: a fresh variation of the same item
+  if (!hit) {
+    x.color = shade(String(cur.color), (rng() - 0.5) * 0.2, 0.1, 0.12 + rng() * 0.3);
+    x.accentColor = shade(String(cur.accentColor), (rng() - 0.5) * 0.2, 0.1, 0.12 + rng() * 0.3);
+    const pats: ItemPattern[] = ['stripes', 'gradient', 'hex', 'carbon', 'colorblock', 'circuit'];
+    if (cur.category === 'shirt' || cur.category === 'pants') x.pattern = pats[Math.floor(rng() * pats.length)];
+  }
+  if (x.name !== cur.name && !has(/description|describe/) && typeof x.description === 'string') x.description = String(x.description).split(String(cur.name)).join(String(x.name));
+  return { raw: x, understood: hit, note: priceNote };
 }

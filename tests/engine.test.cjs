@@ -613,6 +613,25 @@ async function play(uid, cid, score, secs = 61) {
     await so.adminAdjustCoins('lg', 'p2', d.cost, 'ai item test', String(d.cost));
     await eng.buyItem('p2', d.id);
     assert.ok((await eng.me('p2')).inventory.includes(d.id), 'a published AI item can be bought');
+    // refine one draft over and over until it's right
+    await rejects(so.adminAiRefine('p1', d, 'darker'), 'forbidden');
+    const v2 = await so.adminAiRefine('lg', d, 'make it red with flames and more glow, rarer');
+    assert.ok(v2.item.id === d.id && v2.item.color === '#ef4444' && v2.item.pattern === 'flames' && v2.item.finish === 'neon' && v2.item.glowColor && v2.item.rarity === 'mythic', `refine applied: ${JSON.stringify(v2)}`);
+    assert.ok(v2.changes.some((c) => c.startsWith('Main colour')) && v2.changes.some((c) => c.startsWith('Print → flames')) && v2.changes.some((c) => c.startsWith('Rarity')));
+    const [mlo, mhi] = RARITY_BANDS.mythic;
+    assert.ok(v2.item.cost >= mlo && v2.item.cost <= mhi, 'price follows the new rarity band');
+    const v3 = await so.adminAiRefine('lg', v2.item, 'call it Dragon Fang Hoodie, a bit darker, cheaper');
+    assert.ok(v3.item.name === 'Dragon Fang Hoodie' && v3.item.cost < v2.item.cost && v3.item.color !== v2.item.color, 'rename, darker, cheaper');
+    const v4 = await so.adminAiRefine('lg', v3.item, 'turn it into sneakers');
+    assert.ok(v4.item.category === 'shoes' && CATALOG.BUILT_IN.get(v4.item.model).category === 'shoes' && v4.item.id === d.id, 'slot change keeps the record id');
+    const v5 = await so.adminAiRefine('lg', v4.item, 'hmm not sure');
+    assert.ok(v5.note && v5.changes.length > 0, 'unclear requests still give a variation, with a hint');
+    const g2 = await so.adminAiRefine('lg', v2.item, 'more glow');
+    assert.ok(g2.changes.length > 0 && g2.item.glowColor !== v2.item.glowColor, `more glow on a glowing item still does something: ${JSON.stringify(g2.changes)}`);
+    const cheap = await so.adminAiRefine('lg', v2.item, 'price 2500');
+    assert.ok(cheap.item.cost === mlo && /Mythic items sell for/.test(cheap.note ?? ''), `out-of-band price explained: ${cheap.note}`);
+    await so.adminCatalogSave('lg', { ...v3.item });
+    assert.strictEqual((await so.adminCatalog('lg')).find((x) => x.id === d.id).name, 'Dragon Fang Hoodie', 'publishing a refined version updates the live item');
     ok('AI item studio: built-in designer follows the brief, AI output validated, publish → store with colours/print/finish, brief kept private');
   }
   // immutable result record + moderation queue + leaderboard hold

@@ -36,8 +36,8 @@ Signed-in mode needs the Firebase web config (built in) and a service account (b
 | `MODERATOR_UIDS` | optional | Comma-separated uids of **moderators**: players, reports, flags, audit (no coins, items, pricing or broadcasts). |
 | `ADMIN_SESSION_HOURS` | optional | Admins must have signed in within this many hours (default 12). |
 | `ADMIN_IP_ALLOWLIST` | optional | Comma-separated IPs; when set, admin calls from anywhere else are refused. |
-| `ANTHROPIC_API_KEY` | optional | Admin → AI item studio designs items with Claude (`AI_ITEM_MODEL`, default `claude-sonnet-5-5`). |
-| `GEMINI_API_KEY` | optional | Used by the AI item studio when there's no Anthropic key (`GEMINI_ITEM_MODEL`, default `gemini-2.5-flash`). With neither key the studio uses its built-in designer. |
+| `ANTHROPIC_API_KEY` | optional | Admin → AI item studio designs items with Claude (`AI_ITEM_MODEL`, default `claude-opus-5-5`). |
+| `GEMINI_API_KEY` | optional | Used by the AI item studio when there's no Anthropic key (`GEMINI_ITEM_MODEL`, default `gemini-2.5-pro`). With neither key the studio uses its built-in designer. |
 | `CRON_SECRET` | yes | Authorizes the daily `/api/cron` sweep and the detailed `/api/health` diagnostics (`x-health-key` header). Cups and expired matches also rotate lazily on traffic. |
 | `NEXT_PUBLIC_SITE_URL` | optional | Canonical URL for SEO (defaults to rivalarcade.vercel.app). |
 | `NEXT_PUBLIC_FIRESTORE_DATABASE_ID` | optional | Defaults to `rivalarcade`. |

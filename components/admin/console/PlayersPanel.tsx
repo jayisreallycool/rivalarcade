@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search, Gift, Coins, Ban, RotateCcw, Flag, EyeOff, Eye, Trash2 } from 'lucide-react';
+import { Search, Gift, Coins, Ban, RotateCcw, Flag, EyeOff, Eye, Trash2, MessageSquare, LogOut, Wifi, ChevronLeft, ChevronRight } from 'lucide-react';
+import { countryName, doing, flag, rttTone } from './LivePanel';
+import { downloadCsv } from '@/components/admin/CatalogAdmin';
 import { RARITY, SHOP_ITEMS, findItem } from '@/lib/cosmetics-catalog';
 import ItemImage from '@/components/items/ItemImage';
-import { api, ago, Btn, Card, Drawer, Empty, Field, inputCls, n, Pill, Rec, Spinner, Stat, useConsole, when } from './ui';
+import { api, ago, Btn, Card, Drawer, Empty, Field, inputCls, n, Pill, Rec, selectCls, Spinner, Stat, useConsole, when } from './ui';
 
 type Row = { uid: string; username: string; rating: number; wins: number; losses: number; online: boolean; banned?: boolean; level?: number };
 
@@ -38,9 +40,7 @@ export default function PlayersPanel({ owner, openUid }: { owner: boolean; openU
         </Btn>
       </form>
       {rows === null ? (
-        <Card>
-          <Empty>Search for a player to view their account, balance, items and history.</Empty>
-        </Card>
+        <Directory onOpen={setOpen} />
       ) : rows.length === 0 ? (
         <Card>
           <Empty>No players match “{q}”.</Empty>
@@ -113,6 +113,34 @@ function PlayerDrawer({ uid, owner, onClose, onChanged }: { uid: string | null; 
     await act('adminAdjustCoins', { amount }, `${amount > 0 ? 'Add' : 'Remove'} ${n(Math.abs(amount))} RC`, 'Balance adjusted', amount < 0 ? 'danger' : 'primary', Math.abs(amount) > 10_000 ? { typeToConfirm: String(amount), body: 'Large adjustment — type the amount to confirm.' } : {});
   };
 
+  const suspend = async () => {
+    const a = await ask({
+      title: `Suspend ${String(u?.username)}?`,
+      body: 'They are kicked from every device now and can’t play until it ends or you restore them.',
+      choices: [
+        { label: '1 hour', value: '1' },
+        { label: '24 hours', value: '24' },
+        { label: '7 days', value: '168' },
+        { label: '30 days', value: '720' },
+        { label: 'Until restored', value: '0' },
+      ],
+      choiceLabel: 'Length',
+      reason: true,
+      tone: 'danger',
+      confirmText: 'Suspend',
+    });
+    if (!a) return;
+    const r = await run(() => api('adminSetBan', { uid, banned: true, reason: a.reason, hours: Number(a.choice) || 0 }), 'Account suspended');
+    if (r !== undefined) {
+      await load();
+      onChanged();
+    }
+  };
+  const message = async () => {
+    const a = await ask({ title: `Message ${String(u?.username)}`, body: 'Pops up on their screen within about 30 seconds.', reason: true, reasonLabel: 'Message (they see this)', reasonMax: 200, confirmText: 'Send' });
+    if (!a) return;
+    await run(() => api('adminMessage', { uid, text: a.reason }), 'Message sent');
+  };
   const items = (u?.items as string[] | undefined) ?? [];
   return (
     <Drawer open={!!uid} onClose={onClose} title={u ? String(u.username) : 'Player'} wide>
@@ -130,7 +158,35 @@ function PlayerDrawer({ uid, owner, onClose, onChanged }: { uid: string | null; 
             ))}
             <span className="ml-auto text-[10.5px] font-mono text-white/35">{String(u.uid)}</span>
           </div>
-          {u.banned ? <p className="text-xs text-rose-300">Reason: {String(u.banReason ?? '—')}</p> : null}
+          {u.banned ? (
+            <p className="text-xs text-rose-300">
+              Reason: {String(u.banReason ?? '—')} · {u.banUntil ? `ends ${when(u.banUntil)}` : 'until restored'}
+            </p>
+          ) : null}
+          {(u.sessions as Rec[]).length > 0 ? (
+            <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3 space-y-1.5" data-testid="player-online">
+              {(u.sessions as Rec[]).map((x) => (
+                <div key={String(x.sid)} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  <Pill color="#4ade80">ONLINE</Pill>
+                  <b className="text-white">{doing(x as Parameters<typeof doing>[0])}</b>
+                  <span className="text-white/60">
+                    {flag(x.country as string | null)} {x.city ? `${String(x.city)}, ` : ''}
+                    {countryName(x.country as string | null)}
+                  </span>
+                  <span className="font-black inline-flex items-center gap-1" style={{ color: rttTone(x.rtt as number | null) }}>
+                    <Wifi className="w-3 h-3" />
+                    {x.rtt == null ? '—' : `${String(x.rtt)} ms`}
+                  </span>
+                  <span className="text-white/45">{String(x.dev ?? '')}</span>
+                </div>
+              ))}
+            </div>
+          ) : u.seen ? (
+            <p className="text-xs text-white/45">
+              Last seen from {flag((u.seen as Rec).country as string | null)} {(u.seen as Rec).city ? `${String((u.seen as Rec).city)}, ` : ''}
+              {countryName((u.seen as Rec).country as string | null)} · {String((u.seen as Rec).dev ?? '')}
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <Stat label="Balance" value={`${n(u.coins)} RC`} />
             <Stat label="Rank" value={String(u.rank)} hint={`${u.rating} rating`} />
@@ -157,14 +213,28 @@ function PlayerDrawer({ uid, owner, onClose, onChanged }: { uid: string | null; 
                 </Btn>
               </>
             )}
+            {(u.sessions as Rec[]).length > 0 && (
+              <>
+                <Btn onClick={message} data-testid="admin-message">
+                  <MessageSquare className="w-3.5 h-3.5" /> Message
+                </Btn>
+                {!u.isAdmin && (
+                  <Btn tone="danger" onClick={() => act('adminKick', {}, `Kick ${u.username}?`, 'Kicking — lands within ~30 s', 'danger', { body: 'Disconnects every open session within about 30 seconds.' })} data-testid="admin-kick">
+                    <LogOut className="w-3.5 h-3.5" /> Kick
+                  </Btn>
+                )}
+              </>
+            )}
             {u.banned ? (
               <Btn tone="good" onClick={() => act('adminSetBan', { banned: false }, 'Restore this account?', 'Account restored')}>
                 <RotateCcw className="w-3.5 h-3.5" /> Restore
               </Btn>
             ) : (
-              <Btn tone="danger" onClick={() => act('adminSetBan', { banned: true }, `Suspend ${u.username}?`, 'Account suspended', 'danger')} data-testid="admin-suspend">
-                <Ban className="w-3.5 h-3.5" /> Suspend
-              </Btn>
+              !u.isAdmin && (
+                <Btn tone="danger" onClick={suspend} data-testid="admin-suspend">
+                  <Ban className="w-3.5 h-3.5" /> Suspend
+                </Btn>
+              )
             )}
             <Btn onClick={() => act('adminModerate', { action: u.hold ? 'release' : 'hold' }, u.hold ? 'Release to leaderboards?' : 'Hold from leaderboards?', 'Updated')}>
               {u.hold ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />} {u.hold ? 'Release' : 'Hold'}
@@ -302,5 +372,108 @@ function GrantPicker({ open, owned, onClose, onPick }: { open: boolean; owned: s
         </div>
       </div>
     </div>
+  );
+}
+
+type DirRow = { uid: string; username: string; level: number; rating: number; tier: string; wins: number; losses: number; matches: number; lastSeen: number | null; createdAt: number | null; banned: boolean; hold: boolean; country: string | null; region: string | null; city: string | null; dev: string | null; online: boolean; game: string | null; where: string | null; rtt: number | null };
+
+/** Every registered player, 50 a page: name, level, rating, record, country, online status and what they're doing. */
+function Directory({ onOpen }: { onOpen: (uid: string) => void }) {
+  const { run } = useConsole();
+  const [sort, setSort] = useState<'active' | 'newest' | 'rating' | 'matches' | 'level'>('active');
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState<{ rows: DirRow[]; total: number; size: number } | null>(null);
+  const [filter, setFilter] = useState('');
+  useEffect(() => {
+    let dead = false;
+    void run(() => api<{ rows: DirRow[]; total: number; size: number }>('adminPlayers', { sort, page })).then((r) => {
+      if (!dead && r) setData(r);
+    });
+    return () => {
+      dead = true;
+    };
+  }, [sort, page, run]);
+  const rows = (data?.rows ?? []).filter((r) => !filter || `${r.username} ${r.uid} ${countryName(r.country)} ${r.city ?? ''}`.toLowerCase().includes(filter.toLowerCase()));
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;
+  return (
+    <Card
+      pad={false}
+      title={`All players${data ? ` · ${n(data.total)}` : ''}`}
+      actions={
+        <>
+          <select value={sort} onChange={(e) => (setSort(e.target.value as typeof sort), setPage(0))} className={selectCls} aria-label="Sort players">
+            <option value="active">Last active</option>
+            <option value="newest">Newest</option>
+            <option value="rating">Top rated</option>
+            <option value="level">Highest level</option>
+            <option value="matches">Most matches</option>
+          </select>
+          <Btn onClick={() => downloadCsv(`rivalarcade-players-p${page + 1}.csv`, rows.map((r) => ({ username: r.username, uid: r.uid, level: r.level, rating: r.rating, wins: r.wins, losses: r.losses, matches: r.matches, country: r.country ?? '', city: r.city ?? '', device: r.dev ?? '', online: r.online, lastSeen: r.lastSeen ? new Date(r.lastSeen).toISOString() : '', joined: r.createdAt ? new Date(r.createdAt).toISOString() : '', suspended: r.banned })))}>
+            CSV
+          </Btn>
+        </>
+      }
+    >
+      <div className="px-4 pb-3">
+        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter this page (name, country, city)" className={inputCls} />
+      </div>
+      {!data ? (
+        <Spinner />
+      ) : rows.length === 0 ? (
+        <Empty>No players here yet.</Empty>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[760px]" data-testid="player-directory">
+            <thead>
+              <tr className="text-left text-[10.5px] uppercase tracking-wider text-white/35">
+                <th className="px-4 py-2 font-bold">Player</th>
+                <th className="px-3 py-2 font-bold">Country</th>
+                <th className="px-3 py-2 font-bold text-right">Level</th>
+                <th className="px-3 py-2 font-bold text-right">Rating</th>
+                <th className="px-3 py-2 font-bold text-right">Record</th>
+                <th className="px-3 py-2 font-bold">Last active</th>
+                <th className="px-4 py-2 font-bold text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.uid} onClick={() => onOpen(r.uid)} className="border-t border-white/[0.05] hover:bg-white/[0.03] cursor-pointer" data-testid="dir-row">
+                  <td className="px-4 py-2">
+                    <div className="font-black text-white">{r.username}</div>
+                    <div className="text-[10.5px] text-white/35 font-mono truncate max-w-[180px]">{r.uid}</div>
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-white/75">
+                    {flag(r.country)} {r.country ? countryName(r.country) : <span className="text-white/35">—</span>}
+                    {r.city && <div className="text-[10.5px] text-white/35">{r.city}</div>}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-white/75">{r.level}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-white/75">{r.rating}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-white/60">
+                    {r.wins}W · {r.losses}L
+                  </td>
+                  <td className="px-3 py-2 text-white/55 whitespace-nowrap">{r.online ? <span className="text-emerald-300 font-bold">{doing(r)}</span> : ago(r.lastSeen)}</td>
+                  <td className="px-4 py-2 text-right whitespace-nowrap">
+                    {r.banned ? <Pill color="#fb7185">SUSPENDED</Pill> : r.online ? <Pill color="#4ade80">ONLINE{r.rtt != null ? ` · ${r.rtt}ms` : ''}</Pill> : <Pill>OFFLINE</Pill>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex items-center justify-between px-4 py-3 border-t border-white/[0.06] text-xs text-white/50">
+        <span>
+          Page {page + 1} of {pages}
+        </span>
+        <span className="flex gap-1.5">
+          <Btn className="h-8" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+            <ChevronLeft className="w-3.5 h-3.5" /> Prev
+          </Btn>
+          <Btn className="h-8" disabled={page + 1 >= pages} onClick={() => setPage((p) => p + 1)}>
+            Next <ChevronRight className="w-3.5 h-3.5" />
+          </Btn>
+        </span>
+      </div>
+    </Card>
   );
 }

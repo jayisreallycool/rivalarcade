@@ -4,10 +4,12 @@ import type { Data } from './store';
 import { isoWeek } from '../progression';
 import { rankFor } from '../rivalrank';
 import { GAME_IDS } from '../game-types';
-import { BUILT_IN, cleanCatalogEdit, invalidateCatalog, loadCatalog, mergeItem, publicCatalog, type CatalogDoc } from './catalog';
+import { BUILT_IN, CATEGORIES, RARITIES, cleanCatalogEdit, invalidateCatalog, loadCatalog, mergeItem, publicCatalog, type CatalogDoc } from './catalog';
 import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
-import { onlineCount } from './presence';
+import { liveSessions, onlineCount, signalSessions } from './presence';
+import { designItems, type DesignOptions } from './ai-items';
+import type { CosmeticCategory, Rarity } from '../avatar-types';
 import { insights, resolveError } from './insights';
 import { redeemReferral, referralInfo } from './referrals';
 import { Crews } from './crews';
@@ -27,6 +29,7 @@ import { ECONOMY } from '../economy';
  */
 
 type Pub = ReturnType<typeof publicView>;
+const AI_CALLS = new Map<string, number[]>();
 type FriendStatus = 'pending_out' | 'pending_in' | 'friends' | 'blocked';
 interface FriendDoc {
   uid: string;
@@ -516,7 +519,11 @@ export class Social {
     const ledger = (await this.store.query<Data>(`users/${target}/ledger`, { orderBy: ['at', 'desc'], limit: 40 })).map((r) => r.data);
     const against = (await this.store.query<Data>('reports', { where: [['target', '==', target]], limit: 50 })).map((r) => r.data);
     const x = u!;
+    const now = this.now;
+    const seen = await this.store.get<Data>(`seen/${target}`);
+    const sessions = (await liveSessions(this.store, now)).filter((r) => r.uid === target).map((r) => ({ sid: r.sid, where: r.where ?? null, game: r.game ?? null, mode: r.mode ?? null, opp: r.opp ?? null, rtt: r.rtt ?? null, country: r.country ?? null, city: r.city ?? null, dev: r.dev ?? null, t0: r.t0 ?? r.at }));
     return {
+      sessions, seen: seen ?? null, banUntil: x.banned ? (x.banUntil ?? null) : null, isAdmin: !!adminRole(target),
       uid: x.uid, username: x.username, createdAt: x.createdAt, lastSeen: x.lastSeen ?? null, banned: x.banned, banReason: x.banReason,
       riskFlags: x.riskFlags, devices: x.devices.length, coins: x.coins, rcEarned: x.rcEarned ?? null, rcSpent: x.rcSpent ?? null,
       rating: x.rating, rank: rankFor(x.rating, x.ratedMatches ?? x.matches).tier.name, matches: x.matches, wins: x.wins, losses: x.losses,
@@ -524,18 +531,114 @@ export class Social {
     };
   }
 
-  async adminSetBan(uid: string, target: string, banned: boolean, reason: string) {
+  /** Suspend (optionally for `hours`, 0 = until restored) or restore. Suspending also kicks every open session. */
+  async adminSetBan(uid: string, target: string, banned: boolean, reason: string, hours = 0) {
     this.admin(uid);
     if (!reason.trim()) fail('reason_required');
+    if (banned && (target === uid || adminRole(target))) fail('bad_target');
+    if (!Number.isFinite(hours) || hours < 0 || hours > 24 * 366) fail('bad_hours');
     const now = this.now;
     await this.store.run(async (tx) => {
       const u = await tx.get<UserDoc>(P.user(target));
       if (!u) fail('not_found', 404);
       u!.banned = banned;
       u!.banReason = banned ? reason : null;
+      u!.banUntil = banned && hours > 0 ? now + Math.round(hours * 3_600_000) : null;
       putUser(tx, u!, now);
-      this.audit(tx, uid, banned ? 'suspend' : 'restore', target, { reason });
+      this.audit(tx, uid, banned ? 'suspend' : 'restore', target, banned ? { reason, hours: hours || 'permanent' } : { reason });
     });
+    let kicked = 0;
+    if (banned) kicked = await signalSessions(this.store, { uid: target }, 'kick', { reason, at: now, ban: true }, now).catch(() => 0);
+    return { kicked };
+  }
+
+  // ------------------------------------------------------------ live operations
+
+  /** Everyone online right now: who, where, doing what, on what, how fast. */
+  async adminLive(uid: string) {
+    this.admin(uid);
+    const now = this.now;
+    const rows = await liveSessions(this.store, now);
+    const uids = [...new Set(rows.map((r) => r.uid).filter((x): x is string => !!x))];
+    const pubs: (Pub | null)[] = [];
+    for (let i = 0; i < uids.length; i += 100) pubs.push(...(await this.store.run((tx) => tx.getAll<Pub>(uids.slice(i, i + 100).map((u) => P.pub(u))))));
+    const byUid = new Map(uids.map((u, i) => [u, pubs[i]]));
+    return {
+      now,
+      rows: rows.map((r) => {
+        const p = r.uid ? byUid.get(r.uid) : null;
+        return {
+          sid: r.sid, uid: r.uid, name: p?.username ?? null, level: p?.level ?? null, rating: p?.rating ?? null, tier: p?.tier ?? null, banned: p?.banned ?? false, admin: r.uid ? !!adminRole(r.uid) : false,
+          at: r.at, t0: r.t0 ?? r.at, country: r.country ?? null, region: r.region ?? null, city: r.city ?? null, ip: r.ip ?? null, dev: r.dev ?? null,
+          where: r.where ?? null, game: r.game ?? null, mode: r.mode ?? null, opp: r.opp ?? null, rtt: r.rtt ?? null, kickPending: !!r.kick,
+        };
+      }),
+    };
+  }
+
+  /** Disconnect a session (or every session of a player). Lands within one heartbeat (~30 s). */
+  async adminKick(uid: string, target: { sid?: string; uid?: string }, reason: string) {
+    this.admin(uid);
+    if (!reason.trim()) fail('reason_required');
+    if (!target.sid && !target.uid) fail('bad_target');
+    if (target.uid && (target.uid === uid || adminRole(target.uid))) fail('bad_target');
+    const now = this.now;
+    const n = await signalSessions(this.store, target, 'kick', { reason, at: now }, now);
+    if (!n) fail('not_online', 404);
+    await this.store.run(async (tx) => this.audit(tx, uid, 'kick', target.uid ?? `session:${(target.sid ?? '').slice(0, 10)}`, { reason, sessions: n }));
+    return { sessions: n };
+  }
+
+  /** A message that pops up on the player's screen (next heartbeat). */
+  async adminMessage(uid: string, target: { sid?: string; uid?: string }, text: string) {
+    this.admin(uid);
+    const t = text.replace(/[\u0000-\u001f]/g, ' ').trim();
+    if (t.length < 2 || t.length > 200) fail('bad_message');
+    if (!target.sid && !target.uid) fail('bad_target');
+    const now = this.now;
+    const n = await signalSessions(this.store, target, 'msg', { reason: t, at: now }, now);
+    if (!n) fail('not_online', 404);
+    await this.store.run(async (tx) => this.audit(tx, uid, 'message', target.uid ?? `session:${(target.sid ?? '').slice(0, 10)}`, { text: t }));
+    return { sessions: n };
+  }
+
+  /** Every registered player, a page at a time, with where they were last seen and whether they're online now. */
+  async adminPlayers(uid: string, sort: string, page: number) {
+    this.admin(uid);
+    const now = this.now;
+    const field = ({ active: 'lastSeen', newest: 'createdAt', rating: 'rating', matches: 'matches', level: 'xp' } as Record<string, string>)[sort] ?? 'lastSeen';
+    const size = 50;
+    const p = Math.max(0, Math.min(200, Math.floor(page) || 0));
+    const pubs = (await this.store.query<Pub>('public', { orderBy: [field, 'desc'], limit: size, offset: p * size })).map((r) => r.data).filter((x) => x.username);
+    const seen = pubs.length ? await this.store.run((tx) => tx.getAll<{ country?: string; region?: string; city?: string; dev?: string; at?: number }>(pubs.map((x) => `seen/${x.uid}`))) : [];
+    const live = new Map<string, { game: string | null; where: string | null; rtt: number | null }>();
+    for (const r of await liveSessions(this.store, now)) if (r.uid && !live.has(r.uid)) live.set(r.uid, { game: r.game ?? null, where: r.where ?? null, rtt: r.rtt ?? null });
+    const total = await this.store.count('public', []);
+    return {
+      page: p,
+      size,
+      total,
+      rows: pubs.map((x, i) => ({
+        uid: x.uid, username: x.username, level: x.level, rating: x.rating, tier: x.tier, wins: x.wins, losses: x.losses, matches: x.matches, lastSeen: x.lastSeen ?? null, createdAt: x.createdAt ?? null,
+        banned: x.banned, hold: x.hold, country: seen[i]?.country ?? null, region: seen[i]?.region ?? null, city: seen[i]?.city ?? null, dev: seen[i]?.dev ?? null,
+        online: live.has(x.uid), game: live.get(x.uid)?.game ?? null, where: live.get(x.uid)?.where ?? null, rtt: live.get(x.uid)?.rtt ?? null,
+      })),
+    };
+  }
+
+  /** AI item studio: drafts from a brief (nothing is saved until an owner publishes one). */
+  async adminAiItems(uid: string, prompt: string, opts: DesignOptions) {
+    this.admin(uid, 'owner');
+    const p = prompt.trim();
+    if (p.length < 3) fail('bad_prompt');
+    const t = Date.now();
+    const recent = (AI_CALLS.get(uid) ?? []).filter((x) => x > t - 60_000);
+    if (recent.length >= 8) fail('rate_limited', 429);
+    recent.push(t);
+    AI_CALLS.set(uid, recent);
+    const existing = new Set([...BUILT_IN.keys(), ...(await loadCatalog(this.store, true)).keys()]);
+    const o: DesignOptions = { ...opts, category: opts.category && CATEGORIES.includes(opts.category) && opts.category !== 'pose' ? opts.category : null, rarity: opts.rarity && RARITIES.includes(opts.rarity) ? opts.rarity : null };
+    return await designItems(p, o, existing);
   }
 
   /** Admin currency correction: requires a reason, writes a ledger entry and an audit record. */
@@ -922,8 +1025,21 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
     case 'adminUser':
       return await so.adminUser(uid, s(args.uid, 'uid', 128));
     case 'adminSetBan':
-      await so.adminSetBan(uid, s(args.uid, 'uid', 128), args.banned === true, s(args.reason, 'reason', 300));
-      return { ok: true };
+      return { ok: true, ...(await so.adminSetBan(uid, s(args.uid, 'uid', 128), args.banned === true, s(args.reason, 'reason', 300), Number(args.hours) || 0)) };
+    case 'adminLive':
+      return await so.adminLive(uid);
+    case 'adminKick':
+    case 'adminMessage': {
+      const target = { sid: typeof args.sid === 'string' ? args.sid.slice(0, 64) : undefined, uid: typeof args.uid === 'string' && args.uid ? s(args.uid, 'uid', 128) : undefined };
+      return fn === 'adminKick' ? await so.adminKick(uid, target, s(args.reason, 'reason', 300)) : await so.adminMessage(uid, target, s(args.text, 'text', 220));
+    }
+    case 'adminPlayers':
+      return await so.adminPlayers(uid, typeof args.sort === 'string' ? args.sort : 'active', Number(args.page) || 0);
+    case 'adminAiItems': {
+      const cat = typeof args.category === 'string' && args.category ? (args.category as CosmeticCategory) : null;
+      const rar = typeof args.rarity === 'string' && args.rarity ? (args.rarity as Rarity) : null;
+      return await so.adminAiItems(uid, s(args.prompt, 'prompt', 400), { category: cat, rarity: rar, count: Number(args.count) || 1, collection: typeof args.collection === 'string' ? args.collection.slice(0, 40) : null });
+    }
     case 'adminAdjustCoins':
       await so.adminAdjustCoins(uid, s(args.uid, 'uid', 128), Number(args.amount), s(args.reason, 'reason', 300), typeof args.confirm === 'string' ? args.confirm : '');
       return { ok: true };

@@ -63,6 +63,7 @@ Go to **Project → Settings → Environment Variables** and add every variable 
 - `CRON_SECRET`: any long random string. A daily cron job in `vercel.json` sweeps contests that have closed.
   - Matches also settle on their own as soon as both players finish, or whenever anyone opens their results.
 - `CASH_MODE`: start with `test`.
+- Optional, for Admin → AI item studio: `ANTHROPIC_API_KEY` (Claude) or `GEMINI_API_KEY` (Gemini). Without one, the studio still works with its built-in designer.
 
 Redeploy after adding the variables, because `NEXT_PUBLIC_*` values are baked in at build time.
 

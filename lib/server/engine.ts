@@ -176,6 +176,8 @@ export interface UserDoc {
   selfExcludedUntil: number | null;
   banned: boolean;
   banReason: string | null;
+  /** Timed suspension: lifts itself at this time (null = until restored). */
+  banUntil?: number | null;
   riskFlags: string[];
   devices: string[];
   lastRegion: string | null;
@@ -404,9 +406,13 @@ function newUser(uid: string, phone: string, email: string | null, now: number):
   };
 }
 
+let banClock: () => number = () => Date.now();
+/** Suspended right now (a timed suspension counts only until it runs out). */
+export const isBanned = (u: Pick<UserDoc, 'banned' | 'banUntil'>, now = banClock()) => u.banned && !(u.banUntil && u.banUntil <= now);
+
 function player(u: UserDoc | null, needProfile = true): UserDoc {
   if (!u) return fail('no_profile', 403);
-  if (u.banned) fail('account_suspended', 403);
+  if (isBanned(u)) fail('account_suspended', 403);
   if (needProfile && !u.username) fail('profile_incomplete', 403);
   return u;
 }
@@ -665,7 +671,10 @@ export interface Clock {
 }
 
 export class Engine {
-  constructor(readonly store: Store, private clock: Clock = { now: () => Date.now() }) {}
+  constructor(readonly store: Store, private clock: Clock = { now: () => Date.now() }) {
+    // Timed suspensions are checked against the engine's clock (tests run on a fixed clock).
+    banClock = () => this.clock.now();
+  }
   private get now() {
     return this.clock.now();
   }
@@ -2041,6 +2050,7 @@ export class Engine {
       if (!u) return;
       u.banned = banned;
       u.banReason = reason;
+      if (!banned) u.banUntil = null;
       putUser(tx, u, now);
     });
   }
@@ -2061,6 +2071,11 @@ export class Engine {
   async me(uid: string) {
     let u = await this.store.get<UserDoc>(P.user(uid));
     if (!u) return null;
+    // A timed suspension that ran out lifts itself the next time the player opens the app.
+    if (u.banned && u.banUntil && u.banUntil <= this.now) {
+      await this.setBan(uid, false, null);
+      u = (await this.store.get<UserDoc>(P.user(uid)))!;
+    }
     if (u.rcEarned === undefined && u.username) {
       await this.migrateLifetime(uid);
       u = (await this.store.get<UserDoc>(P.user(uid)))!;
@@ -2077,7 +2092,7 @@ export class Engine {
       coins: u.coins, cashCents: u.cashCents, inventory: u.inventory, rating: u.rating, crowns: u.crowns, xp: u.xp, wins: u.wins, losses: u.losses,
       matches: u.matches, streak: u.streak, bestStreak: u.bestStreak, cupsWon: u.cupsWon, highScores: u.highScores, isVip: u.isVip, seasonClaims: u.seasonClaims,
       kycStatus: u.kycStatus, payoutsEnabled: u.payoutsEnabled, depositLimitCents: u.depositLimitCents, selfExcludedUntil: u.selfExcludedUntil,
-      banned: u.banned, underReview: u.riskFlags.some((f) => f.startsWith('run:') || f === 'shared_device'), quests, questDay: day, serverTime: now,
+      banned: u.banned, banReason: u.banned ? u.banReason : null, banUntil: u.banned ? (u.banUntil ?? null) : null, underReview: u.riskFlags.some((f) => f.startsWith('run:') || f === 'shared_device'), quests, questDay: day, serverTime: now,
       wallet: {
         dailyCap: ECONOMY.dailyCap,
         earnedToday: d.earned ?? 0,

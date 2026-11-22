@@ -1,5 +1,6 @@
 'use client';
 
+import { setActivity } from '@/lib/client/presence';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MatchRecorder, replayVideoEnabled, uploadRecording } from '@/lib/client/recorder';
 import dynamic from 'next/dynamic';
@@ -166,6 +167,14 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   // Enter the match on the server (charges the entry, returns the secret seed).
   // Hold guest "save your progress" pop-ups until the player leaves the game.
   useEffect(() => userStore.holdGuestNudge(), []);
+  // Admin → Live players: which game, which mode, and the live opponent.
+  useEffect(() => {
+    setActivity({ game: gameId, mode: mode === 'practice' ? 'practice' : String(mode), opp: null });
+    return () => setActivity({ game: null, mode: null, opp: null });
+  }, [gameId, mode]);
+  useEffect(() => {
+    if (vs) setActivity({ opp: vs.opp.name, mode: 'live-1v1' });
+  }, [vs]);
   // Analytics: which games get opened, played to the end or abandoned (Admin → Insights).
   const finished = useRef(false);
   useEffect(() => {

@@ -31,6 +31,8 @@ import { syncPush } from '@/lib/client/push';
 import { GuestCarried, GuestNudge, GuestStrip } from '@/components/auth/GuestNotice';
 import { BoostStrip, LuckySpinCard, useSpinStatus } from '@/components/rewards/LuckySpin';
 import WinnersTicker from '@/components/ticker/WinnersTicker';
+import AdminSignals from '@/components/AdminSignals';
+import { setActivity } from '@/lib/client/presence';
 import { InstallBanner, useServiceWorker } from '@/components/pwa/InstallApp';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
@@ -165,6 +167,11 @@ function App() {
     window.history.replaceState(null, '', window.location.pathname);
   }, []);
 
+  // What this player is looking at (Admin → Live players).
+  useEffect(() => {
+    setActivity({ where: roomCode ? 'live-room' : tab === 'leagues' ? leagueSeg : tab === 'rewards' ? rewardSeg : tab === 'profile' ? profileSeg : tab });
+  }, [tab, leagueSeg, rewardSeg, profileSeg, roomCode]);
+
   const go = (t: Tab) => {
     sound.playTap();
     setTab(t);
@@ -253,6 +260,7 @@ function App() {
       </header>
       <GuestStrip />
       <WinnersTicker />
+      <AdminSignals />
       <BoostStrip />
       <GuestNudge />
       <GuestCarried />

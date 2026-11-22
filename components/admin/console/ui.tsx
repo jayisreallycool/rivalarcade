@@ -124,8 +124,8 @@ export function Drawer({ open, onClose, title, children, wide }: { open: boolean
 
 // ---------------------------------------------------------------- confirm / reason dialog + toasts
 
-type Ask = { title: string; body?: React.ReactNode; reason?: boolean; confirmText?: string; typeToConfirm?: string; tone?: 'danger' | 'primary' };
-type AskResult = { reason: string } | null;
+type Ask = { title: string; body?: React.ReactNode; reason?: boolean; reasonLabel?: string; reasonMax?: number; choices?: { label: string; value: string }[]; choiceLabel?: string; confirmText?: string; typeToConfirm?: string; tone?: 'danger' | 'primary' };
+type AskResult = { reason: string; choice?: string } | null;
 type Toast = { id: number; text: string; tone: 'ok' | 'err' };
 
 const Ctx = createContext<{ ask: (a: Ask) => Promise<AskResult>; toast: (text: string, tone?: 'ok' | 'err') => void; run: <T>(p: () => Promise<T>, ok?: string) => Promise<T | undefined> } | null>(null);
@@ -140,6 +140,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   const [dlg, setDlg] = useState<(Ask & { resolve: (r: AskResult) => void }) | null>(null);
   const [reason, setReason] = useState('');
   const [typed, setTyped] = useState('');
+  const [choice, setChoice] = useState('');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seq = useRef(0);
   const ask = useCallback(
@@ -147,6 +148,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
       new Promise<AskResult>((resolve) => {
         setReason('');
         setTyped('');
+        setChoice(a.choices?.[0]?.value ?? '');
         setDlg({ ...a, resolve });
       }),
     [],
@@ -183,15 +185,26 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (ready) close({ reason: reason.trim() });
+              if (ready) close({ reason: reason.trim(), ...(dlg.choices ? { choice } : {}) });
             }}
             className="relative w-full max-w-md rounded-2xl border border-white/10 bg-[#11131b] p-5 space-y-3 shadow-2xl"
           >
             <div className="text-base font-black text-white">{dlg.title}</div>
             {dlg.body && <div className="text-sm text-white/65">{dlg.body}</div>}
+            {dlg.choices && (
+              <Field label={dlg.choiceLabel ?? 'Option'}>
+                <div className="flex flex-wrap gap-1.5" data-testid="admin-choices">
+                  {dlg.choices.map((c) => (
+                    <button key={c.value} type="button" onClick={() => setChoice(c.value)} className={`h-8 px-3 rounded-lg text-xs font-black ${choice === c.value ? 'bg-white text-black' : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.1]'}`}>
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            )}
             {dlg.reason && (
-              <Field label="Reason (saved to the audit log)">
-                <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} maxLength={300} data-testid="admin-reason" />
+              <Field label={dlg.reasonLabel ?? 'Reason (saved to the audit log)'}>
+                <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} maxLength={dlg.reasonMax ?? 300} data-testid="admin-reason" />
               </Field>
             )}
             {dlg.typeToConfirm && (

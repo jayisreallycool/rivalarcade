@@ -39,6 +39,8 @@ export interface Account {
   selfExcludedUntil: number | null;
   adult: boolean;
   underReview: boolean;
+  /** Suspended by an admin (until = timed suspension end). */
+  suspended?: { reason: string | null; until: number | null } | null;
 }
 
 export interface Cup {
@@ -295,6 +297,16 @@ export function errorText(e: unknown): string {
     self_excluded: 'You’ve paused paid play on this account.',
     account_review: 'Your account is under review. Paid play and withdrawals are paused.',
     account_suspended: 'This account is suspended.',
+    not_online: 'That player isn’t online any more.',
+    bad_target: 'You can’t do that to this account (yourself or another admin).',
+    bad_message: 'Messages are 2–200 characters.',
+    bad_prompt: 'Describe the item in a few words first.',
+    bad_hours: 'Pick a suspension length.',
+    bad_pattern: 'That print isn’t available.',
+    bad_finish: 'That finish isn’t available.',
+    bad_palette: 'Palette colours must be #rrggbb (up to 4).',
+    bad_accentColor: 'Accent colour must be #rrggbb.',
+    bad_glowColor: 'Glow colour must be #rrggbb.',
     id_not_verified: 'Verify your ID before withdrawing.',
     payouts_not_set_up: 'Set up payouts before withdrawing.',
     min_withdrawal: 'The minimum withdrawal is $5.',
@@ -407,7 +419,7 @@ type MeResponse = {
     uid: string; phone: string; username: string | null; avatar: AvatarConfig | null; adult: boolean;
     coins: number; cashCents: number; inventory: string[]; rating: number; crowns: number; xp: number; wins: number; losses: number; matches: number;
     streak: number; bestStreak: number; cupsWon: number; highScores: Record<GameId, number>; isVip: boolean; seasonClaims: { free: number[]; vip: number[] };
-    kycStatus: Account['kycStatus']; payoutsEnabled: boolean; depositLimitCents: number | null; selfExcludedUntil: number | null; underReview: boolean;
+    kycStatus: Account['kycStatus']; payoutsEnabled: boolean; depositLimitCents: number | null; selfExcludedUntil: number | null; underReview: boolean; banned?: boolean; banReason?: string | null; banUntil?: number | null;
     quests: DailyQuest[]; questDay: string;
     wallet?: WalletInfo; login?: UserState['login']; spin?: UserState['spin']; boosts?: UserState['boosts']; shields?: number; firstPackBonus?: boolean; serverTime?: number; weekly?: UserState['weekly']; achievements?: Achievement[];
     rank?: RankState; friendsCount?: number; settings?: UserState['settings']; isAdmin?: boolean; adminRole?: 'owner' | 'moderator' | null; memberSince?: number;
@@ -590,7 +602,7 @@ class UserStore {
         vipCost: r.vipCost,
         claimedFreeTiers: me.seasonClaims.free,
         claimedVipTiers: me.seasonClaims.vip,
-        account: { phone: me.phone, kycStatus: me.kycStatus, payoutsEnabled: me.payoutsEnabled, depositLimitCents: me.depositLimitCents, selfExcludedUntil: me.selfExcludedUntil, adult: me.adult, underReview: me.underReview },
+        account: { phone: me.phone, kycStatus: me.kycStatus, payoutsEnabled: me.payoutsEnabled, depositLimitCents: me.depositLimitCents, selfExcludedUntil: me.selfExcludedUntil, adult: me.adult, underReview: me.underReview, suspended: me.banned ? { reason: me.banReason ?? null, until: me.banUntil ?? null } : null },
         cash: r.cash,
         coinEntries: r.coinEntries,
         ...(me.wallet ? { wallet: me.wallet } : {}),

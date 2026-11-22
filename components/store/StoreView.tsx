@@ -62,7 +62,10 @@ function dailyPicks(items: CosmeticItem[], day: string) {
 export default function StoreView() {
   const userState = useUserStore();
   const [now] = useState(() => Date.now());
-  const items = useMemo(() => shopItems(now), [now]);
+  // Rebuilt when an admin publishes or edits items (catalogVersion bumps on every catalog sync).
+  const cv = userState.catalogVersion;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- cv: the catalog list changed in place
+  const items = useMemo(() => shopItems(now), [now, cv]);
   const owned = (id: string) => userState.inventory.includes(id);
   const balance = userState.stats.coins;
 

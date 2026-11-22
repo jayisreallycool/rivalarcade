@@ -62,6 +62,7 @@ async function play(uid, cid, score, secs = 61) {
 
   // cosmetics
   const CAT = require('../.test-build/cosmetics-catalog').COSMETICS_CATALOG;
+  const RARITY_BANDS = Object.fromEntries(Object.entries(require('../.test-build/cosmetics-catalog').RARITY).map(([k, v]) => [k, v.price]));
   const pricey = CAT.find((c) => !c.isUnlockedDefault && c.cost > 2000 && c.category === 'headwear');
   await rejects(eng.saveAvatar('a', { ...av, headwearId: pricey.id }), `item_not_owned:${pricey.id}`);
   const cheap = CAT.filter((c) => !c.isUnlockedDefault && c.cost > 0 && c.category === 'shoes').sort((x, y) => x.cost - y.cost)[0];
@@ -520,6 +521,100 @@ async function play(uid, cid, score, secs = 61) {
   await so.adminSetBan('lg', 'p1', false, 'appeal');
   const log = await so.adminAudit('lg');
   assert.deepStrictEqual(log.map((x) => x.action).sort(), ['adjust_coins', 'resolve_report', 'restore', 'suspend']);
+  // live operations: who's online and doing what; message, kick, timed suspension; player directory
+  {
+    const PR = require('../.test-build/server/presence');
+    const s1 = 'liveliveliveliveliveli01';
+    const s2 = 'liveliveliveliveliveli02';
+    const s3 = 'liveliveliveliveliveli03';
+    await PR.heartbeat(store, s1, 'p1', t, { t0: t - 60000, country: 'US', region: 'US-CA', city: 'Los Angeles', ip: '203.0.113.x', dev: 'iPhone · Safari', where: 'play', game: 'street-clash', mode: 'live-1v1', opp: 'Kai', rtt: 84 });
+    await PR.heartbeat(store, s2, null, t, { country: 'GB', where: 'shop', rtt: 140 });
+    await PR.heartbeat(store, s3, 'p2', t, { country: 'JP', where: 'wardrobe' });
+    await rejects(so.adminLive('p3'), 'forbidden');
+    const live = await so.adminLive('lg');
+    const r1 = live.rows.find((r) => r.sid === s1);
+    assert.ok(r1 && r1.name && r1.game === 'street-clash' && r1.mode === 'live-1v1' && r1.opp === 'Kai' && r1.rtt === 84 && r1.country === 'US' && r1.city === 'Los Angeles' && r1.dev.includes('iPhone') && r1.t0 === t - 60000, 'name, game, mode, opponent, latency, location, device, session start');
+    assert.ok(live.rows.some((r) => r.sid === s2 && r.uid === null && r.name === null), 'guests are listed too');
+    assert.strictEqual(PR.deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'), 'iPhone · Safari');
+    assert.strictEqual(PR.maskIp('203.0.113.42'), '203.0.113.x');
+    const act = PR.clientActivity({ t0: t - 5, w: 'shop', g: '../etc', m: 'duel', o: '<b>Kai</b>', rtt: 99999 }, t);
+    assert.ok(act.where === 'shop' && act.game === null && act.opp === 'bKaib' && act.rtt === null, 'browser-sent activity is cleaned');
+    // message: delivered once, with the next heartbeat
+    await so.adminMessage('lg', { uid: 'p2' }, 'Welcome to the beta!');
+    assert.strictEqual((await PR.heartbeat(store, s3, 'p2', t + 1000, { country: 'JP', where: 'wardrobe' })).msg.reason, 'Welcome to the beta!');
+    assert.ok(!(await PR.heartbeat(store, s3, 'p2', t + 2000, { country: 'JP', where: 'wardrobe' })).msg, 'a message is delivered once');
+    await rejects(so.adminMessage('lg', { uid: 'p2' }, 'x'), 'bad_message');
+    // kick: the next heartbeat carries it, even if the player closed the app first
+    await rejects(so.adminKick('lg', { sid: s2 }, ' '), 'reason_required');
+    await rejects(so.adminKick('lg', { uid: 'lg' }, 'self'), 'bad_target');
+    await so.adminKick('lg', { sid: s2 }, 'spamming');
+    assert.ok((await so.adminLive('lg')).rows.find((r) => r.sid === s2).kickPending, 'pending kick shown');
+    await PR.leave(store, s2);
+    const k = await PR.heartbeat(store, s2, null, t + 3000);
+    assert.strictEqual(k.kick && k.kick.reason, 'spamming');
+    assert.ok(!(await so.adminLive('lg')).rows.some((r) => r.sid === s2), 'a kicked session leaves the list');
+    await rejects(so.adminKick('lg', { uid: 'p9' }, 'not here'), 'not_online');
+    // timed suspension: kicks every open session, blocks play, lifts itself when it runs out
+    await rejects(so.adminSetBan('lg', 'lg', true, 'self'), 'bad_target');
+    const b = await so.adminSetBan('lg', 'p1', true, 'toxic chat', 0.001);
+    assert.strictEqual(b.kicked, 1, 'suspending kicks the player');
+    assert.strictEqual((await PR.heartbeat(store, s1, 'p1', t + 4000)).kick.ban, true);
+    await rejects(eng.startPractice('p1', 'dunk-rush'), 'account_suspended');
+    const meB = await eng.me('p1');
+    assert.ok(meB.banned && meB.banReason === 'toxic chat' && meB.banUntil === t + 3600, 'reason and end time reach the app');
+    t += 5000;
+    assert.ok(!(await eng.me('p1')).banned, 'a timed suspension lifts itself');
+    assert.ok(!(await store.get('users/p1')).banned);
+    // every player, a page at a time, sorted
+    const dir = await so.adminPlayers('lg', 'rating', 0);
+    assert.ok(dir.total >= 8 && dir.rows.length > 0 && dir.rows.every((r, i) => i === 0 || dir.rows[i - 1].rating >= r.rating), 'directory sorted by rating');
+    const dirAll = await so.adminPlayers('lg', 'active', 0);
+    const dirP2 = dirAll.rows.find((r) => r.uid === 'p2');
+    assert.ok(dirP2 && dirP2.online && dirP2.where === 'wardrobe', 'online status and screen in the directory');
+    const u2 = await so.adminUser('lg', 'p2');
+    assert.ok(u2.sessions.length === 1 && u2.sessions[0].country === 'JP', 'player view shows their live session');
+    ok('live players (who, doing what, where, latency, device); message once; kick (survives leaving); timed suspension kicks and lifts; directory');
+  }
+  // AI item studio: drafts from a brief, validated, then published to the store
+  {
+    const AI = require('../.test-build/server/ai-items');
+    const CATALOG = require('../.test-build/server/catalog');
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    await rejects(so.adminAiItems('p1', 'a cool hoodie', { count: 1 }), 'forbidden');
+    await rejects(so.adminAiItems('lg', 'x', { count: 1 }), 'bad_prompt');
+    const r = await so.adminAiItems('lg', 'neon cyber samurai hoodie, legendary, holographic', { count: 3, collection: 'Neon Drop' });
+    assert.strictEqual(r.engine, 'builtin', 'no AI key: the built-in designer');
+    assert.strictEqual(r.items.length, 3);
+    assert.strictEqual(new Set(r.items.map((d) => d.id)).size, 3, 'unique ids');
+    for (const d of r.items) {
+      const [lo, hi] = RARITY_BANDS[d.rarity];
+      assert.ok(d.category === 'shirt' && d.rarity === 'legendary' && d.cost >= lo && d.cost <= hi && d.collection === 'Neon Drop' && d.finish === 'holo', `draft follows the brief: ${JSON.stringify(d)}`);
+      assert.ok(CATALOG.BUILT_IN.get(d.model)?.category === 'shirt' && /^#[0-9a-f]{6}$/.test(d.color) && /^#[0-9a-f]{6}$/.test(d.accentColor));
+      assert.ok(!CATALOG.BUILT_IN.has(d.id));
+    }
+    const shoes = await so.adminAiItems('lg', 'toxic green and black hazard sneakers', { count: 1 });
+    assert.ok(shoes.items[0].category === 'shoes' && shoes.items[0].color === '#22c55e', 'slot and named colour from the brief');
+    // AI replies are validated: junk is fixed or dropped
+    assert.strictEqual(AI.cleanDraft({ name: 'X' }, { count: 1 }, new Set(), Math.random), null);
+    const fixed = AI.cleanDraft({ name: 'Glitch Runner', category: 'shirt', model: 'nope', color: 'red', cost: 99999999, rarity: 'epic', pattern: 'weird', finish: 'sparkly', palette: ['#ffffff', 'nope'] }, { count: 1 }, new Set(), () => 0.5);
+    const [elo, ehi] = RARITY_BANDS.epic;
+    assert.ok(fixed && /^#[0-9a-f]{6}$/.test(fixed.color) && fixed.pattern === 'solid' && fixed.finish === 'metal' && fixed.cost >= elo && fixed.cost <= ehi && CATALOG.BUILT_IN.get(fixed.model).category === 'shirt' && fixed.palette.length === 1);
+    // publish one: colours, print and finish are stored, the prompt stays private, players can buy it
+    const d = { ...r.items[0], pattern: 'circuit' };
+    await so.adminCatalogSave('lg', { ...d, aiPrompt: 'neon cyber samurai hoodie' });
+    const it = (await so.adminCatalog('lg')).find((x) => x.id === d.id);
+    assert.ok(it && it.custom && it.pattern === 'circuit' && it.finish === 'holo' && it.accentColor === d.accentColor && it.palette.length >= 2 && it.collection === 'Neon Drop');
+    const pub = CATALOG.publicCatalog(await CATALOG.loadCatalog(store, true));
+    assert.ok(pub.some((x) => x.id === d.id) && !pub.some((x) => 'aiPrompt' in x), 'the brief is not sent to players');
+    assert.ok((await CATALOG.catalogVersion(store)) >= t, 'catalog version moves (apps re-sync the shop)');
+    await rejects(so.adminCatalogSave('lg', { ...d, id: 'ai_bad_print', pattern: 'plaid' }), 'bad_pattern');
+    await rejects(so.adminCatalogSave('lg', { ...d, id: 'ai_bad_finish', finish: 'glitter' }), 'bad_finish');
+    await so.adminAdjustCoins('lg', 'p2', d.cost, 'ai item test', String(d.cost));
+    await eng.buyItem('p2', d.id);
+    assert.ok((await eng.me('p2')).inventory.includes(d.id), 'a published AI item can be bought');
+    ok('AI item studio: built-in designer follows the brief, AI output validated, publish → store with colours/print/finish, brief kept private');
+  }
   // immutable result record + moderation queue + leaderboard hold
   const res = await store.get(`results/${ch1}`);
   assert.ok(res && res.standings.length === 2 && res.standings.find((x) => x.uid === 'p1').rank === 1, 'result record written at settlement');
@@ -785,7 +880,7 @@ async function play(uid, cid, score, secs = 61) {
     const now = Date.now();
     const base = await PR.onlineCount(store, now, true);
     const sids = ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'cccccccccccccccccccccccc'];
-    assert.strictEqual(await PR.heartbeat(store, sids[0], 'p1', now), base + 1, 'the arriving player is counted straight away');
+    assert.strictEqual((await PR.heartbeat(store, sids[0], 'p1', now)).online, base + 1, 'the arriving player is counted straight away');
     await PR.heartbeat(store, sids[1], null, now);
     await PR.heartbeat(store, sids[2], null, now);
     assert.strictEqual(await PR.onlineCount(store, now + 6000, true), base + 3, 'guests count too');

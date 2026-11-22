@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { LayoutDashboard, Users, ShieldAlert, ShoppingBag, BarChart3, Coins, Megaphone, ScrollText, Lock, RefreshCw, Activity, ArrowLeft, LogOut, Download } from 'lucide-react';
+import { LayoutDashboard, Users, ShieldAlert, ShoppingBag, BarChart3, Coins, Megaphone, ScrollText, Lock, RefreshCw, Activity, ArrowLeft, LogOut, Download, Radio, Sparkles } from 'lucide-react';
 import { useUserStore, userStore, errorText, ApiError } from '@/lib/user-store';
 import { RARITY, RARITY_ORDER, SHOP_ITEMS, findItem } from '@/lib/cosmetics-catalog';
 import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
@@ -12,17 +12,21 @@ import { api, Btn, Card, ConsoleProvider, Empty, n, Pill, Spinner, Stat } from '
 import PlayersPanel from './PlayersPanel';
 import ItemsPanel from './ItemsPanel';
 import InsightsPanel from './InsightsPanel';
+import LivePanel from './LivePanel';
+import AiStudioPanel from './AiStudioPanel';
 import { AuditPanel, BroadcastPanel, EconomyPanel, ModerationPanel, SecurityPanel } from './panels';
 
-type Page = 'dashboard' | 'insights' | 'players' | 'moderation' | 'items' | 'sales' | 'economy' | 'broadcast' | 'audit' | 'security';
+type Page = 'dashboard' | 'insights' | 'live' | 'ai' | 'players' | 'moderation' | 'items' | 'sales' | 'economy' | 'broadcast' | 'audit' | 'security';
 type Me = { uid: string; role: 'owner' | 'moderator'; sessionAgeMs: number; sessionLeftMs: number; ip: string | null };
 
 const NAV: { id: Page; label: string; icon: React.ElementType; owner?: boolean; group: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
   { id: 'insights', label: 'Insights & errors', icon: Activity, group: 'Overview' },
+  { id: 'live', label: 'Live players', icon: Radio, group: 'Community' },
   { id: 'players', label: 'Players', icon: Users, group: 'Community' },
   { id: 'moderation', label: 'Moderation', icon: ShieldAlert, group: 'Community' },
   { id: 'broadcast', label: 'Broadcast', icon: Megaphone, owner: true, group: 'Community' },
+  { id: 'ai', label: 'AI item studio', icon: Sparkles, owner: true, group: 'Store' },
   { id: 'items', label: 'Items & pricing', icon: ShoppingBag, group: 'Store' },
   { id: 'sales', label: 'Sales', icon: BarChart3, owner: true, group: 'Store' },
   { id: 'economy', label: 'Economy', icon: Coins, group: 'Store' },
@@ -157,6 +161,8 @@ function Shell() {
         <main className="px-4 lg:px-8 py-6 max-w-[1200px]">
           {current.id === 'dashboard' && <Dashboard owner={owner} go={go} />}
           {current.id === 'insights' && <InsightsPanel owner={owner} />}
+          {current.id === 'live' && <LivePanel onOpenPlayer={openPlayer} />}
+          {current.id === 'ai' && <AiStudioPanel />}
           {current.id === 'players' && <PlayersPanel owner={owner} openUid={openUid} />}
           {current.id === 'moderation' && <ModerationPanel onOpenPlayer={openPlayer} />}
           {current.id === 'items' && <ItemsPanel owner={owner} />}
@@ -248,7 +254,9 @@ function Dashboard({ owner, go }: { owner: boolean; go: (p: Page) => void }) {
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="admin-metrics">
         <Stat label="Players" value={n(ov.players)} hint={`+${n(ov.newLast7d)} this week`} />
-        <Stat label="Online now" value={n(ov.onlineNow ?? 0)} hint={`${n(ov.dau)} today · ${n(ov.wau)} 7d · ${n(ov.mau)} 30d`} tone="good" />
+        <button onClick={() => go('live')} className="text-left rounded-2xl hover:ring-1 hover:ring-emerald-400/40 transition" title="Open Live players" data-testid="dash-online">
+          <Stat label="Online now · view live ›" value={n(ov.onlineNow ?? 0)} hint={`${n(ov.dau)} today · ${n(ov.wau)} 7d · ${n(ov.mau)} 30d`} tone="good" />
+        </button>
         <Stat label="Retention D1 / D7 / D30" value={<span className="text-lg">{pct(ov.retentionPct.d1)} · {pct(ov.retentionPct.d7)} · {pct(ov.retentionPct.d30)}</span>} />
         <Stat label="Competitive matches" value={n(ov.competitiveMatches)} />
         <Stat label="RC in circulation" value={n(ov.rcCirculating)} hint={`${n(ov.avgRcPerPlayer)} earned per player`} />

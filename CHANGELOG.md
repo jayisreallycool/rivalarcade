@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-11-21 — Admin: Live players (kick, suspend, message), player directory, AI item studio
+
+- **Live players** (new Admin page, owners + moderators): everyone with the app open right now, signed-in players and guests, refreshed every 5 s.
+  - **Per player:** name, level and rating; what they're doing (screen, or game + mode + live 1v1 opponent); country, region and city; connection latency in ms (colour-coded); device and browser; session length; and the IP with its last part hidden.
+  - **Totals:** online, signed in, guests, in a game, average latency and countries, plus "playing now" per game and "where they are" per country (tap to filter). Search, filters, sort (latest, name, worst latency, longest session, country), pause, and CSV export.
+  - **Message:** a note from the team pops up on the player's screen.
+  - **Kick:** disconnects every open session (any game in progress ends) with a full-screen notice and the reason.
+  - **Suspend:** 1 hour, 24 hours, 7 days, 30 days or until restored. It kicks them from every device, they see an "Account suspended" screen with the reason and end time, timed suspensions lift themselves, and admins can't be kicked or suspended.
+  - Kicks and messages ride the presence heartbeat, so they land within ~30 s, even if the player closed the app and comes straight back. Every action is in the audit log.
+- **Players** now opens on a directory of every registered player, 50 a page: sort by last active, newest, top rated, level or most matches. It shows country (and city), level, rating, record, last active (or what they're doing if online), online status with latency, and suspended status, with CSV export. A player's page shows their live session (game, location, latency, device) or where they were last seen, with Message / Kick / Suspend.
+- **AI item studio** (new Admin page, owners):
+  - **Brief:** describe an item, then optionally pick the slot, rarity, how many (1–6) and a collection.
+  - **Engine:** the server designs drafts with Claude (`ANTHROPIC_API_KEY`) or Gemini (`GEMINI_API_KEY`), or with a built-in designer that reads the brief for the garment, colours, theme, print, finish and rarity.
+  - **Drafts:** each draft has a name, description, base 3D shape, main / accent / glow colours, print, finish, rarity and a price inside the rarity band. Every AI answer is validated before you see it.
+  - **Preview and edit:** drafts render with the game's real 3D item renderer, and you can change any field and re-render. "More like this" makes variations.
+  - **Publish:** saves the item to the catalog database, uploads its rendered product image, and adds it to New Arrivals (optionally on sale for 1, 3, 7 or 30 days). "Publish all" does a whole drop at once.
+- **Catalog items** made in Admin can now carry an accent colour, glow colour, print, finish and palette, so new items can really differ from the shape they're built on.
+- **Store sync:** every open app now picks up published or edited items within ~30 s and the shop updates without a reload. Before, it took up to 5 minutes and the shop needed reopening.
+- Dashboard: "Online now" opens Live players.
+
 ## 2026-11-19 — Gunner Rush: more skill, harder missions, sharper graphics
 
 - **Skill-based aiming:** the gun still aims up and down for you, but it now only locks on to enemies in (or near) your lane. Side-step to line up your shot. A yellow ▼ marks your current lock. Drones, jetpack troopers and bosses lock from a bit further off, and the war suit's lock is wider.

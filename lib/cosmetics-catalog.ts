@@ -1095,6 +1095,11 @@ export function applyCatalogChanges(rows: Array<Partial<CosmeticItem> & { id: st
     set('rarity', r.rarity);
     set('model', r.model);
     set('color', r.color);
+    set('accentColor', r.accentColor);
+    set('glowColor', r.glowColor);
+    set('pattern', r.pattern);
+    set('finish', r.finish);
+    if (r.palette?.length) item.palette = r.palette;
     set('collection', r.collection);
     set('availableFrom', r.availableFrom);
     set('availableUntil', r.availableUntil);

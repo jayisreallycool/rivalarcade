@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-22 — Gameplay replays behind the construction screen
+
+- The under-construction screen now plays big, GIF-style gameplay replays in the background: Gunner Rush, Street Clash, Neon Dash, Duck Blast, Dunk Rush and Strike Bowling, each fading into the next on a loop.
+- Wide screens get landscape clips and phones get portrait ones (about 2 MB in total, loaded one clip at a time). People who turn off motion see still frames slowly crossfading instead.
+- The clips are dimmed and vignetted so the text stays readable, with a small "Replay · game name" tag on wider screens.
+- To refresh the clips: run `node tests/record-replays.cjs` twice against a local test build, once with `W=960 H=540 TAG=land` and once with `W=540 H=960 TAG=port`. Then run `bash scripts/encode-replays.sh`.
+
 ## 2026-11-21 — AI item studio: refine until you love it
 
 - **Workbench:** open any AI draft and keep iterating. Type what to change ("darker red with gold trim, add flames, call it Dragon Fang") or tap a quick tweak (Darker, Brighter, More glow, Add flames, Chrome finish, Holographic, Different shape, New colours, Rarer, Cheaper …). Each change re-renders the real 3D item and the chat lists exactly what changed.

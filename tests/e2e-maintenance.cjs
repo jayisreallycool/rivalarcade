@@ -23,7 +23,25 @@ const ok = (c, m) => {
   ok(true, 'home, admin and other pages all show the construction page');
   ok((await p.request.post(`${URL}/api/rpc`, { data: { fn: 'me', args: {} } })).status() === 503, 'game API closed');
   await p.goto(URL);
+  // Gameplay replays crossfade behind the construction screen.
+  const clip = await p.request.get(`${URL}/replays/gunner-rush-port.mp4`);
+  ok(clip.status() === 200 && /video\/mp4/.test(clip.headers()['content-type'] ?? ''), 'replay clips are served while locked');
+  await p.waitForFunction(() => [...document.querySelectorAll('[data-testid=replay-video]')].some((v) => v.dataset.front === '1' && !v.paused && v.currentTime > 0.5), null, { timeout: 20000 });
+  ok(/-port\.mp4$/.test(await p.getAttribute('[data-testid=replay-video][data-front="1"]', 'src')), 'phones get the portrait clips, playing');
+  const first = await p.getAttribute('[data-testid=replay-video][data-front="1"]', 'data-game');
+  await p.waitForTimeout(3500);
   await p.screenshot({ path: 'tests/artifacts/maintenance.png' });
+  await p.waitForFunction((g) => document.querySelector('[data-testid=replay-video][data-front="1"]')?.dataset.game !== g, first, { timeout: 15000 });
+  const second = await p.getAttribute('[data-testid=replay-video][data-front="1"]', 'data-game');
+  ok(true, `rotates to the next replay (${first} → ${second})`);
+  await p.waitForTimeout(600);
+  await p.screenshot({ path: 'tests/artifacts/maintenance-fade.png' });
+  const desk = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await desk.goto(URL);
+  await desk.waitForFunction(() => [...document.querySelectorAll('[data-testid=replay-video]')].some((v) => v.dataset.front === '1' && !v.paused && v.currentTime > 2), null, { timeout: 20000 });
+  ok(/-land\.mp4$/.test(await desk.getAttribute('[data-testid=replay-video][data-front="1"]', 'src')), 'desktop gets the landscape clips');
+  await desk.screenshot({ path: 'tests/artifacts/maintenance-desktop.png' });
+  await desk.close();
   await p.click('[data-testid=admin-unlock-open]');
   await p.fill('[data-testid=admin-password]', 'wrong');
   await p.keyboard.press('Enter');

@@ -5,6 +5,7 @@ import { Lock, Loader2, Swords, Trophy, Users, Sparkles, Check, Hammer } from 'l
 import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
 import { RivalCoin } from '@/components/brand/RivalCoin';
 import GameArt from '@/components/games/GameArt';
+import ReplayReel from './ReplayReel';
 import { GAME_NAMES, type GameId } from '@/lib/game-types';
 
 /**
@@ -91,6 +92,8 @@ export default function Construction() {
     <main className="relative min-h-[100dvh] overflow-hidden text-white flex flex-col" style={{ background: 'radial-gradient(110% 70% at 50% 0%, #2b1d06 0%, #0d0b14 48%, #05050a 100%)' }} data-testid="construction">
       <style>{CSS}</style>
 
+      {/* Real gameplay replays crossfading behind everything */}
+      <ReplayReel />
       {/* Sky: stars and two big glows */}
       <div className="pointer-events-none absolute inset-0" aria-hidden>
         {Array.from({ length: 36 }, (_, i) => (

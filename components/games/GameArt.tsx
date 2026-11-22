@@ -543,383 +543,786 @@ function FightArt() {
 }
 
 
+/* The ten newer games' covers — each with its own mascot, scene and colour story. */
+
+const INK = '#1b1030';
+
+/** Simple open smile / shout used by the newer mascots. */
+const Mouth = ({ x, y, w = 26, open = 14, tongue = true }: { x: number; y: number; w?: number; open?: number; tongue?: boolean }) => (
+  <g>
+    <path d={`M${x - w / 2} ${y} Q${x} ${y + open * 2} ${x + w / 2} ${y} Z`} fill="#7f1d1d" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+    {tongue && <path d={`M${x - w / 4} ${y + open * 0.9} Q${x} ${y + open * 1.4} ${x + w / 4} ${y + open * 0.9}`} fill="#fb7185" />}
+  </g>
+);
+const Cheeks = ({ x, y, gap = 60 }: { x: number; y: number; gap?: number }) => (
+  <g fill="#ff8a8a" opacity="0.6">
+    <ellipse cx={x - gap / 2} cy={y} rx="9" ry="5" />
+    <ellipse cx={x + gap / 2} cy={y} rx="9" ry="5" />
+  </g>
+);
+const Speed = ({ x, y, n = 3, len = 40, rot = 0, c = '#fff' }: { x: number; y: number; n?: number; len?: number; rot?: number; c?: string }) => (
+  <g transform={`translate(${x} ${y}) rotate(${rot})`} stroke={c} strokeLinecap="round">
+    {Array.from({ length: n }, (_, i) => (
+      <path key={i} d={`M${-i * 8} ${i * 12} h${-len + i * 8}`} strokeWidth={6 - i} opacity={0.9 - i * 0.2} />
+    ))}
+  </g>
+);
+const Burst = ({ x, y, r, c1, c2, pts = 12 }: { x: number; y: number; r: number; c1: string; c2: string; pts?: number }) => {
+  const d = Array.from({ length: pts * 2 }, (_, i) => {
+    const a = (i / (pts * 2)) * Math.PI * 2;
+    const rr = i % 2 ? r * 0.62 : r;
+    return `${i ? 'L' : 'M'}${(x + Math.cos(a) * rr).toFixed(1)} ${(y + Math.sin(a) * rr).toFixed(1)}`;
+  }).join(' ');
+  return (
+    <g>
+      <path d={d + 'Z'} fill={c1} stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+      <circle cx={x} cy={y} r={r * 0.45} fill={c2} />
+    </g>
+  );
+};
+
+/* ---------------------------------------------------------------- Sky Stack: bright day, hard-hat block on a wobbly tower */
 function StackArt() {
-  const cols = ['#f9a8d4', '#f0abfc', '#c4b5fd', '#a5b4fc', '#93c5fd', '#7dd3fc', '#67e8f9', '#5eead4'];
+  const cols = ['#f97316', '#facc15', '#4ade80', '#22d3ee', '#818cf8', '#f472b6'];
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="ss-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2a1b6e" />
-          <stop offset="1" stopColor="#ff9ad5" />
+        <linearGradient id="ss2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0ea5e9" />
+          <stop offset="0.7" stopColor="#7dd3fc" />
+          <stop offset="1" stopColor="#e0f2fe" />
         </linearGradient>
+        <radialGradient id="ss2-sun" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#fff7c2" />
+          <stop offset="0.6" stopColor="#fde047" />
+          <stop offset="1" stopColor="#fde047" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#ss-bg)" />
-      {[[40, 200], [230, 150], [190, 330]].map(([x, y], i) => (
-        <g key={i} fill="#fff" opacity="0.85">
-          <ellipse cx={x} cy={y} rx="30" ry="14" />
-          <ellipse cx={x + 22} cy={y - 8} rx="20" ry="14" />
+      <rect width="300" height="430" fill="url(#ss2-bg)" />
+      <circle cx="248" cy="58" r="64" fill="url(#ss2-sun)" />
+      {/* sun rays */}
+      {Array.from({ length: 8 }, (_, i) => (
+        <path key={i} d="M248 58 L244 -30 L252 -30Z" fill="#fff" opacity="0.18" transform={`rotate(${i * 45 + 10} 248 58)`} />
+      ))}
+      {/* clouds */}
+      {[[50, 120, 1], [200, 190, 0.8], [30, 300, 0.9], [250, 330, 1.1]].map(([x, y, s], i) => (
+        <g key={i} transform={`translate(${x} ${y}) scale(${s})`} fill="#fff">
+          <ellipse cx="0" cy="0" rx="34" ry="15" />
+          <ellipse cx="18" cy="-10" rx="22" ry="17" />
+          <ellipse cx="-16" cy="-6" rx="16" ry="12" />
         </g>
       ))}
+      {/* crane */}
+      <g stroke={INK} strokeWidth="4" strokeLinejoin="round">
+        <path d="M24 430 V96 M24 96 H190" stroke="#f59e0b" strokeWidth="9" />
+        {Array.from({ length: 9 }, (_, i) => (
+          <path key={i} d={`M18 ${410 - i * 36} l12 -18`} stroke="#b45309" strokeWidth="3" />
+        ))}
+        <path d="M160 96 V132" stroke="#334155" strokeWidth="3" />
+      </g>
+      {/* falling slab on the hook */}
+      <g transform="translate(160 140) rotate(-6)">
+        <rect x="-50" y="0" width="100" height="24" rx="4" fill="#a3e635" stroke={INK} strokeWidth="4" />
+        <path d="M-50 0 l12 -8 h100 l-12 8z" fill="#d9f99d" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+      </g>
+      <Speed x={110} y={150} n={2} len={22} rot={90} />
+      {/* tower */}
       {cols.map((c, i) => {
-        const y = 400 - i * 28;
-        const w = 150 - i * 6 + (i % 3 === 2 ? 10 : 0);
-        const x = 150 - w / 2 + (i % 2 ? 6 : -4);
+        const y = 418 - i * 30;
+        const w = 160 - i * 8;
+        const x = 150 - w / 2 + [0, 8, -6, 10, -4, 4][i];
         return (
           <g key={i}>
-            <path d={`M${x} ${y} l${w} 0 l24 -14 l-${w} 0z`} fill="#fff" opacity="0.55" />
-            <rect x={x} y={y} width={w} height="24" fill={c} stroke="#1b1030" strokeWidth="4" />
-            <path d={`M${x + w} ${y} l24 -14 l0 24 l-24 14z`} fill={c} stroke="#1b1030" strokeWidth="4" opacity="0.8" />
+            <rect x={x} y={y - 26} width={w} height="26" rx="4" fill={c} stroke={INK} strokeWidth="4" />
+            <path d={`M${x} ${y - 26} l12 -8 h${w} l-12 8z`} fill="#fff" opacity="0.45" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+            <rect x={x + 8} y={y - 20} width={w * 0.3} height="5" rx="2" fill="#fff" opacity="0.45" />
           </g>
         );
       })}
-      {/* the falling slab */}
-      <g transform="translate(70 120) rotate(-12)">
-        <rect width="120" height="24" fill="#fde68a" stroke="#1b1030" strokeWidth="4" />
+      {/* mascot: Brick the hard-hat block, arms up on the top */}
+      <g transform="translate(152 210)">
+        <path d="M-34 -6 L-60 -38" stroke={INK} strokeWidth="13" strokeLinecap="round" />
+        <path d="M-34 -6 L-60 -38" stroke="#fb923c" strokeWidth="7" strokeLinecap="round" />
+        <path d="M34 -6 L62 -34" stroke={INK} strokeWidth="13" strokeLinecap="round" />
+        <path d="M34 -6 L62 -34" stroke="#fb923c" strokeWidth="7" strokeLinecap="round" />
+        <circle cx="-62" cy="-42" r="9" fill="#fff" stroke={INK} strokeWidth="3.5" />
+        <circle cx="64" cy="-38" r="9" fill="#fff" stroke={INK} strokeWidth="3.5" />
+        <rect x="-38" y="-30" width="76" height="62" rx="12" fill="#fb923c" stroke={INK} strokeWidth="5" />
+        <rect x="-30" y="-24" width="22" height="8" rx="3" fill="#fff" opacity="0.45" />
+        {/* hard hat */}
+        <path d="M-34 -30 Q0 -70 34 -30 Z" fill="#facc15" stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+        <rect x="-44" y="-34" width="88" height="9" rx="4" fill="#facc15" stroke={INK} strokeWidth="4" />
+        <path d="M0 -62 V-36" stroke="#eab308" strokeWidth="5" />
+        <Eyes x={0} y={-4} r={10} gap={32} look={[2, -2]} />
+        <Mouth x={0} y={14} w={24} open={8} />
       </g>
-      <path d="M200 138 l26 0" stroke="#fff" strokeWidth="5" strokeLinecap="round" />
-      <Title lines={['SKY', 'STACK']} y={62} fill={['#ffffff', '#f9a8d4']} size={58} tilt={-4} />
+      <Sparkle x={86} y={244} s={0.8} c="#fef08a" />
+      <Title lines={['SKY', 'STACK']} y={62} fill={['#ffffff', '#fde047']} size={58} tilt={-4} />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Axe Spin: moonlit forest, a log target dodging axes */
 function AxeArt() {
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <radialGradient id="ax-bg" cx="0.5" cy="0.45" r="0.8">
-          <stop offset="0" stopColor="#a1622c" />
-          <stop offset="1" stopColor="#2b1709" />
+        <linearGradient id="ax2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0b2a2a" />
+          <stop offset="0.6" stopColor="#14532d" />
+          <stop offset="1" stopColor="#052e16" />
+        </linearGradient>
+        <radialGradient id="ax2-log" cx="0.45" cy="0.4" r="0.7">
+          <stop offset="0" stopColor="#fde2b5" />
+          <stop offset="0.7" stopColor="#e0a86a" />
+          <stop offset="1" stopColor="#b97935" />
         </radialGradient>
-        <radialGradient id="ax-log" cx="0.45" cy="0.4" r="0.7">
-          <stop offset="0" stopColor="#f1c48a" />
-          <stop offset="1" stopColor="#c98a4b" />
+        <radialGradient id="ax2-glow" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#fbbf24" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#fbbf24" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#ax-bg)" />
-      <circle cx="150" cy="215" r="92" fill="#5b3a1f" stroke="#1b1030" strokeWidth="6" />
-      <circle cx="150" cy="215" r="80" fill="url(#ax-log)" stroke="#1b1030" strokeWidth="4" />
-      {[60, 45, 30, 16].map((r) => (
-        <circle key={r} cx="150" cy="215" r={r} fill="none" stroke="#8a5428" strokeWidth="3" opacity="0.6" />
+      <rect width="300" height="430" fill="url(#ax2-bg)" />
+      <circle cx="232" cy="70" r="34" fill="#fef9c3" />
+      <circle cx="244" cy="62" r="30" fill="#0b2a2a" opacity="0.35" />
+      {/* pines */}
+      {[[-10, 300, 1.3], [60, 330, 1], [250, 310, 1.2], [300, 340, 1], [180, 350, 0.8]].map(([x, y, s], i) => (
+        <path key={i} transform={`translate(${x} ${y}) scale(${s})`} d="M0 -170 L36 -100 L18 -100 L50 -40 L24 -40 L60 30 L-60 30 L-24 -40 L-50 -40 L-18 -100 L-36 -100Z" fill="#052e16" opacity={0.85 - i * 0.08} />
       ))}
-      {[-20, 70, 160, 230].map((deg, i) => (
-        <g key={i} transform={`rotate(${deg} 150 215) translate(150 120)`}>
-          <rect x="-5" y="-70" width="10" height="72" rx="4" fill="#9a5b2b" stroke="#1b1030" strokeWidth="3" />
-          <path d="M-4 0 L22 -6 Q30 8 22 22 L-4 16Z" fill="#cbd5e1" stroke="#1b1030" strokeWidth="3" />
-        </g>
+      {/* fireflies */}
+      {Array.from({ length: 12 }, (_, i) => (
+        <circle key={i} cx={(i * 71) % 300} cy={120 + ((i * 47) % 220)} r="2.4" fill="#fde047" opacity="0.8" />
       ))}
-      <circle cx="226" cy="168" r="13" fill="#ffc83a" stroke="#1b1030" strokeWidth="4" />
-      {/* the axe flying up */}
-      <g transform="translate(150 360)">
-        <rect x="-6" y="0" width="12" height="62" rx="4" fill="#9a5b2b" stroke="#1b1030" strokeWidth="4" />
-        <path d="M-6 0 L30 -10 Q42 10 30 30 L-6 20Z" fill="#e5e7eb" stroke="#1b1030" strokeWidth="4" />
+      <circle cx="150" cy="230" r="128" fill="url(#ax2-glow)" />
+      {/* the spinning log target */}
+      <g transform="translate(150 228) rotate(-8)">
+        {[-30, 60, 150, 220].map((deg, i) => (
+          <g key={i} transform={`rotate(${deg}) translate(0 -88)`}>
+            <rect x="-5" y="-64" width="10" height="66" rx="4" fill="#92400e" stroke={INK} strokeWidth="3.5" />
+            <path d="M-4 -2 L24 -9 Q33 6 24 20 L-4 14Z" fill="#e2e8f0" stroke={INK} strokeWidth="3.5" strokeLinejoin="round" />
+            <path d="M18 -6 Q26 6 19 17" stroke="#fff" strokeWidth="2.5" fill="none" />
+          </g>
+        ))}
+        <circle r="94" fill="#7c4a1e" stroke={INK} strokeWidth="6" />
+        <circle r="82" fill="url(#ax2-log)" stroke={INK} strokeWidth="4" />
+        {[64, 48, 33].map((r) => (
+          <circle key={r} r={r} fill="none" stroke="#a5652c" strokeWidth="3" opacity="0.55" />
+        ))}
+        {/* wincing face */}
+        <path d="M-40 -20 l18 8 l-18 8" stroke={INK} strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M40 -20 l-18 8 l18 8" stroke={INK} strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M-22 24 Q-12 14 0 24 Q12 34 22 24" stroke={INK} strokeWidth="6" fill="none" strokeLinecap="round" />
+        <Cheeks x={0} y={14} gap={86} />
+        {/* sweat */}
+        <path d="M58 -46 q8 12 0 18 q-8 -6 0 -18z" fill="#7dd3fc" stroke={INK} strokeWidth="3" />
+        {/* bonus apple */}
+        <circle cx="62" cy="-58" r="14" fill="#ef4444" stroke={INK} strokeWidth="4" />
+        <path d="M62 -72 q6 -8 12 -6" stroke="#16a34a" strokeWidth="4" fill="none" />
       </g>
-      <path d="M130 410 l0 -30 M170 410 l0 -30" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity="0.6" />
-      <Title lines={['AXE', 'SPIN']} y={66} fill={['#fff7ed', '#fbbf24']} size={60} tilt={-5} />
+      {/* incoming axe */}
+      <g transform="translate(118 392) rotate(-30)">
+        <rect x="-6" y="-6" width="12" height="70" rx="5" fill="#a16207" stroke={INK} strokeWidth="4" />
+        <path d="M-6 -6 L34 -18 Q48 6 34 30 L-6 18Z" fill="#f1f5f9" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+        <path d="M28 -12 Q40 6 30 24" stroke="#94a3b8" strokeWidth="3" fill="none" />
+      </g>
+      <Speed x={96} y={410} n={3} len={30} rot={-120} />
+      <Title lines={['AXE', 'SPIN']} y={66} fill={['#fef3c7', '#f59e0b']} size={62} tilt={-5} />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Beat Tiles: neon stage, headphone tile on an equalizer */
 function TilesArt() {
-  const lanes = [2, 0, 3, 1, 2, 0];
-  const cols = ['#22d3ee', '#a855f7', '#f472b6', '#34d399'];
+  const eq = [60, 110, 80, 150, 120, 70, 140, 95, 55, 125];
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="bt-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#12052b" />
-          <stop offset="1" stopColor="#3b0764" />
+        <linearGradient id="bt2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0a0a0f" />
+          <stop offset="1" stopColor="#3a0a2a" />
         </linearGradient>
+        <linearGradient id="bt2-eq" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="#06b6d4" />
+          <stop offset="0.6" stopColor="#ec4899" />
+          <stop offset="1" stopColor="#fde047" />
+        </linearGradient>
+        <radialGradient id="bt2-spot" cx="0.5" cy="0" r="1">
+          <stop offset="0" stopColor="#f0abfc" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#f0abfc" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#bt-bg)" />
-      {[75, 150, 225].map((x) => (
-        <rect key={x} x={x - 1} y="0" width="2" height="430" fill="#ffffff" opacity="0.12" />
+      <rect width="300" height="430" fill="url(#bt2-bg)" />
+      <path d="M100 0 L200 0 L280 360 L20 360Z" fill="url(#bt2-spot)" />
+      <path d="M0 0 L40 0 L110 360 L-60 360Z" fill="#22d3ee" opacity="0.08" />
+      <path d="M260 0 L300 0 L360 360 L190 360Z" fill="#22d3ee" opacity="0.08" />
+      {/* equalizer */}
+      {eq.map((h, i) => (
+        <g key={i}>
+          {Array.from({ length: Math.floor(h / 16) }, (_, k) => (
+            <rect key={k} x={6 + i * 29.5} y={338 - k * 16} width="24" height="12" rx="3" fill="url(#bt2-eq)" opacity={0.25 + (k / (h / 16)) * 0.5} />
+          ))}
+        </g>
       ))}
-      {lanes.map((l, i) => (
-        <rect key={i} x={l * 75 + 5} y={150 + i * 50 - (i > 3 ? 0 : 0)} width="65" height="46" rx="8" fill={cols[l]} opacity={i === 5 ? 0.35 : 1} stroke="#1b1030" strokeWidth="4" />
+      {/* stage */}
+      <path d="M-10 340 H310 V430 H-10Z" fill="#14081f" />
+      <path d="M-10 340 H310" stroke="#ec4899" strokeWidth="4" />
+      {[0, 1, 2, 3].map((i) => (
+        <rect key={i} x={10 + i * 72} y="356" width="62" height="60" rx="8" fill={['#22d3ee', '#ec4899', '#a3e635', '#fde047'][i]} opacity={i === 1 ? 1 : 0.25} stroke={INK} strokeWidth="3" />
       ))}
-      <rect x="0" y="330" width="300" height="100" fill="#a855f7" opacity="0.18" />
-      <rect x="0" y="328" width="300" height="4" fill="#e9d5ff" />
-      {/* music notes */}
-      {[[40, 120], [250, 105], [205, 300]].map(([x, y], i) => (
-        <g key={i} transform={`translate(${x} ${y})`} fill="#fde047" stroke="#1b1030" strokeWidth="3">
+      <circle cx="113" cy="386" r="24" fill="#fff" opacity="0.35" />
+      {/* falling tiles */}
+      <rect x="30" y="140" width="50" height="70" rx="8" fill="#22d3ee" stroke={INK} strokeWidth="4" />
+      <rect x="226" y="180" width="50" height="70" rx="8" fill="#a3e635" stroke={INK} strokeWidth="4" />
+      <Speed x={55} y={130} n={2} len={22} rot={-90} />
+      <Speed x={251} y={170} n={2} len={22} rot={-90} />
+      {/* notes */}
+      {[[42, 266, '#fde047'], [262, 112, '#f472b6'], [236, 292, '#22d3ee']].map(([x, y, c], i) => (
+        <g key={i} transform={`translate(${x} ${y}) rotate(${i % 2 ? 12 : -12})`} fill={c as string} stroke={INK} strokeWidth="3">
           <ellipse cx="0" cy="18" rx="10" ry="8" />
           <rect x="7" y="-14" width="5" height="32" />
           <path d="M12 -14 q14 4 14 16 q-6 -8 -14 -6z" />
         </g>
       ))}
-      {/* a tapping finger */}
-      <g transform="translate(190 365)">
-        <circle cx="0" cy="0" r="18" fill="#fff" opacity="0.35" />
-        <ellipse cx="0" cy="0" rx="10" ry="14" fill="#ffd7b5" stroke="#1b1030" strokeWidth="3" />
+      {/* mascot: Keys the pink tile, dancing in headphones */}
+      <g transform="translate(152 232) rotate(-6)">
+        <path d="M-36 30 L-50 66 M30 30 L48 62" stroke={INK} strokeWidth="12" strokeLinecap="round" />
+        <path d="M-60 64 h22 v10 h-28z M38 60 h22 l4 10 h-26z" fill="#fde047" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+        <path d="M-46 -6 L-78 -40" stroke={INK} strokeWidth="13" strokeLinecap="round" />
+        <path d="M-46 -6 L-78 -40" stroke="#f472b6" strokeWidth="7" strokeLinecap="round" />
+        <path d="M46 0 L80 20" stroke={INK} strokeWidth="13" strokeLinecap="round" />
+        <path d="M46 0 L80 20" stroke="#f472b6" strokeWidth="7" strokeLinecap="round" />
+        <circle cx="-80" cy="-44" r="9" fill="#fff" stroke={INK} strokeWidth="3.5" />
+        <circle cx="84" cy="22" r="9" fill="#fff" stroke={INK} strokeWidth="3.5" />
+        <rect x="-48" y="-64" width="96" height="100" rx="14" fill="#ec4899" stroke={INK} strokeWidth="5" />
+        <rect x="-40" y="-56" width="30" height="10" rx="4" fill="#fff" opacity="0.4" />
+        {/* headphones */}
+        <path d="M-52 -26 Q-52 -96 0 -96 Q52 -96 52 -26" stroke={INK} strokeWidth="13" fill="none" />
+        <path d="M-52 -26 Q-52 -96 0 -96 Q52 -96 52 -26" stroke="#22d3ee" strokeWidth="7" fill="none" />
+        <rect x="-64" y="-40" width="20" height="34" rx="8" fill="#22d3ee" stroke={INK} strokeWidth="4" />
+        <rect x="44" y="-40" width="20" height="34" rx="8" fill="#22d3ee" stroke={INK} strokeWidth="4" />
+        <Eyes x={0} y={-16} r={11} gap={36} blink />
+        <Mouth x={0} y={6} w={34} open={12} />
+        <Cheeks x={0} y={2} gap={66} />
       </g>
-      <Title lines={['BEAT', 'TILES']} y={62} fill={['#ffffff', '#c084fc']} size={58} tilt={-4} />
+      <Sparkle x={40} y={90} s={0.9} c="#f0abfc" />
+      <Sparkle x={276} y={250} s={0.7} c="#67e8f9" />
+      <Title lines={['BEAT', 'TILES']} y={64} fill={['#ffffff', '#f472b6']} size={60} tilt={-4} />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Slice Storm: dojo, rising sun, a shocked melon split in two */
 function SliceArt() {
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="sl-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#64391b" />
-          <stop offset="1" stopColor="#2b1306" />
+        <linearGradient id="sl2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fffbeb" />
+          <stop offset="1" stopColor="#fde68a" />
         </linearGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#sl-bg)" />
-      {[60, 140, 220, 300, 380].map((y) => (
-        <rect key={y} x="0" y={y} width="300" height="4" fill="#000" opacity="0.25" />
+      <rect width="300" height="430" fill="url(#sl2-bg)" />
+      {/* shoji paper grid */}
+      {[80, 150, 220].map((x) => (
+        <path key={x} d={`M${x} 34 V336`} stroke="#d6b07a" strokeWidth="3" opacity="0.6" />
       ))}
-      {/* sliced melon halves */}
-      <g transform="translate(110 230) rotate(-25)">
-        <path d="M-60 0 A60 60 0 0 1 60 0 Z" fill="#1f9d55" stroke="#1b1030" strokeWidth="5" transform="translate(0 -10)" />
-        <path d="M-52 0 A52 52 0 0 1 52 0 Z" fill="#ff3b5c" transform="translate(0 -10)" />
-        <path d="M-60 0 A60 60 0 0 0 60 0 Z" fill="#1f9d55" stroke="#1b1030" strokeWidth="5" transform="translate(0 14)" />
-        <path d="M-52 0 A52 52 0 0 0 52 0 Z" fill="#ff3b5c" transform="translate(0 14)" />
-        {[-30, -10, 10, 30].map((x) => (
-          <ellipse key={x} cx={x} cy={-26} rx="3" ry="5" fill="#1b1030" />
-        ))}
-      </g>
-      <circle cx="225" cy="160" r="34" fill="#ff8a1f" stroke="#1b1030" strokeWidth="5" />
-      <circle cx="215" cy="150" r="8" fill="#fff" opacity="0.5" />
-      <circle cx="230" cy="320" r="26" fill="#7c3aed" stroke="#1b1030" strokeWidth="5" />
-      {/* bomb */}
-      <g transform="translate(70 345)">
-        <circle cx="0" cy="0" r="26" fill="#1f2937" stroke="#1b1030" strokeWidth="5" />
-        <path d="M10 -24 q10 -14 22 -10" stroke="#9ca3af" strokeWidth="4" fill="none" />
-        <circle cx="34" cy="-36" r="7" fill="#ffb02e" />
-      </g>
-      {/* the blade swoosh */}
-      <path d="M20 330 Q150 180 290 110" stroke="#e0f2fe" strokeWidth="9" fill="none" strokeLinecap="round" opacity="0.9" />
-      <path d="M20 330 Q150 180 290 110" stroke="#67e8f9" strokeWidth="3" fill="none" strokeLinecap="round" />
-      {[[150, 200], [175, 230], [95, 185]].map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={5 + i} fill="#ff3b5c" />
+      {[110, 190, 270].map((y) => (
+        <path key={y} d={`M30 ${y} H270`} stroke="#d6b07a" strokeWidth="3" opacity="0.6" />
       ))}
-      <Title lines={['SLICE', 'STORM']} y={62} fill={['#fff7ed', '#fb923c']} size={58} tilt={-5} />
+      {/* ink-brush circle */}
+      <path d="M150 92 C230 90 272 150 266 214 C260 290 190 326 130 318 C64 308 30 250 36 196 C42 132 92 96 160 98" stroke="#1c1917" strokeWidth="16" fill="none" strokeLinecap="round" opacity="0.9" />
+      <path d="M156 96 C224 98 262 148 258 210" stroke="#1c1917" strokeWidth="6" fill="none" strokeLinecap="round" opacity="0.5" transform="translate(6 -4)" />
+      <circle cx="252" cy="66" r="16" fill="#dc2626" />
+      {/* dojo eave + floor */}
+      <path d="M-20 20 Q150 -4 320 20 L320 34 Q150 12 -20 34Z" fill="#3b0d0d" />
+      <path d="M-20 34 H320" stroke="#7f1d1d" strokeWidth="4" />
+      {[30, 270].map((x) => (
+        <rect key={x} x={x - 7} y="30" width="14" height="306" fill="#3b0d0d" opacity="0.85" />
+      ))}
+      <path d="M0 336 H300 V430 H0Z" fill="#5b2a0e" />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <path key={i} d={`M${i * 60} 336 V430`} stroke="#3b1607" strokeWidth="3" />
+      ))}
+      <path d="M0 336 H300" stroke="#2a0f04" strokeWidth="5" />
+      {/* blade arc */}
+      <path d="M-20 360 Q140 220 320 96" stroke="#fff" strokeWidth="18" fill="none" strokeLinecap="round" opacity="0.55" />
+      <path d="M-20 360 Q140 220 320 96" stroke="#e0f2fe" strokeWidth="7" fill="none" strokeLinecap="round" />
+      {/* mascot: Mel the watermelon, split clean in two */}
+      <g transform="translate(150 204) scale(0.92)">
+        {/* top half flying up-left */}
+        <g transform="translate(-14 -22) rotate(-24)">
+          <path d="M-74 0 A74 74 0 0 1 74 0 Z" fill="#16a34a" stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+          <path d="M-62 0 A62 62 0 0 1 62 0 Z" fill="#ef4444" />
+          <path d="M-74 0 A74 74 0 0 1 74 0" fill="none" stroke="#86efac" strokeWidth="4" strokeDasharray="10 12" opacity="0.6" />
+          <Eyes x={0} y={-26} r={13} gap={42} look={[0, -2]} />
+          <path d="M-30 -52 l14 6 M30 -52 l-14 6" stroke={INK} strokeWidth="5" strokeLinecap="round" />
+          <ellipse cx="0" cy="-4" rx="10" ry="7" fill="#7f1d1d" stroke={INK} strokeWidth="4" />
+        </g>
+        {/* bottom half */}
+        <g transform="translate(14 22) rotate(-24)">
+          <path d="M-74 0 A74 74 0 0 0 74 0 Z" fill="#16a34a" stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+          <path d="M-62 0 A62 62 0 0 0 62 0 Z" fill="#ef4444" />
+          {[-36, -14, 10, 32].map((x) => (
+            <ellipse key={x} cx={x} cy={18 + (x % 3)} rx="3.5" ry="6" fill={INK} />
+          ))}
+        </g>
+      </g>
+      {/* juice */}
+      {[[92, 170, 9], [212, 226, 7], [234, 172, 5], [76, 240, 6], [182, 140, 5]].map(([x, y, r], i) => (
+        <circle key={i} cx={x} cy={y} r={r} fill="#ef4444" stroke={INK} strokeWidth="2.5" />
+      ))}
+      {/* flying fruit + bomb */}
+      <g transform="translate(252 286)">
+        <circle r="24" fill="#f97316" stroke={INK} strokeWidth="4" />
+        <path d="M0 -24 q4 -10 12 -10" stroke="#16a34a" strokeWidth="4" fill="none" />
+      </g>
+      <g transform="translate(52 290)">
+        <circle r="24" fill="#1f2937" stroke={INK} strokeWidth="4" />
+        <circle cx="-8" cy="-8" r="6" fill="#fff" opacity="0.4" />
+        <path d="M10 -20 q10 -14 22 -10" stroke="#78716c" strokeWidth="4" fill="none" />
+        <Burst x={34} y={-34} r={10} c1="#fde047" c2="#fff" pts={7} />
+      </g>
+      <Title lines={['SLICE', 'STORM']} y={372} fill={['#fff7ed', '#f97316']} size={58} tilt={-5} />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Prism Hop: teal galaxy, a star-ball leaping through rainbow rings */
 function PrismArt() {
-  const cols = ['#22d3ee', '#f43f5e', '#facc15', '#a855f7'];
-  const arcs = (cx: number, cy: number, r: number, rot: number) =>
+  const cols = ['#22d3ee', '#f43f5e', '#facc15', '#a3e635'];
+  const ring = (cx: number, cy: number, r: number, rot: number, w = 18) =>
     cols.map((c, k) => {
       const a0 = ((k * 90 + rot) * Math.PI) / 180;
       const a1 = (((k + 1) * 90 + rot) * Math.PI) / 180;
-      return <path key={k} d={`M${cx + r * Math.cos(a0)} ${cy + r * Math.sin(a0)} A${r} ${r} 0 0 1 ${cx + r * Math.cos(a1)} ${cy + r * Math.sin(a1)}`} stroke={c} strokeWidth="16" fill="none" />;
+      const d = `M${cx + r * Math.cos(a0)} ${cy + r * Math.sin(a0)} A${r} ${r} 0 0 1 ${cx + r * Math.cos(a1)} ${cy + r * Math.sin(a1)}`;
+      return (
+        <g key={k}>
+          <path d={d} stroke={INK} strokeWidth={w + 8} fill="none" />
+          <path d={d} stroke={c} strokeWidth={w} fill="none" />
+        </g>
+      );
     });
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <radialGradient id="ph-bg" cx="0.5" cy="0.5" r="0.8">
-          <stop offset="0" stopColor="#2e1065" />
-          <stop offset="1" stopColor="#0b0718" />
+        <radialGradient id="ph2-bg" cx="0.5" cy="0.45" r="0.85">
+          <stop offset="0" stopColor="#0f766e" />
+          <stop offset="0.6" stopColor="#0c3b4a" />
+          <stop offset="1" stopColor="#04121a" />
+        </radialGradient>
+        <radialGradient id="ph2-ball" cx="0.35" cy="0.3" r="0.8">
+          <stop offset="0" stopColor="#fef9c3" />
+          <stop offset="0.6" stopColor="#facc15" />
+          <stop offset="1" stopColor="#ca8a04" />
         </radialGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#ph-bg)" />
-      {Array.from({ length: 40 }, (_, i) => (
-        <circle key={i} cx={(i * 67) % 300} cy={(i * 113) % 430} r={1 + (i % 3)} fill="#c4b5fd" opacity="0.6" />
+      <rect width="300" height="430" fill="url(#ph2-bg)" />
+      {/* nebula + stars */}
+      <ellipse cx="70" cy="140" rx="120" ry="50" fill="#2dd4bf" opacity="0.12" transform="rotate(-20 70 140)" />
+      <ellipse cx="240" cy="320" rx="120" ry="44" fill="#f43f5e" opacity="0.1" transform="rotate(-20 240 320)" />
+      {Array.from({ length: 46 }, (_, i) => (
+        <circle key={i} cx={(i * 67) % 300} cy={(i * 113) % 430} r={0.8 + (i % 3) * 0.7} fill="#ccfbf1" opacity="0.7" />
       ))}
-      {arcs(150, 215, 82, 20)}
-      <path d="M150 192 l7 15 l16 2 l-12 11 l3 16 l-14 -8 l-14 8 l3 -16 l-12 -11 l16 -2z" fill="#fff" />
-      {arcs(150, 410, 60, -40)}
-      <circle cx="150" cy="345" r="16" fill="#facc15" stroke="#1b1030" strokeWidth="4" />
-      <circle cx="145" cy="340" r="5" fill="#fff" opacity="0.7" />
-      <path d="M150 368 l0 22" stroke="#fde047" strokeWidth="4" strokeDasharray="4 5" />
-      <Title lines={['PRISM', 'HOP']} y={64} fill={['#ffffff', '#a855f7']} size={58} tilt={-4} />
+      {/* rings */}
+      {ring(150, 120, 70, 30, 14)}
+      {ring(150, 380, 86, -60)}
+      {/* trail */}
+      {[0, 1, 2, 3].map((i) => (
+        <circle key={i} cx={150} cy={330 - i * 26} r={18 - i * 3} fill="#fde047" opacity={0.18 + i * 0.06} />
+      ))}
+      {/* mascot: Pip the star-ball, mid-hop */}
+      <g transform="translate(150 222)">
+        <circle r="50" fill="url(#ph2-ball)" stroke={INK} strokeWidth="5" />
+        <path d="M0 -72 l9 20 l22 2 l-16 15 l5 21 l-20 -11 l-20 11 l5 -21 l-16 -15 l22 -2z" fill="#fff" stroke={INK} strokeWidth="4" strokeLinejoin="round" transform="scale(0.7) translate(0 -36)" />
+        <path d="M-34 -24 q10 -12 22 -10" stroke="#fff" strokeWidth="6" strokeLinecap="round" fill="none" opacity="0.7" />
+        <Eyes x={0} y={-4} r={11} gap={34} look={[0, -4]} />
+        <Mouth x={0} y={16} w={22} open={9} />
+        <Cheeks x={0} y={10} gap={58} />
+        <path d="M-48 10 L-76 -8 M48 10 L76 -10" stroke={INK} strokeWidth="11" strokeLinecap="round" />
+        <path d="M-48 10 L-76 -8 M48 10 L76 -10" stroke="#facc15" strokeWidth="5" strokeLinecap="round" />
+      </g>
+      <Sparkle x={58} y={250} s={1} c="#5eead4" />
+      <Sparkle x={250} y={196} s={0.8} c="#fde047" />
+      <Sparkle x={240} y={60} s={0.6} />
+      <Title lines={['PRISM', 'HOP']} y={64} fill={['#ffffff', '#5eead4']} size={60} tilt={-4} />
     </svg>
   );
 }
 
-
+/* ---------------------------------------------------------------- Street Clash: red vs blue, two mascot fighters and a VS burst */
 function ClashArt() {
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="sc-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7c3aed" />
-          <stop offset="0.55" stopColor="#f43f5e" />
-          <stop offset="1" stopColor="#1e0b2b" />
+        <linearGradient id="sc2-red" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#7f1d1d" />
+          <stop offset="1" stopColor="#ef4444" />
+        </linearGradient>
+        <linearGradient id="sc2-blue" x1="1" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="#1e3a8a" />
+          <stop offset="1" stopColor="#3b82f6" />
         </linearGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#sc-bg)" />
-      {[30, 80, 140, 200, 250].map((x, i) => (
-        <rect key={i} x={x} y={250 - (i % 3) * 30} width="40" height={180} fill="#1e0b2b" opacity="0.7" />
+      <path d="M0 0 H300 V40 L0 330Z" fill="url(#sc2-red)" />
+      <path d="M0 330 L300 40 V430 H0Z" fill="url(#sc2-blue)" />
+      {/* halftone */}
+      {Array.from({ length: 70 }, (_, i) => (
+        <circle key={i} cx={(i % 10) * 32 + 8} cy={Math.floor(i / 10) * 60 + 20} r={3 + (i % 3)} fill="#000" opacity="0.12" />
       ))}
-      <rect y="350" width="300" height="80" fill="#2b1236" />
-      <path d="M0 350 H300" stroke="#fde68a" strokeWidth="3" opacity="0.5" />
-      {/* left fighter: kick */}
-      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round">
-        <circle cx="88" cy="232" r="17" fill="#f2c9a0" />
-        <rect x="74" y="250" width="30" height="48" rx="8" fill="#ef4444" />
-        <path d="M100 262 L132 250" stroke="#f2c9a0" strokeWidth="11" strokeLinecap="round" />
-        <path d="M80 296 L70 346" stroke="#1d4ed8" strokeWidth="13" strokeLinecap="round" />
-        <path d="M96 292 L150 276" stroke="#1d4ed8" strokeWidth="13" strokeLinecap="round" />
+      <path d="M0 330 L300 40" stroke="#fde047" strokeWidth="10" />
+      <path d="M0 330 L300 40" stroke={INK} strokeWidth="3" />
+      {/* red fighter: Blaze, flying kick */}
+      <g transform="translate(82 214) rotate(-8)">
+        <path d="M14 24 L64 6" stroke={INK} strokeWidth="18" strokeLinecap="round" />
+        <path d="M14 24 L64 6" stroke="#111827" strokeWidth="11" strokeLinecap="round" />
+        <path d="M60 -6 h20 v20 h-24z" fill="#fde047" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+        <path d="M-6 28 L-22 66" stroke={INK} strokeWidth="18" strokeLinecap="round" />
+        <path d="M-6 28 L-22 66" stroke="#111827" strokeWidth="11" strokeLinecap="round" />
+        <rect x="-30" y="-24" width="54" height="56" rx="16" fill="#ef4444" stroke={INK} strokeWidth="5" />
+        <path d="M-30 18 H24" stroke="#fde047" strokeWidth="6" />
+        <path d="M14 -10 L44 -26" stroke={INK} strokeWidth="13" strokeLinecap="round" />
+        <path d="M14 -10 L44 -26" stroke="#f2c9a0" strokeWidth="7" strokeLinecap="round" />
+        <circle cx="48" cy="-28" r="10" fill="#ef4444" stroke={INK} strokeWidth="4" />
+        <circle cx="-2" cy="-52" r="28" fill="#f2c9a0" stroke={INK} strokeWidth="5" />
+        <path d="M-30 -58 Q-2 -96 26 -58 L22 -66 L14 -60 L8 -72 L0 -62 L-8 -74 L-14 -62 L-22 -68Z" fill="#111827" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+        <path d="M-30 -60 H26" stroke="#fff" strokeWidth="7" />
+        <path d="M-30 -60 H26" stroke="#ef4444" strokeWidth="4" />
+        <path d="M-24 -50 l12 4 M18 -50 l-12 4" stroke={INK} strokeWidth="4" strokeLinecap="round" />
+        <circle cx="-12" cy="-42" r="3.5" fill={INK} />
+        <circle cx="10" cy="-42" r="3.5" fill={INK} />
+        <path d="M-10 -30 h18" stroke={INK} strokeWidth="4" strokeLinecap="round" />
       </g>
-      {/* right fighter: hit */}
-      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round" transform="rotate(10 215 290)">
-        <circle cx="218" cy="232" r="17" fill="#8d5524" />
-        <rect x="204" y="250" width="30" height="48" rx="8" fill="#22c55e" />
-        <path d="M206 262 L186 280" stroke="#8d5524" strokeWidth="11" strokeLinecap="round" />
-        <path d="M210 296 L204 346 M226 296 L236 346" stroke="#111827" strokeWidth="13" strokeLinecap="round" />
+      {/* blue fighter: Volt, taking the hit */}
+      <g transform="translate(230 250) rotate(14)">
+        <path d="M-8 30 L-18 76 M10 30 L22 76" stroke={INK} strokeWidth="18" strokeLinecap="round" />
+        <path d="M-8 30 L-18 76 M10 30 L22 76" stroke="#f8fafc" strokeWidth="11" strokeLinecap="round" />
+        <rect x="-28" y="-24" width="54" height="58" rx="16" fill="#3b82f6" stroke={INK} strokeWidth="5" />
+        <path d="M-24 -6 L-54 -26" stroke={INK} strokeWidth="13" strokeLinecap="round" />
+        <path d="M-24 -6 L-54 -26" stroke="#8d5524" strokeWidth="7" strokeLinecap="round" />
+        <circle cx="-58" cy="-28" r="10" fill="#3b82f6" stroke={INK} strokeWidth="4" />
+        <circle cx="0" cy="-52" r="28" fill="#8d5524" stroke={INK} strokeWidth="5" />
+        <path d="M-28 -60 Q0 -94 28 -60 Q14 -70 0 -66 Q-14 -70 -28 -60Z" fill="#111827" stroke={INK} strokeWidth="3" />
+        <path d="M-18 -56 l8 6 l-8 6 M18 -56 l-8 6 l8 6" stroke="#fff" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <ellipse cx="0" cy="-32" rx="8" ry="6" fill="#7f1d1d" stroke={INK} strokeWidth="3" />
       </g>
-      <path d="M150 276 l18 -18 l-4 14 l18 -6 l-14 16 l16 2 l-22 6z" fill="#fde047" stroke="#1b1030" strokeWidth="3" />
-      {/* fireball */}
-      <circle cx="160" cy="195" r="16" fill="#38bdf8" stroke="#1b1030" strokeWidth="4" />
-      <path d="M144 195 q-30 -10 -46 4 q20 -2 26 10" fill="#7dd3fc" stroke="#1b1030" strokeWidth="3" />
-      <Title lines={['STREET', 'CLASH']} y={70} fill={['#ffffff', '#fb7185']} size={56} tilt={-6} />
+      {/* hit spark */}
+      <Burst x={176} y={214} r={28} c1="#fde047" c2="#fff" pts={9} />
+      {/* VS */}
+      <g transform="translate(212 108) rotate(-10)">
+        <text x="0" y="0" textAnchor="middle" fontFamily={FONT} fontSize="64" fill={INK} stroke={INK} strokeWidth="12" strokeLinejoin="round" transform="translate(0 6)">VS</text>
+        <text x="0" y="0" textAnchor="middle" fontFamily={FONT} fontSize="64" fill="#fde047" stroke={INK} strokeWidth="8" strokeLinejoin="round" paintOrder="stroke">VS</text>
+      </g>
+      <Title lines={['STREET', 'CLASH']} y={360} fill={['#ffffff', '#fde047']} size={56} tilt={-6} />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Duck Blast: sunrise marsh, a cocky duck in shades dodging the crosshair */
 function DuckArt() {
-  const duck = (x: number, y: number, s: number, gold = false, flip = false) => (
-    <g transform={`translate(${x} ${y}) scale(${flip ? -s : s} ${s})`} stroke="#1b1030" strokeWidth={4 / s} strokeLinejoin="round">
-      <ellipse cx="0" cy="0" rx="26" ry="15" fill={gold ? '#fbbf24' : '#8b5a2b'} />
-      <path d="M-6 -6 L-26 -38 L6 -10Z" fill={gold ? '#fde68a' : '#a16207'} />
-      <circle cx="24" cy="-12" r="11" fill={gold ? '#f59e0b' : '#15803d'} />
-      <path d="M33 -12 L46 -8 L33 -5Z" fill="#f59e0b" />
-      <circle cx="26" cy="-14" r="2.5" fill="#111" stroke="none" />
-    </g>
-  );
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="db-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#38bdf8" />
-          <stop offset="0.7" stopColor="#bae6fd" />
-          <stop offset="1" stopColor="#14532d" />
+        <linearGradient id="db2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1e1b4b" />
+          <stop offset="0.35" stopColor="#be185d" />
+          <stop offset="0.65" stopColor="#fb923c" />
+          <stop offset="1" stopColor="#fde68a" />
+        </linearGradient>
+        <linearGradient id="db2-water" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0e7490" />
+          <stop offset="1" stopColor="#083344" />
         </linearGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#db-bg)" />
-      <circle cx="235" cy="150" r="28" fill="#fef9c3" opacity="0.9" />
-      <path d="M0 330 Q60 290 120 320 T240 305 T300 315 V430 H0Z" fill="#166534" />
-      {Array.from({ length: 22 }, (_, i) => (
-        <path key={i} d={`M${i * 14} 430 q4 -60 ${8 + (i % 3) * 3} -${70 + (i % 4) * 14}`} stroke="#15803d" strokeWidth="6" fill="none" />
+      <rect width="300" height="430" fill="url(#db2-bg)" />
+      <circle cx="150" cy="300" r="70" fill="#fef3c7" opacity="0.9" />
+      <rect y="300" width="300" height="130" fill="url(#db2-water)" />
+      {[312, 330, 352, 378].map((y, i) => (
+        <path key={y} d={`M${60 - i * 10} ${y} h${180 + i * 20}`} stroke="#fde68a" strokeWidth={4 - i * 0.6} opacity={0.6 - i * 0.1} strokeLinecap="round" />
       ))}
-      {duck(95, 210, 1.15)}
-      {duck(205, 260, 0.9, false, true)}
-      {duck(150, 165, 0.75, true)}
-      <g transform="translate(150 300)" stroke="#fff" strokeWidth="4" fill="none">
-        <circle r="26" />
-        <path d="M-38 0 h22 M16 0 h22 M0 -38 v22 M0 16 v22" />
+      {/* reeds */}
+      {Array.from({ length: 16 }, (_, i) => {
+        const x = i < 8 ? i * 11 : 300 - (i - 8) * 11;
+        const h = 90 + ((i * 37) % 60);
+        return (
+          <g key={i}>
+            <path d={`M${x} 430 q${i % 2 ? 6 : -6} -${h / 2} ${i % 2 ? 2 : -2} -${h}`} stroke="#14532d" strokeWidth="5" fill="none" />
+            {i % 3 === 0 && <rect x={x - 4 + (i % 2 ? 2 : -2)} y={430 - h - 18} width="8" height="22" rx="4" fill="#78350f" />}
+          </g>
+        );
+      })}
+      {/* distant ducks */}
+      {[[60, 110], [236, 150]].map(([x, y], i) => (
+        <path key={i} d={`M${x} ${y} q8 -8 16 0 q8 -8 16 0`} stroke={INK} strokeWidth="4" fill="none" strokeLinecap="round" />
+      ))}
+      {/* crosshair, just missing */}
+      <g transform="translate(206 250)" stroke="#fff" strokeWidth="5" fill="none" opacity="0.95">
+        <circle r="30" />
+        <path d="M-44 0 h24 M20 0 h24 M0 -44 v24 M0 20 v24" />
+        <circle r="4" fill="#ef4444" stroke="none" />
       </g>
-      <Title lines={['DUCK', 'BLAST']} y={70} fill={['#ffffff', '#fde047']} size={60} tilt={-5} />
+      {/* mascot: Mack the mallard, flying past in shades */}
+      <g transform="translate(120 206) rotate(-10)">
+        <Speed x={-70} y={-6} n={3} len={46} />
+        {/* wings */}
+        <path d="M-10 -10 Q-40 -80 18 -70 Q20 -40 10 -12Z" fill="#a16207" stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+        <path d="M-2 -60 q10 4 16 -2 M-8 -44 q12 4 20 -2" stroke="#fde68a" strokeWidth="3" fill="none" />
+        {/* body */}
+        <ellipse cx="0" cy="12" rx="56" ry="34" fill="#92400e" stroke={INK} strokeWidth="5" />
+        <path d="M-50 22 Q0 52 50 22 Q20 40 -50 22" fill="#d6d3d1" />
+        <path d="M-56 4 l-22 -10 l6 18z" fill="#78350f" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+        {/* head */}
+        <circle cx="50" cy="-22" r="30" fill="#15803d" stroke={INK} strokeWidth="5" />
+        <path d="M24 -2 h50" stroke="#fff" strokeWidth="6" />
+        <path d="M72 -20 Q104 -18 100 -6 Q90 0 72 -6Z" fill="#f59e0b" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+        {/* shades */}
+        <path d="M30 -34 H82 M34 -34 q4 16 18 14 q10 -2 10 -14 M60 -34 q4 16 16 14 q8 -2 8 -14" fill="#111827" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+        <path d="M40 -30 l8 0" stroke="#fff" strokeWidth="3" opacity="0.7" />
+        <path d="M76 -6 q-6 8 -16 6" stroke={INK} strokeWidth="3.5" fill="none" strokeLinecap="round" />
+      </g>
+      <Sparkle x={260} y={92} s={0.8} c="#fde68a" />
+      <Title lines={['DUCK', 'BLAST']} y={66} fill={['#ffffff', '#fdba74']} size={62} tilt={-5} />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Gunner Rush: desert war zone, headband hero, mech and explosions */
 function GunnerArt() {
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="gr-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fb923c" />
-          <stop offset="0.6" stopColor="#7c2d12" />
-          <stop offset="1" stopColor="#1c0f06" />
+        <linearGradient id="gr2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fcd34d" />
+          <stop offset="0.6" stopColor="#d97706" />
+          <stop offset="1" stopColor="#78350f" />
         </linearGradient>
+        <radialGradient id="gr2-boom" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#fff7c2" />
+          <stop offset="0.4" stopColor="#fb923c" />
+          <stop offset="0.8" stopColor="#dc2626" />
+          <stop offset="1" stopColor="#dc2626" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#gr-bg)" />
-      <path d="M0 300 L40 250 L80 280 L130 220 L180 270 L230 230 L300 280 V430 H0Z" fill="#451a03" opacity="0.8" />
-      <rect y="345" width="300" height="85" fill="#3f2a14" />
-      <path d="M0 345 H300" stroke="#a16207" strokeWidth="4" />
-      {/* tank */}
-      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round">
-        <rect x="186" y="300" width="96" height="40" rx="10" fill="#4d7c0f" />
-        <rect x="206" y="276" width="52" height="30" rx="8" fill="#65a30d" />
-        <path d="M206 288 L160 282" stroke="#365314" strokeWidth="10" strokeLinecap="round" />
-        <circle cx="204" cy="342" r="9" fill="#1f2937" /><circle cx="234" cy="342" r="9" fill="#1f2937" /><circle cx="264" cy="342" r="9" fill="#1f2937" />
+      <rect width="300" height="430" fill="url(#gr2-bg)" />
+      {/* dunes + ruins */}
+      <path d="M0 250 Q70 210 140 240 T300 220 V430 H0Z" fill="#b45309" opacity="0.6" />
+      <path d="M190 236 h22 v-40 h14 v26 h18 v14z" fill="#92400e" opacity="0.7" />
+      <path d="M0 300 Q90 270 170 300 T300 290 V430 H0Z" fill="#a16207" />
+      <path d="M0 360 H300 V430 H0Z" fill="#713f12" />
+      {/* explosion */}
+      <circle cx="232" cy="200" r="74" fill="url(#gr2-boom)" />
+      {[[214, 150, 26], [256, 176, 22], [240, 230, 20]].map(([x, y, r], i) => (
+        <circle key={i} cx={x} cy={y} r={r} fill="#57534e" stroke={INK} strokeWidth="3" opacity="0.85" />
+      ))}
+      {/* mech */}
+      <g transform="translate(236 300)" stroke={INK} strokeWidth="4.5" strokeLinejoin="round">
+        <path d="M-24 10 l-12 50 M24 10 l14 50" stroke="#3f6212" strokeWidth="14" strokeLinecap="round" />
+        <path d="M-46 60 h26 v8 h-30z M26 60 h26 l4 8 h-30z" fill="#1f2937" />
+        <rect x="-40" y="-40" width="80" height="56" rx="10" fill="#65a30d" />
+        <rect x="-26" y="-30" width="34" height="18" rx="5" fill="#fde047" />
+        <path d="M-40 -6 H-76" stroke="#1f2937" strokeWidth="12" strokeLinecap="round" />
+        <rect x="16" y="-56" width="20" height="20" rx="4" fill="#4d7c0f" />
+        <circle cx="-80" cy="-6" r="8" fill="#fde047" stroke="#f59e0b" />
       </g>
-      {/* gunner */}
-      <g stroke="#1b1030" strokeWidth="5" strokeLinejoin="round">
-        <circle cx="74" cy="262" r="16" fill="#f2c9a0" />
-        <path d="M58 256 q16 -20 32 0z" fill="#15803d" />
-        <rect x="60" y="278" width="30" height="40" rx="8" fill="#16a34a" />
-        <rect x="80" y="286" width="56" height="12" rx="4" fill="#374151" />
-        <path d="M66 316 L58 344 M84 316 L96 344" stroke="#713f12" strokeWidth="12" strokeLinecap="round" />
+      {/* missile */}
+      <g transform="translate(150 110) rotate(28)" stroke={INK} strokeWidth="4" strokeLinejoin="round">
+        <path d="M-30 -8 H20 Q34 0 20 8 H-30Z" fill="#e5e7eb" />
+        <path d="M-30 -8 l-10 -10 v36 l10 -10" fill="#ef4444" />
+        <path d="M-42 0 q-20 -6 -34 0 q14 6 34 0" fill="#fde047" stroke="none" />
       </g>
-      <path d="M140 292 h14 M162 292 h14" stroke="#fde047" strokeWidth="6" strokeLinecap="round" />
-      <circle cx="176" cy="292" r="10" fill="#fef08a" stroke="#f59e0b" strokeWidth="4" />
-      <g transform="translate(120 170)" stroke="#1b1030" strokeWidth="4"><rect x="-26" y="-10" width="52" height="16" rx="6" fill="#64748b" /><path d="M-30 -16 h20 M10 -16 h20" stroke="#cbd5e1" strokeWidth="5" /></g>
-      <Title lines={['GUNNER', 'RUSH']} y={70} fill={['#fff7ed', '#f59e0b']} size={54} tilt={-5} />
+      {/* mascot: Ace the gunner, running and firing */}
+      <g transform="translate(96 268)">
+        <path d="M-6 36 L-30 72 M10 36 L30 66" stroke={INK} strokeWidth="16" strokeLinecap="round" />
+        <path d="M-6 36 L-30 72 M10 36 L30 66" stroke="#57534e" strokeWidth="9" strokeLinecap="round" />
+        <path d="M-44 70 h22 v10 h-26z M26 62 h22 l4 10 h-26z" fill="#1f2937" stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+        <rect x="-26" y="-12" width="50" height="52" rx="14" fill="#4d7c0f" stroke={INK} strokeWidth="5" />
+        <path d="M-26 6 H24" stroke="#365314" strokeWidth="5" />
+        <path d="M-20 -6 L10 36" stroke="#a16207" strokeWidth="6" />
+        {/* blaster */}
+        <rect x="10" y="-2" width="62" height="18" rx="5" fill="#334155" stroke={INK} strokeWidth="4" />
+        <rect x="62" y="0" width="16" height="14" rx="3" fill="#64748b" stroke={INK} strokeWidth="3" />
+        <Burst x={92} y={7} r={16} c1="#fde047" c2="#fff" pts={7} />
+        <path d="M110 7 h26 M144 7 h18" stroke="#fde047" strokeWidth="7" strokeLinecap="round" />
+        <path d="M4 4 L22 10" stroke={INK} strokeWidth="12" strokeLinecap="round" />
+        <path d="M4 4 L22 10" stroke="#f2c9a0" strokeWidth="6" strokeLinecap="round" />
+        {/* head */}
+        <circle cx="0" cy="-40" r="30" fill="#f2c9a0" stroke={INK} strokeWidth="5" />
+        <path d="M-30 -48 Q0 -82 30 -48 Q20 -58 0 -56 Q-20 -58 -30 -48Z" fill="#78350f" stroke={INK} strokeWidth="3" />
+        <path d="M-31 -50 H31" stroke="#dc2626" strokeWidth="8" />
+        <path d="M-30 -50 l-20 -6 l4 12z M-30 -50 l-18 8 l10 4z" fill="#dc2626" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+        <Eyes x={6} y={-38} r={9} gap={26} look={[3, 0]} />
+        <path d="M-6 -36 l8 -4 M18 -36 l-8 -4" stroke={INK} strokeWidth="4" strokeLinecap="round" transform="translate(0 -10)" />
+        <path d="M-4 -20 Q8 -12 18 -20" stroke={INK} strokeWidth="4" fill="#fff" strokeLinejoin="round" />
+      </g>
+      {/* shell casings */}
+      {[[60, 236], [48, 220], [70, 210]].map(([x, y], i) => (
+        <rect key={i} x={x} y={y} width="5" height="11" rx="2" fill="#fbbf24" stroke={INK} strokeWidth="1.5" transform={`rotate(${i * 30} ${x} ${y})`} />
+      ))}
+      <Title lines={['GUNNER', 'RUSH']} y={62} fill={['#ffffff', '#fde047']} size={56} tilt={-5} stroke="#3b1607" />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Strike Bowling: retro alley, ball mascot smashing scared pins */
 function BowlArt() {
-  const pin = (x: number, y: number, s: number) => (
-    <g transform={`translate(${x} ${y}) scale(${s})`} stroke="#1b1030" strokeWidth={4 / s}>
-      <path d="M0 -44 C9 -44 9 -30 6 -22 C16 -8 15 14 8 22 L-8 22 C-15 14 -16 -8 -6 -22 C-9 -30 -9 -44 0 -44Z" fill="#fff" />
-      <path d="M-6 -24 h12 M-7 -19 h14" stroke="#ef4444" strokeWidth={4 / s} />
+  const pin = (x: number, y: number, s: number, r = 0, scared = false) => (
+    <g transform={`translate(${x} ${y}) rotate(${r}) scale(${s})`} stroke={INK} strokeWidth={4 / s} strokeLinejoin="round">
+      <path d="M0 -44 C10 -44 10 -30 7 -22 C18 -8 16 14 9 22 L-9 22 C-16 14 -18 -8 -7 -22 C-10 -30 -10 -44 0 -44Z" fill="#fff" />
+      <path d="M-7 -24 h14 M-8 -19 h16" stroke="#ef4444" strokeWidth={4 / s} />
+      {scared && (
+        <g strokeWidth={2.5 / s}>
+          <circle cx="-4" cy="-34" r="3.5" fill="#fff" />
+          <circle cx="4" cy="-34" r="3.5" fill="#fff" />
+          <circle cx="-4" cy="-33" r="1.5" fill={INK} stroke="none" />
+          <circle cx="4" cy="-33" r="1.5" fill={INK} stroke="none" />
+          <ellipse cx="0" cy="-2" rx="4" ry="5" fill="#7f1d1d" />
+        </g>
+      )}
     </g>
   );
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="bw-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#312e81" />
-          <stop offset="1" stopColor="#0f0a2a" />
+        <linearGradient id="bw2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#115e59" />
+          <stop offset="1" stopColor="#042f2e" />
         </linearGradient>
-        <linearGradient id="bw-lane" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#d6a35c" />
-          <stop offset="1" stopColor="#f3d29a" />
+        <linearGradient id="bw2-lane" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#e9b872" />
+          <stop offset="1" stopColor="#fbe3b8" />
         </linearGradient>
+        <radialGradient id="bw2-ball" cx="0.35" cy="0.3" r="0.8">
+          <stop offset="0" stopColor="#fca5a5" />
+          <stop offset="0.55" stopColor="#dc2626" />
+          <stop offset="1" stopColor="#7f1d1d" />
+        </radialGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#bw-bg)" />
-      <path d="M118 170 L182 170 L270 430 L30 430Z" fill="url(#bw-lane)" stroke="#1b1030" strokeWidth="5" />
-      {[0, 1, 2, 3, 4].map((i) => (
-        <path key={i} d={`M${120 + i * 15} 330 l6 -14 l6 14z`} fill="#7c2d12" opacity="0.7" />
+      <rect width="300" height="430" fill="url(#bw2-bg)" />
+      {/* retro wall: checker band + neon STRIKE sign */}
+      {Array.from({ length: 15 }, (_, i) => (
+        <rect key={i} x={i * 20} y={(i % 2) * 12 + 128} width="20" height="12" fill={i % 2 ? '#fef3c7' : INK} />
       ))}
-      {[[150, 196, 0.5], [138, 192, 0.48], [162, 192, 0.48], [126, 188, 0.46], [150, 188, 0.46], [174, 188, 0.46]].map(([x, y, sc], i) => (
-        <g key={i}>{pin(x, y, sc)}</g>
+      {Array.from({ length: 15 }, (_, i) => (
+        <rect key={`b${i}`} x={i * 20} y={((i + 1) % 2) * 12 + 128} width="20" height="12" fill={i % 2 ? INK : '#fef3c7'} />
       ))}
-      {pin(205, 232, 0.6)}
-      <g transform="rotate(25 205 232)">{pin(215, 222, 0.55)}</g>
-      <circle cx="150" cy="370" r="40" fill="#7c3aed" stroke="#1b1030" strokeWidth="6" />
-      <circle cx="140" cy="356" r="5" fill="#1b1030" /><circle cx="156" cy="354" r="5" fill="#1b1030" /><circle cx="148" cy="370" r="5" fill="#1b1030" />
-      <path d="M190 300 q-10 -40 -30 -70" stroke="#fde047" strokeWidth="4" strokeDasharray="6 8" fill="none" />
-      <Title lines={['STRIKE', 'BOWLING']} y={66} fill={['#ffffff', '#c4b5fd']} size={50} tilt={-5} />
+      <g transform="translate(150 196) rotate(-4)">
+        <rect x="-96" y="-28" width="192" height="50" rx="25" fill="#0f172a" stroke="#f472b6" strokeWidth="5" />
+        <text x="0" y="12" textAnchor="middle" fontFamily={FONT} fontSize="34" fill="#fdf2f8" stroke="#f472b6" strokeWidth="2" style={{ filter: 'drop-shadow(0 0 6px #f472b6)' }}>
+          STRIKE!
+        </text>
+      </g>
+      {/* lane */}
+      <path d="M112 236 L188 236 L300 430 L0 430Z" fill="url(#bw2-lane)" stroke={INK} strokeWidth="5" />
+      <path d="M150 236 V430" stroke="#c08a48" strokeWidth="2" opacity="0.5" />
+      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+        <path key={i} d={`M${96 + i * 18} 392 l7 -14 l7 14z`} fill="#7c2d12" opacity="0.6" />
+      ))}
+      {/* pins flying */}
+      {pin(132, 248, 0.5, -30, true)}
+      {pin(170, 244, 0.5, 26, true)}
+      {pin(100, 214, 0.55, -70, true)}
+      {pin(208, 212, 0.55, 60, true)}
+      {pin(66, 270, 0.5, -110)}
+      {pin(240, 262, 0.5, 120)}
+      <Burst x={150} y={262} r={26} c1="#fde047" c2="#fff" pts={8} />
+      {/* mascot: Rolly the bowling ball, charging */}
+      <g transform="translate(150 336)">
+        <Speed x={-58} y={30} n={3} len={40} rot={-60} c="#fef3c7" />
+        <Speed x={58} y={30} n={3} len={40} rot={-120} c="#fef3c7" />
+        <circle r="58" fill="url(#bw2-ball)" stroke={INK} strokeWidth="5" />
+        <circle cx="-18" cy="-30" r="7" fill={INK} />
+        <circle cx="0" cy="-36" r="7" fill={INK} />
+        <circle cx="18" cy="-30" r="7" fill={INK} />
+        <Eyes x={0} y={0} r={12} gap={40} look={[0, -4]} />
+        <path d="M-30 -14 l16 6 M30 -14 l-16 6" stroke={INK} strokeWidth="5" strokeLinecap="round" />
+        <Mouth x={0} y={22} w={32} open={10} />
+        <path d="M-38 -38 q12 -10 24 -8" stroke="#fff" strokeWidth="6" strokeLinecap="round" fill="none" opacity="0.5" />
+      </g>
+      <Title lines={['STRIKE', 'BOWLING']} y={60} fill={['#ffffff', '#5eead4']} size={50} tilt={-5} />
     </svg>
   );
 }
 
+/* ---------------------------------------------------------------- Penalty Kick: floodlit night stadium, ball mascot curling into the top corner */
 function KickArt() {
   return (
     <svg viewBox="0 0 300 430" className="w-full h-full" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="pk-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#0f172a" />
-          <stop offset="0.45" stopColor="#1e3a8a" />
-          <stop offset="0.46" stopColor="#15803d" />
-          <stop offset="1" stopColor="#052e16" />
+        <linearGradient id="pk2-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#020617" />
+          <stop offset="0.42" stopColor="#0f2c5c" />
+          <stop offset="0.43" stopColor="#16a34a" />
+          <stop offset="1" stopColor="#14532d" />
         </linearGradient>
+        <radialGradient id="pk2-flood" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#fff" />
+          <stop offset="0.3" stopColor="#e0f2fe" stopOpacity="0.8" />
+          <stop offset="1" stopColor="#e0f2fe" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <rect width="300" height="430" fill="url(#pk-bg)" />
+      <rect width="300" height="430" fill="url(#pk2-bg)" />
+      {/* floodlights + beams */}
+      {[30, 270].map((x) => (
+        <g key={x}>
+          <path d={`M${x} 40 L${x < 150 ? x + 140 : x - 140} 185 L${x < 150 ? x + 40 : x - 40} 185Z`} fill="#e0f2fe" opacity="0.08" />
+          <circle cx={x} cy="40" r="40" fill="url(#pk2-flood)" />
+          <rect x={x - 14} y="30" width="28" height="18" rx="3" fill="#f8fafc" stroke={INK} strokeWidth="3" />
+        </g>
+      ))}
+      {/* crowd */}
+      {Array.from({ length: 80 }, (_, i) => (
+        <circle key={i} cx={(i * 41) % 300} cy={150 + ((i * 17) % 32)} r={4 + (i % 2)} fill={['#1d4ed8', '#f8fafc', '#facc15', '#1e3a8a'][i % 4]} opacity="0.55" />
+      ))}
+      {/* pitch stripes */}
       {Array.from({ length: 6 }, (_, i) => (
-        <rect key={i} y={200 + i * 40} width="300" height="20" fill="#16a34a" opacity="0.35" />
+        <path key={i} d={`M0 ${200 + i * 40} H300 V${220 + i * 40} H0Z`} fill="#22c55e" opacity="0.3" />
       ))}
+      <path d="M-40 430 L60 270 H240 L340 430" stroke="#fff" strokeWidth="4" fill="none" opacity="0.7" />
       {/* goal */}
-      <g stroke="#fff" strokeWidth="6" fill="none">
-        <path d="M40 210 V120 H260 V210" />
+      <g>
+        {Array.from({ length: 12 }, (_, i) => (
+          <path key={i} d={`M${36 + i * 21} 170 V262`} stroke="#fff" strokeWidth="1.2" opacity="0.35" />
+        ))}
+        {Array.from({ length: 5 }, (_, i) => (
+          <path key={i} d={`M36 ${178 + i * 20} H266`} stroke="#fff" strokeWidth="1.2" opacity="0.35" />
+        ))}
+        <path d="M36 264 V170 H266 V264" stroke={INK} strokeWidth="12" fill="none" strokeLinejoin="round" />
+        <path d="M36 264 V170 H266 V264" stroke="#fff" strokeWidth="7" fill="none" strokeLinejoin="round" />
       </g>
-      {Array.from({ length: 11 }, (_, i) => (
-        <path key={i} d={`M${40 + i * 22} 120 V210`} stroke="#fff" strokeWidth="1" opacity="0.35" />
-      ))}
-      {Array.from({ length: 4 }, (_, i) => (
-        <path key={i} d={`M40 ${130 + i * 22} H260`} stroke="#fff" strokeWidth="1" opacity="0.35" />
-      ))}
-      <circle cx="226" cy="140" r="16" fill="none" stroke="#fde047" strokeWidth="5" />
-      {/* keeper diving */}
-      <g stroke="#1b1030" strokeWidth="4" transform="rotate(-30 120 175)">
-        <rect x="100" y="160" width="44" height="22" rx="8" fill="#f97316" />
-        <circle cx="152" cy="168" r="10" fill="#f2c9a0" />
-        <path d="M100 166 l-22 -8 M144 162 l20 -14" stroke="#f97316" strokeWidth="8" strokeLinecap="round" />
+      {/* keeper, full-stretch dive (just too late) */}
+      <g transform="translate(150 234) rotate(-24)" stroke={INK} strokeLinejoin="round">
+        <path d="M-30 6 L-62 16 M-28 -4 L-58 -14" stroke={INK} strokeWidth="14" strokeLinecap="round" />
+        <path d="M-30 6 L-62 16 M-28 -4 L-58 -14" stroke="#1f2937" strokeWidth="8" strokeLinecap="round" />
+        <rect x="-34" y="-14" width="52" height="28" rx="12" fill="#f97316" strokeWidth="4.5" />
+        <path d="M-10 -14 V14" stroke="#fde047" strokeWidth="5" />
+        <path d="M16 -6 L48 -22" stroke={INK} strokeWidth="14" strokeLinecap="round" />
+        <path d="M16 -6 L48 -22" stroke="#f97316" strokeWidth="8" strokeLinecap="round" />
+        <rect x="44" y="-34" width="22" height="24" rx="8" fill="#a3e635" strokeWidth="4" />
+        <circle cx="28" cy="-24" r="13" fill="#f2c9a0" strokeWidth="4" />
+        <path d="M18 -32 Q28 -42 38 -32" fill="#111827" strokeWidth="3" />
+        <circle cx="32" cy="-24" r="2.5" fill={INK} stroke="none" />
+        <ellipse cx="30" cy="-16" rx="3.5" ry="2.5" fill="#7f1d1d" strokeWidth="2" />
       </g>
-      {/* ball curving */}
-      <path d="M150 380 Q260 300 226 150" stroke="#fde047" strokeWidth="4" strokeDasharray="7 9" fill="none" />
-      <circle cx="150" cy="378" r="30" fill="#fff" stroke="#1b1030" strokeWidth="5" />
-      <path d="M150 366 l10 7 l-4 12 h-12 l-4 -12z" fill="#1b1030" />
-      <Title lines={['PENALTY', 'KICK']} y={66} fill={['#ffffff', '#86efac']} size={52} tilt={-5} />
+      {/* curl trail */}
+      <path d="M110 400 Q290 360 240 196" stroke="#fde047" strokeWidth="6" strokeDasharray="10 10" fill="none" strokeLinecap="round" />
+      {/* mascot: Kix the football, top-corner bound */}
+      <g transform="translate(232 196) rotate(16)">
+        <circle r="34" fill="#fff" stroke={INK} strokeWidth="5" />
+        <path d="M0 -14 l13 9 l-5 15 h-16 l-5 -15z" fill={INK} />
+        <path d="M0 -34 v20 M13 -5 l20 -6 M8 10 l12 18 M-8 10 l-12 18 M-13 -5 l-20 -6" stroke={INK} strokeWidth="3" />
+        <g transform="translate(0 4)">
+          <ellipse cx="-11" cy="-4" rx="7" ry="8" fill="#fff" stroke={INK} strokeWidth="3" />
+          <ellipse cx="11" cy="-4" rx="7" ry="8" fill="#fff" stroke={INK} strokeWidth="3" />
+          <circle cx="-9" cy="-6" r="3.5" fill={INK} />
+          <circle cx="13" cy="-6" r="3.5" fill={INK} />
+          <path d="M-10 10 Q0 20 10 10Z" fill="#7f1d1d" stroke={INK} strokeWidth="3" />
+        </g>
+      </g>
+      <Speed x={196} y={226} n={3} len={34} rot={110} />
+      {/* confetti */}
+      {Array.from({ length: 14 }, (_, i) => (
+        <rect key={i} x={(i * 53) % 300} y={60 + ((i * 29) % 90)} width="6" height="10" rx="1" fill={['#facc15', '#f472b6', '#38bdf8', '#a3e635'][i % 4]} transform={`rotate(${i * 37} ${(i * 53) % 300} ${60 + ((i * 29) % 90)})`} />
+      ))}
+      <Title lines={['PENALTY', 'KICK']} y={350} fill={['#ffffff', '#a3e635']} size={54} tilt={-5} />
     </svg>
   );
 }

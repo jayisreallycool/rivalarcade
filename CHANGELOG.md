@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-11-22 — New cover art for the ten newer games
+
+The ten newer games' lobby tiles were redrawn to match the originals. Each now has its own cartoon mascot, a layered scene with lighting, and a colour scheme of its own, so no two tiles look alike:
+
+- **Sky Stack:** bright daytime sky, a crane, and a hard-hat block cheering on top of the tower.
+- **Axe Spin:** moonlit pine forest with fireflies, and a log target wincing as axes thud in.
+- **Beat Tiles:** hot pink and cyan concert stage, an equalizer, and a tile dancing in headphones.
+- **Slice Storm:** rice-paper dojo with an ink-brush circle, and a shocked watermelon sliced in two.
+- **Prism Hop:** teal galaxy, and a star-ball leaping between rainbow rings.
+- **Street Clash:** red-versus-blue comic split with a VS burst, and two fighters trading a flying kick.
+- **Duck Blast:** sunrise marsh, and a mallard in sunglasses flying past the crosshair.
+- **Gunner Rush:** desert war zone, a headband hero blasting a mech, with a missile and explosion.
+- **Strike Bowling:** retro teal alley with a neon STRIKE! sign, and a red ball smashing scared pins.
+- **Penalty Kick:** floodlit night stadium with confetti, and a football curling into the top corner past a diving keeper.
+
 ## 2026-11-22 — Movie intro
 
 - **Cinematic intro after the lock screen:** unlocking with the admin password now plays a short movie-style open before the app (about 10 seconds):

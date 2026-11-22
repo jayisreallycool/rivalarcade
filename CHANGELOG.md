@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-22 — AI item studio builds exactly what you ask for
+
+- **New request reader:** every request is read into exact settings before anything is designed:
+  - the garment, mapped to its matching 3D shapes ("high-tops" gives the high-top models, "hoodie" gives the hoodies)
+  - each colour and where it goes ("gold trim", "neon green laces that glow", "cyan glow", "olive camo"), with light, dark and neon shades and hex codes
+  - the print, finish, glow or no glow, rarity, price (a price on its own picks the matching rarity), name ("call it …"), collection ("for the Winter drop") and how many to make
+- **Locked to the request:** whatever the AI returns is checked and corrected, so a wrong colour, shape, print, finish or rarity can't slip through. The AI no longer adds glow, themes or prints you didn't ask for. If several items are made, they all keep your details and vary only what you left open.
+- **Stricter AI:** the AI prompt now demands exact adherence, randomness is turned down, and the default models are upgraded (Claude Opus 5.5, Gemini 2.5 Pro).
+- **Built-in designer rebuilt:** without an AI key, it builds from the same reader. Names come from your own words ("Black Flame Hoodie"), descriptions state exactly what the item is, and there are no surprise metallic finishes.
+- **Refining changes only what you say:** "add stripes" changes only the print. "Make the trim gold" changes only the accent. "Call it Night Shift" no longer darkens the item, and words like "darker" or "priced" no longer trigger themes.
+- **The studio shows its reading:** "Built exactly as asked" lists everything it read from your request. It also says plainly when something can't be done as written, such as a price outside the rarity's range, or trim and print sharing one accent colour.
+
 ## 2026-11-22 — Gameplay replays behind the construction screen
 
 - The under-construction screen now plays big, GIF-style gameplay replays in the background: Gunner Rush, Street Clash, Neon Dash, Duck Blast, Dunk Rush and Strike Bowling, each fading into the next on a loop.

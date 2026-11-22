@@ -46,7 +46,7 @@ const SLOTS: { id: CosmeticCategory | ''; label: string }[] = [
 ];
 const PATTERNS: ItemPattern[] = ['solid', 'stripes', 'camo', 'circuit', 'flames', 'checker', 'stars', 'gradient', 'denim', 'carbon', 'hex', 'colorblock', 'knit', 'cracks'];
 const FINISHES: ItemFinish[] = ['matte', 'gloss', 'metal', 'chrome', 'neon', 'holo'];
-const IDEAS = ['Neon cyber samurai hoodie, legendary', 'Frostbite crystal wings, mythic, holographic', 'Toxic hazard high-top sneakers', 'Royal gold crown for champions', 'Lava cracked joggers with glowing seams', 'Retro arcade checker snapback', 'Galaxy comet trail', 'Jungle camo tactical vest, epic'];
+const IDEAS = ['Black hoodie with gold trim and red flames, legendary', 'White wings with a cyan glow, mythic, holographic', 'Black and red high-tops with neon green laces that glow', 'Gold crown, chrome, call it King of the Arcade', 'Charcoal joggers with orange cracks that glow, epic', 'Navy snapback with white stripes, 2,500 coins', 'Purple galaxy trail with pink stars', 'Olive camo vest with tan details, epic'];
 const TWEAKS = ['Darker', 'Brighter', 'More glow', 'Add flames', 'Add stripes', 'Plain colour', 'Chrome finish', 'Holographic', 'Different shape', 'New colours', 'Swap colours', 'Rarer', 'Cheaper', 'Rewrite description'];
 const ENGINE: Record<Engine, { label: string; color: string }> = { claude: { label: 'Claude', color: '#d97757' }, gemini: { label: 'Gemini', color: '#60a5fa' }, builtin: { label: 'Built-in designer', color: '#a1a1aa' } };
 
@@ -99,7 +99,7 @@ export default function AiStudioPanel() {
   const [busy, setBusy] = useState(false);
   const [works, setWorks] = useState<Work[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [meta, setMeta] = useState<{ engine: Engine; note?: string } | null>(null);
+  const [meta, setMeta] = useState<{ engine: Engine; note?: string; understood?: string[]; leftover?: string[] } | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
   const renderer = useRef<ItemRenderer | null>(null);
@@ -197,10 +197,10 @@ export default function AiStudioPanel() {
   const design = async (p = prompt, opts: { count?: number; openFirst?: boolean } = {}) => {
     if (p.trim().length < 3) return;
     setBusy(true);
-    const r = await run(() => api<{ engine: Engine; items: Draft[]; note?: string }>('adminAiItems', { prompt: p.trim(), category: slot, rarity, count: opts.count ?? count, collection }));
+    const r = await run(() => api<{ engine: Engine; items: Draft[]; note?: string; understood?: string[]; leftover?: string[] }>('adminAiItems', { prompt: p.trim(), category: slot, rarity, count: opts.count ?? count, collection }));
     setBusy(false);
     if (!r) return;
-    setMeta({ engine: r.engine, note: r.note });
+    setMeta({ engine: r.engine, note: r.note, understood: r.understood, leftover: r.leftover });
     const fresh: Work[] = r.items.map((d) => ({ key: `w${Date.now().toString(36)}${++seq.current}`, prompt: p.trim(), versions: [{ ...d, vid: vid(), note: 'first design' }], cur: 0, log: [{ who: 'you', text: p.trim() }, { who: 'ai', text: `Designed “${d.name}”.`, note: r.note }], days: 0, state: 'draft' }));
     setWorks((ws) => [...fresh, ...ws]);
     if (opts.openFirst && fresh[0]) setOpen(fresh[0].key);
@@ -289,7 +289,7 @@ export default function AiStudioPanel() {
           }}
           className="space-y-3"
         >
-          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2} maxLength={400} placeholder="e.g. a neon cyber samurai hoodie with glowing circuit lines, legendary, for a Neon Circuit drop" className={`${inputCls} h-auto py-2.5 text-[15px]`} data-testid="ai-prompt" />
+          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2} maxLength={400} placeholder="Say exactly what you want, e.g. a black hoodie with gold trim and red flames, chrome, legendary, call it Dragon Fang, 50k coins" className={`${inputCls} h-auto py-2.5 text-[15px]`} data-testid="ai-prompt" />
           <div className="flex flex-wrap gap-1.5">
             {IDEAS.map((x) => (
               <button key={x} type="button" onClick={() => setPrompt(x)} className="h-7 px-2.5 rounded-full bg-white/[0.05] text-[11px] font-bold text-white/65 hover:bg-white/[0.1] hover:text-white">
@@ -333,8 +333,24 @@ export default function AiStudioPanel() {
               <Wand2 className="w-4 h-4" /> Design items
             </Btn>
           </div>
+          {meta?.understood && meta.understood.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="ai-understood">
+              <span className="text-[10px] font-black uppercase tracking-wider text-white/40 mr-1">Built exactly as asked</span>
+              {meta.understood.map((u) => (
+                <span key={u} className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-bold">
+                  <CheckCircle2 className="w-3 h-3" /> {u}
+                </span>
+              ))}
+            </div>
+          )}
+          {meta?.leftover && meta.leftover.length > 0 && (
+            <p className="text-[11px] text-white/45">
+              {meta.engine === 'builtin' ? 'Used for the name and the open choices (theme colours, print): ' : 'Style words the AI designed around: '}
+              <span className="text-white/70 font-bold">{meta.leftover.join(', ')}</span>
+            </p>
+          )}
           {meta?.note && <p className="text-[11px] text-amber-300/80">{meta.note}</p>}
-          {meta?.engine === 'builtin' && !meta.note && <p className="text-[11px] text-white/40">Using the built-in designer. Add ANTHROPIC_API_KEY (Claude) or GEMINI_API_KEY in Vercel for AI-written names, descriptions and colour stories.</p>}
+          {meta?.engine === 'builtin' && !meta.note && <p className="text-[11px] text-white/40">Built-in designer: every colour, print, finish, shape, rarity, price and name you write is built exactly; anything you leave out is filled in from your theme words. Add ANTHROPIC_API_KEY (Claude) in Vercel to also have open choices and descriptions designed by AI.</p>}
         </form>
       </Card>
 

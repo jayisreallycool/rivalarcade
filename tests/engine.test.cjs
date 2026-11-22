@@ -594,7 +594,25 @@ async function play(uid, cid, score, secs = 61) {
       assert.ok(!CATALOG.BUILT_IN.has(d.id));
     }
     const shoes = await so.adminAiItems('lg', 'toxic green and black hazard sneakers', { count: 1 });
-    assert.ok(shoes.items[0].category === 'shoes' && shoes.items[0].color === '#22c55e', 'slot and named colour from the brief');
+    assert.ok(shoes.items[0].category === 'shoes' && shoes.items[0].color === '#16a34a' && shoes.items[0].accentColor === '#0d0d12', `slot and named colours from the brief, in order: ${JSON.stringify(shoes.items[0])}`);
+    // Precision: every stated detail is built exactly, on every variation
+    const SPEC = require('../.test-build/server/item-spec');
+    const fang = await so.adminAiItems('lg', 'a red hoodie with gold trim and gold flames, chrome, legendary, call it Dragon Fang', { count: 3 });
+    assert.deepStrictEqual(fang.items.map((d) => d.name), ['Dragon Fang', 'Dragon Fang II', 'Dragon Fang III']);
+    for (const d of fang.items) assert.ok(d.category === 'shirt' && /hoodie/i.test(CATALOG.BUILT_IN.get(d.model).name) && d.color === '#e11d2a' && d.accentColor === '#f2c14e' && d.pattern === 'flames' && d.finish === 'chrome' && d.rarity === 'legendary' && !d.glowColor, `exact build: ${JSON.stringify(d)}`);
+    assert.ok(fang.understood.includes('Accent: gold') && fang.understood.includes('Print: flames'), 'studio shows what it understood');
+    const hi = await so.adminAiItems('lg', 'black and red high-tops with neon green laces that glow', { count: 1 });
+    const h = hi.items[0];
+    assert.ok(h.category === 'shoes' && /high-tops/i.test(CATALOG.BUILT_IN.get(h.model).name) && h.color === '#0d0d12' && h.accentColor === h.glowColor && h.finish === 'neon' && /laces/.test(h.description), `colour placement by role ("laces", "glow"): ${JSON.stringify(h)}`);
+    const jog = await so.adminAiItems('lg', 'navy blue joggers with white stripes, matte, 2,500 coins', { count: 2 });
+    for (const d of jog.items) assert.ok(d.pattern === 'stripes' && d.finish === 'matte' && d.cost === 2500 && d.rarity === 'uncommon' && d.color === '#1e3a8a', `price picks the rarity, print kept: ${JSON.stringify(d)}`);
+    const nog = await so.adminAiItems('lg', 'white sneakers with #ff6600 soles, no glow', { count: 2 });
+    for (const d of nog.items) assert.ok(d.accentColor === '#ff6600' && !d.glowColor && d.finish !== 'neon' && d.finish !== 'chrome', `hex colours, no glow, no surprise chrome: ${JSON.stringify(d)}`);
+    assert.strictEqual((await so.adminAiItems('lg', 'make 2 dark purple bomber jackets with hex print', { count: 5 })).items.length, 2, 'a count in the request wins');
+    assert.strictEqual((await so.adminAiItems('lg', 'priced at 9000 coins, sky blue cap', { count: 1 })).items[0].name.includes('Ice'), false, '"priced" is not the ice theme');
+    // A sloppy AI reply is corrected to the request
+    const locked = SPEC.enforceSpec({ name: 'Inferno', model: 'shirt_ronin_kimono', color: '#000000', accentColor: '#ff0000', glowColor: '#ff8800', pattern: 'camo', finish: 'holo', rarity: 'mythic' }, SPEC.parseSpec('a red hoodie with gold trim and gold flames, chrome, legendary, call it Dragon Fang'));
+    assert.ok(locked.name === 'Dragon Fang' && locked.model === 'shirt_street_hoodie' && locked.color === '#e11d2a' && locked.pattern === 'flames' && locked.finish === 'chrome' && locked.rarity === 'legendary' && !locked.glowColor, `AI output locked to the request: ${JSON.stringify(locked)}`);
     // AI replies are validated: junk is fixed or dropped
     assert.strictEqual(AI.cleanDraft({ name: 'X' }, { count: 1 }, new Set(), Math.random), null);
     const fixed = AI.cleanDraft({ name: 'Glitch Runner', category: 'shirt', model: 'nope', color: 'red', cost: 99999999, rarity: 'epic', pattern: 'weird', finish: 'sparkly', palette: ['#ffffff', 'nope'] }, { count: 1 }, new Set(), () => 0.5);
@@ -616,7 +634,7 @@ async function play(uid, cid, score, secs = 61) {
     // refine one draft over and over until it's right
     await rejects(so.adminAiRefine('p1', d, 'darker'), 'forbidden');
     const v2 = await so.adminAiRefine('lg', d, 'make it red with flames and more glow, rarer');
-    assert.ok(v2.item.id === d.id && v2.item.color === '#ef4444' && v2.item.pattern === 'flames' && v2.item.finish === 'neon' && v2.item.glowColor && v2.item.rarity === 'mythic', `refine applied: ${JSON.stringify(v2)}`);
+    assert.ok(v2.item.id === d.id && v2.item.color === '#e11d2a' && v2.item.pattern === 'flames' && v2.item.finish === 'neon' && v2.item.glowColor && v2.item.rarity === 'mythic', `refine applied: ${JSON.stringify(v2)}`);
     assert.ok(v2.changes.some((c) => c.startsWith('Main colour')) && v2.changes.some((c) => c.startsWith('Print → flames')) && v2.changes.some((c) => c.startsWith('Rarity')));
     const [mlo, mhi] = RARITY_BANDS.mythic;
     assert.ok(v2.item.cost >= mlo && v2.item.cost <= mhi, 'price follows the new rarity band');
@@ -626,6 +644,13 @@ async function play(uid, cid, score, secs = 61) {
     assert.ok(v4.item.category === 'shoes' && CATALOG.BUILT_IN.get(v4.item.model).category === 'shoes' && v4.item.id === d.id, 'slot change keeps the record id');
     const v5 = await so.adminAiRefine('lg', v4.item, 'hmm not sure');
     assert.ok(v5.note && v5.changes.length > 0, 'unclear requests still give a variation, with a hint');
+    // Refining changes only what was asked
+    const flames = await so.adminAiRefine('lg', v3.item, 'add stripes');
+    assert.deepStrictEqual(flames.changes, ['Print → stripes'], `"add stripes" only changes the print: ${JSON.stringify(flames.changes)}`);
+    const trim = await so.adminAiRefine('lg', v3.item, 'make the trim gold');
+    assert.ok(trim.item.accentColor === '#f2c14e' && trim.item.color === v3.item.color && trim.changes.length === 1, `"make the trim gold" only touches the accent: ${JSON.stringify(trim.changes)}`);
+    const named = await so.adminAiRefine('lg', v3.item, 'call it Night Shift');
+    assert.deepStrictEqual(named.changes, ['Name → Night Shift'], 'a new name’s words are not instructions');
     const g2 = await so.adminAiRefine('lg', v2.item, 'more glow');
     assert.ok(g2.changes.length > 0 && g2.item.glowColor !== v2.item.glowColor, `more glow on a glowing item still does something: ${JSON.stringify(g2.changes)}`);
     const cheap = await so.adminAiRefine('lg', v2.item, 'price 2500');

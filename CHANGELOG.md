@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-11-22 — Strike Bowling, the disco lanes upgrade
+
+**Controls**
+- **More room on the approach:** drag sideways to pick your board and drag down to step back. A longer run-up adds up to +15% speed (shown as POWER). Touch the ball itself to place it anywhere. Drag up slowly to step forward again.
+- **Spin you control:** twirl your finger in circles to spin the ball. Each circle adds a step of hook; clockwise hooks right and anticlockwise hooks left. A spin dial (⟲ ⟳) does the same. The ball visibly twirls with a glowing rev ring, and bending the end of your swipe still adds hook.
+- **Bowling:** a quick flick up bowls, even when it starts on the ball. The swipe's direction aims and its speed is the ball speed.
+
+**Hints**
+- An animated ghost finger draws the swipe, curving for the spin you picked.
+- Your own swipe leaves a glowing neon trail.
+- A gold aim line runs to the arrows, and a faint cyan line shows how your spin will bend the ball on this match's oil.
+
+**Strategy (skill, no luck)**
+- **Oil patterns:** short, house shot or long, set by the match seed so everyone gets the same one. The hook only starts once the ball leaves the oil, so each pattern needs a different line.
+- **Speed vs hook:** faster balls hook less and slower balls hook more. Your run-up adds speed.
+- **Entry angle:** shown after each ball; 4–6° into the pocket carries strikes.
+- **Splits:** named (for example "7-10") with a +3 bonus for converting one.
+- **Physics:** now runs on a fixed 240 Hz step, so the same throw always gives the same result, even in slow motion.
+
+**Show**
+- A disco ball, sweeping coloured spotlights with visible fog beams, fog lights on the pin deck, drifting haze, moving disco dots on the lane, and chase lights along the gutters that follow the ball.
+- **Strikes:** fireworks, sparkler fountains, party-mode lights, and a slow-motion pin-cam when a first ball heads into the pocket.
+- **Huge animated texts:** STRIKE!, DOUBLE!, TURKEY!, HAMBONE!, N-BAGGER!, SPARE!, WHAT A PICKUP!, SPLIT!, SO CLOSE!, NICE!, GOOD JOB!, GUTTER!
+- A neon RIVAL ARCADE sign with the gold crest above the pins.
+- **Scoreboard:** an overhead lane monitor and an on-screen scorecard, both with real ten-pin scoring (X / – marks and running totals up to 300).
+
+**Ball**
+- A detailed resin coverstock: marbled swirl, flecks, the engraved RA crest and "RIVAL · 15 LB", finger and thumb holes with coloured inserts, a clearcoat shine and a contact shadow.
+
+**Ball locker (premium, cosmetic only)**
+- Eight finishes: Signature (your shirt colour) and Pearl Storm are free. The rest are earned by bowling:
+  - Galaxy: bowl 3 games
+  - Inferno: 10 strikes
+  - Venom: 15 spares
+  - Chrome Royale: a 120+ game
+  - Holo Prism: a turkey
+  - Gold Crown: a 200 game
+- Unlocks are announced at the end of a game.
+
+**Scoring:** 1 per pin · spare +2 · strike +3 · split pick-up +3 · turkey +5. A perfect game is 176 points.
+
+**Tests:** new `tests/e2e-bowling.cjs` covers the controls, spin, step-back, a real flick, a full game with standard scoring up to a 300, and the locker. It's part of `npm run test:e2e`.
+
 ## 2026-11-22 — New cover art for the ten newer games
 
 The ten newer games' lobby tiles were redrawn to match the originals. Each now has its own cartoon mascot, a layered scene with lighting, and a colour scheme of its own, so no two tiles look alike:

@@ -47,7 +47,7 @@ export const TILES: Record<GameId, GameTile> = {
   'street-clash': { id: 'street-clash', title: 'Street Clash', genre: 'Fighting', blurb: 'Live 1v1s against real people, or endless Arcade. Specials, combos, parries and supers.', from: '#f43f5e', to: '#3b0764', tags: ['action', 'new', 'popular'] },
   'duck-blast': { id: 'duck-blast', title: 'Duck Blast', genre: 'Shooting Gallery', blurb: 'Tap to shoot the ducks before they fly off. Hit the quota every wave.', from: '#38bdf8', to: '#14532d', tags: ['action', 'new'] },
   'gunner-rush': { id: 'gunner-rush', title: 'Gunner Rush', genre: 'Run & Gun', blurb: 'Blast soldiers, drones and tanks. Free hostages, grab the heavy gun.', from: '#f59e0b', to: '#3f1d0b', tags: ['action', 'new', 'popular'] },
-  'strike-bowling': { id: 'strike-bowling', title: 'Strike Bowling', genre: 'Swipe Bowling', blurb: 'Swipe to bowl, curve it into the pocket. Ten frames — chase the strikes.', from: '#a78bfa', to: '#1e1b4b', tags: ['sports', 'new'] },
+  'strike-bowling': { id: 'strike-bowling', title: 'Strike Bowling', genre: 'Swipe Bowling', blurb: 'Disco lanes: read the oil, twirl your spin, swipe it into the pocket. Ten frames, chase the turkey.', from: '#a78bfa', to: '#1e1b4b', tags: ['sports', 'new'] },
   'penalty-kick': { id: 'penalty-kick', title: 'Penalty Kick', genre: 'Swipe Soccer', blurb: 'Swipe to shoot, bend it round the wall and beat the keeper.', from: '#22c55e', to: '#052e16', tags: ['sports', 'new'] },
   'cyber-reflex': { id: 'cyber-reflex', title: 'Cyber Reflex', genre: 'Tap & Slash', blurb: 'Hit targets dead-centre, chain perfects, dodge hazards.', from: '#14b8a6', to: '#042f2e', tags: ['action', 'new'] },
 };

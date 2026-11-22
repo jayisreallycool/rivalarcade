@@ -31,55 +31,77 @@ const ok = (c, m) => {
   ok(await p.$('[data-testid=bowl-hint]'), 'animated swipe hint while lining up');
   ok(await p.$('[data-testid=bowl-scorecard]'), 'scorecard shown');
   ok(/OIL|SHOT/.test(await p.innerText('[data-testid=bowl-oil]')), 'oil pattern shown');
-  // spin dial
-  await p.click('[aria-label="Spin right"]');
-  await p.click('[aria-label="Spin right"]');
-  ok((await p.innerText('[data-testid=bowl-spin-value]')).includes('2'), 'spin dial sets spin');
-  // step back by dragging down
+  // pointer helper: real-speed touch gestures on the play surface
+  const gesture = (pts, gap = 0) =>
+    p.evaluate(async ({ pts, gap }) => {
+      const el = document.querySelector('[data-testid=game-surface]');
+      Element.prototype.setPointerCapture = () => {};
+      const r = el.getBoundingClientRect();
+      const fire = (type, [x, y]) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: r.left + x, clientY: r.top + y }));
+      fire('pointerdown', pts[0]);
+      for (let i = 1; i < pts.length - 1; i++) {
+        if (gap) await new Promise((res) => setTimeout(res, gap));
+        fire('pointermove', pts[i]);
+      }
+      fire('pointerup', pts[pts.length - 1]);
+    }, { pts, gap });
+  // step back by dragging down on the lane (off the ball)
   const z0 = await p.evaluate(() => window.__bowl.state().z);
-  await p.mouse.move(120, 600);
-  await p.mouse.down();
-  await p.mouse.move(130, 640, { steps: 4 });
-  await p.mouse.move(140, 700, { steps: 8 });
-  await p.mouse.up();
+  await gesture([[90, 520], [92, 540], [95, 580], [96, 620]]);
   const z1 = await p.evaluate(() => window.__bowl.state().z);
-  ok(z1 > z0 + 0.3, `drag down steps back on the approach (${z0.toFixed(2)} → ${z1.toFixed(2)})`);
-  // twirl two circles anticlockwise → spin left
-  await p.click('[aria-label="Spin left"]');
-  await p.click('[aria-label="Spin left"]');
-  await p.mouse.move(300, 560);
-  await p.mouse.down();
-  for (let k = 0; k <= 80; k++) {
-    const a = -(k / 40) * Math.PI * 2;
-    await p.mouse.move(300 + Math.cos(a) * 50, 560 + Math.sin(a) * 50);
-  }
-  await p.mouse.up();
-  const sp = await p.evaluate(() => window.__bowl.state().spin);
-  ok(sp < 0, `twirling sets spin (${sp})`);
-  await p.waitForTimeout(600);
-  await p.screenshot({ path: 'tests/artifacts/bowl-aim.png' });
-  // a real swipe throw
-  await p.click('[aria-label="Spin right"]');
-  await p.click('[aria-label="Spin right"]');
+  ok(z1 > z0 + 0.3, `drag down on the lane steps back (${z0.toFixed(2)} → ${z1.toFixed(2)})`);
   await p.waitForTimeout(800);
-  const bs = await p.evaluate(() => window.__bowl.state().screen);
+  // tap the ball to pick it up
+  let bs = await p.evaluate(() => window.__bowl.state().screen);
   ok(bs.y < 860 - 150 && bs.y > 400, `ball sits clear of the controls (y ${Math.round(bs.y)})`);
-  // a real-speed flick from the ball (pointer events at ~120 Hz, like a phone)
-  await p.evaluate(async ({ x, y }) => {
-    const el = document.querySelector('[data-testid=game-surface]');
-    Element.prototype.setPointerCapture = () => {};
-    const r = el.getBoundingClientRect();
-    const fire = (type, px, py) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: r.left + px, clientY: r.top + py }));
-    const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-    fire('pointerdown', x, y);
-    void wait;
-    for (let k = 1; k <= 18; k++) fire('pointermove', x - k * 0.3, y - k * 15);
-    fire('pointerup', x - 6, y - 270);
-  }, bs);
-  await p.waitForTimeout(700);
-  ok(await p.evaluate(() => window.__bowl.state().rolling), 'swipe up bowls the ball');
-  await p.screenshot({ path: 'tests/artifacts/bowl-rolling.png' });
-  await p.waitForFunction(() => !window.__bowl.state().rolling && window.__bowl.state().pause <= 0, null, { timeout: 20000 });
+  await gesture([[bs.x, bs.y], [bs.x + 1, bs.y], [bs.x + 1, bs.y]]);
+  await p.waitForTimeout(500);
+  ok(await p.evaluate(() => window.__bowl.state().held), 'tapping the ball picks it up');
+  // rub it sideways to the left → left hook momentum
+  bs = await p.evaluate(() => window.__bowl.state().screen);
+  const rub = (dir, n) => {
+    const pts = [[bs.x, bs.y]];
+    for (let k = 0; k < n; k++) for (const o of [-40, 40]) pts.push([bs.x + o * dir * (k % 2 ? -1 : 1), bs.y + 2]);
+    // only strokes in `dir` count much: make each pass long in that direction
+    return pts;
+  };
+  // back-and-forth rub, starting to the left
+  const strokes = [];
+  for (let k = 0; k < 8; k++) strokes.push([bs.x - 25, bs.y], [bs.x - 50, bs.y], [bs.x - 10, bs.y], [bs.x + 30, bs.y], [bs.x + 50, bs.y], [bs.x + 10, bs.y], [bs.x - 30, bs.y]);
+  await gesture([[bs.x, bs.y], ...strokes, [bs.x - 50, bs.y]]);
+  void rub;
+  const left = await p.evaluate(() => window.__bowl.state().spin);
+  ok(left < -1, `rubbing the ball builds spin momentum (${left.toFixed(2)})`);
+  await p.waitForTimeout(600);
+  await p.screenshot({ path: 'tests/artifacts/bowl-spinning.png' });
+  await p.waitForTimeout(1500);
+  const faded = await p.evaluate(() => window.__bowl.state().spin);
+  ok(Math.abs(faded) < Math.abs(left) && Math.abs(faded) > 0.2, `momentum fades slowly when you stop (${left.toFixed(2)} → ${faded.toFixed(2)})`);
+  // rub right, much harder → flips to right hook
+  // separate swipes to the right (finger lifted between, like spinning a globe) brake it and wind it the other way
+  for (let k = 0; k < 7; k++) await gesture([[bs.x - 50, bs.y], [bs.x - 20, bs.y], [bs.x + 10, bs.y], [bs.x + 40, bs.y], [bs.x + 60, bs.y]]);
+  const right = await p.evaluate(() => window.__bowl.state().spin);
+  ok(right > 1, `rubbing the other way builds the other hook (${right.toFixed(2)})`);
+  // camera: cycle to SIDE
+  await p.click('[data-testid=bowl-cam]');
+  await p.click('[data-testid=bowl-cam]');
+  await p.click('[data-testid=bowl-cam]');
+  ok((await p.innerText('[data-testid=bowl-cam]')).includes('SIDE') && (await p.evaluate(() => window.__bowl.state().cam)) === 'side', 'camera picker switches views');
+  // flick up from the ball to bowl, keeping the gathered spin
+  bs = await p.evaluate(() => window.__bowl.state().screen);
+  const flick = [[bs.x, bs.y]];
+  for (let k = 1; k <= 18; k++) flick.push([bs.x - k * 0.3, bs.y - k * 15]);
+  await gesture(flick);
+  await p.waitForTimeout(900);
+  ok(await p.evaluate(() => window.__bowl.state().rolling), 'flick up bowls the ball');
+  await p.screenshot({ path: 'tests/artifacts/bowl-cam-side.png' });
+  await p.waitForFunction(() => !window.__bowl.state().rolling, null, { timeout: 30000 });
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: 'tests/artifacts/bowl-result.png' });
+  // back to AUTO for the rest
+  await p.waitForFunction(() => window.__bowl.state().pause <= 0, null, { timeout: 30000 });
+  for (let k = 0; k < 3; k++) await p.click('[data-testid=bowl-cam]');
+  ok((await p.evaluate(() => window.__bowl.state().cam)) === 'auto', 'back to AUTO camera');
   // bowl out the game: the house-oil strike line on full racks, straight at the rest otherwise
   let strikes = 0;
   let pinCam = false;
@@ -96,7 +118,11 @@ const ok = (c, m) => {
     const thrown = await p.evaluate((fresh) => (fresh ? window.__bowl.throw(0.3, 1.6, 0, 1.3, -1) : window.__bowl.throw(0, 1.4, 0, 1.2, 0)), fresh);
     if (!thrown) continue;
     if (!pinCam) {
-      await p.waitForTimeout(2100);
+      await p.waitForTimeout(450);
+      await p.screenshot({ path: 'tests/artifacts/bowl-cam-chase.png' });
+      await p.waitForTimeout(1250);
+      await p.screenshot({ path: 'tests/artifacts/bowl-cam-auto-late.png' });
+      await p.waitForTimeout(450);
       await p.screenshot({ path: 'tests/artifacts/bowl-pincam.png' });
       pinCam = true;
     }

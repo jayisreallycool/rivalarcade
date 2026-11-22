@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-11-22 — Strike Bowling: pick up, spin up, multi-cam, clearer lanes
+
+- **Clearer lighting:** the disco effects are toned down (softer bloom, dimmer spotlights and beams, lighter haze, fewer floor dots). White house lights now run down the lane, and a soft light follows the ball, so the lane, pins and ball always read clearly.
+- **Pick up the ball:** after each roll the ball pops up on a glowing pad at your stance. Tap it to pick it up, and it lifts into your hand.
+- **Spin by rubbing the ball:** while holding it, slide across the ball to spin it up. Strokes in the spin's direction add momentum and strokes against it only brake. So rubbing back and forth winds it up, and separate swipes the other way reverse it. Faster rubbing builds more spin, and the momentum slowly fades if you stop. The spin buttons are gone: your hook is whatever momentum you've built up when you flick.
+- **Spin animation:** the ball spins in your hand at the speed you've built, with glowing rev rings and swirling wind streaks that grow with the momentum. The wind carries on while the ball rolls.
+- **Multi-cam (🎥 button, remembered):**
+  - **AUTO** (default) cuts from chase cam, to side tracking, to a pins-eye view from behind the rack, to the pin deck, with a slow-motion pocket cam on strikes.
+  - Or pin one view: BOWLER, CHASE, SIDE, OVERHEAD or BALL CAM.
+  - After each ball the camera holds on the pins to show what's left.
+- **Hints:** "TAP THE BALL TO PICK IT UP" with a pulsing tap target, then an animated finger that rubs the ball and flicks up along your curve. The spin meter shows your momentum (for example "◀ HOOK LEFT 2.7").
+- **Controls:** drag on the lane (not the ball) to line up or step back. A slow upward drag steps forward.
+
 ## 2026-11-22 — Strike Bowling, the disco lanes upgrade
 
 **Controls**

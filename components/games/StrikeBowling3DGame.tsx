@@ -47,6 +47,15 @@ const Z_MAX = 3.4; // furthest back on the approach
 const STEP = 1 / 240;
 
 type Phase = 'ready' | 'playing' | 'over';
+type CamMode = 'auto' | 'bowler' | 'chase' | 'side' | 'top' | 'ball';
+const CAMS: { id: CamMode; label: string }[] = [
+  { id: 'auto', label: 'AUTO' },
+  { id: 'bowler', label: 'BOWLER' },
+  { id: 'chase', label: 'CHASE' },
+  { id: 'side', label: 'SIDE' },
+  { id: 'top', label: 'OVERHEAD' },
+  { id: 'ball', label: 'BALL CAM' },
+];
 interface Pin {
   g: THREE.Group;
   num: number;
@@ -296,7 +305,7 @@ const SHOUT_STYLE: Record<Shout['tone'], { fill: string; glow: string }> = {
   unlock: { fill: 'linear-gradient(180deg,#fefce8,#a3e635 50%,#16a34a)', glow: '#a3e635' },
 };
 
-const spinLabel = (s: number) => (s === 0 ? 'STRAIGHT' : `${s < 0 ? 'HOOK ◀' : 'HOOK ▶'} ${Math.abs(s)}`);
+const spinLabel = (s: number) => (Math.abs(s) < 0.15 ? 'NO SPIN' : `${s < 0 ? '◀ HOOK LEFT' : 'HOOK RIGHT ▶'} ${Math.abs(s).toFixed(1)}`);
 
 export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, match, onExit }: GameProps) {
   const onFinishRef = useLatest(onFinish);
@@ -318,9 +327,11 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
     oil: 1,
     entry: '',
     power: 0,
+    held: false,
   });
   const [shout, setShout] = useState<Shout | null>(null);
   const [locker, setLocker] = useState(false);
+  const [cam, setCam] = useState<CamMode>('auto');
   const [stats, setStats] = useState<(BowlStats & { ball: string }) | null>(null);
   const trail = useRef<HTMLCanvasElement | null>(null);
   const trailPts = useRef<{ x: number; y: number; t: number }[]>([]);
@@ -329,6 +340,7 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
     drag: (_dx: number, _dy: number, _ph: 'start' | 'move' | 'end', _speed: number, _sx: number, _sy: number) => {},
     setSpin: (_s: number) => {},
     setSkin: (_id: string) => {},
+    setCam: (_m: CamMode) => {},
   });
   const shoutSeq = useRef(0);
   const doShout = useCallback((text: string, tone: Shout['tone'], sub?: string) => {
@@ -340,6 +352,11 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read saved stats once
     setStats(loadStats());
+    try {
+      setCam((localStorage.getItem('ra.bowl.cam') as CamMode) || 'auto');
+    } catch {
+      /* ignore */
+    }
   }, []);
   useEffect(() => {
     if (!shout) return;
@@ -406,13 +423,13 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
   const { hostRef } = useGameEngine(
     {
       background: 0x07040f,
-      fog: { color: 0x0b0618, density: 0.016 },
+      fog: { color: 0x0b0618, density: 0.01 },
       camera: { fov: 50, near: 0.05, far: 60, position: [0, 1.45, 4.3], lookAt: [0, -2.2, -14] },
-      exposure: 1.22,
-      bloom: { strength: 0.75, radius: 0.55, threshold: 0.78 },
+      exposure: 1.12,
+      bloom: { strength: 0.32, radius: 0.45, threshold: 0.9 },
       environment: 0.8,
       studio: { top: 0xffffff, left: 0xf472b6, right: 0x22d3ee },
-      grade: { saturation: 1.18, vignette: 0.42 },
+      grade: { saturation: 1.08, vignette: 0.28 },
     },
     (engine) => {
       const { scene, camera, quality } = engine;
@@ -425,16 +442,25 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       const own = <T,>(x: T) => engine.own(x as never) as T;
 
       // ------------------------------------------------------------------ lighting
-      const hemi = new THREE.HemisphereLight(0xe9e3ff, 0x1a0f30, 0.8);
+      const hemi = new THREE.HemisphereLight(0xf5f3ff, 0x2a2140, 1.0);
       scene.add(hemi);
       const pinLight = new THREE.SpotLight(0xffffff, 30, 12, 0.5, 0.6, 1.4);
       pinLight.position.set(0, 4, HEAD_Z + 1.5);
       pinLight.target.position.set(0, 0, HEAD_Z - 0.4);
       pinLight.castShadow = quality.shadows;
       scene.add(pinLight, pinLight.target);
-      const laneLight = new THREE.DirectionalLight(0xfff4e0, 0.55);
+      const laneLight = new THREE.DirectionalLight(0xffffff, 1.25);
       laneLight.position.set(0, 6, 2);
       scene.add(laneLight);
+      // clean white house lights down the lane, so the lane and the ball always read clearly
+      for (const z of [-2, -7, -12, -16.5]) {
+        const l = new THREE.PointLight(0xfff8ee, 9, 8, 1.5);
+        l.position.set(0, 2.6, z);
+        scene.add(l);
+      }
+      // a soft light that rides with the ball
+      const ballLight = new THREE.PointLight(0xffffff, 2.2, 1.6, 1.8);
+      scene.add(ballLight);
       const keyLight = new THREE.PointLight(0xfff1d6, 6, 6, 1.6);
       keyLight.position.set(0, 1.6, 1.6);
       scene.add(keyLight);
@@ -732,10 +758,10 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       const spots: { light: THREE.SpotLight; beam: THREE.Mesh; mat: THREE.MeshBasicMaterial; base: THREE.Color; ph: number }[] = [];
       const spotCols = quality.shadows ? [0xf472b6, 0x22d3ee, 0xfbbf24, 0xa78bfa] : [0xf472b6, 0x22d3ee, 0xfbbf24];
       spotCols.forEach((col, i) => {
-        const light = new THREE.SpotLight(col, 14, 22, 0.26, 0.55, 1.2);
+        const light = new THREE.SpotLight(col, 5, 22, 0.24, 0.6, 1.2);
         light.position.set((i % 2 ? 1 : -1) * 1.6, 3.4, -3 - i * 4);
         scene.add(light, light.target);
-        const mat = own(new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+        const mat = own(new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
         const beam = new THREE.Mesh(beamGeo, mat);
         beam.position.copy(light.position);
         scene.add(beam);
@@ -743,7 +769,7 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       });
       // fixed "fog lights" from the back corners onto the pin deck
       for (const s of [-1, 1]) {
-        const mat = own(new THREE.MeshBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+        const mat = own(new THREE.MeshBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.022, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
         const b = new THREE.Mesh(beamGeo, mat);
         b.position.set(s * 1.4, 2.6, HEAD_Z + 3.2);
         b.lookAt(0, 0, HEAD_Z - 0.3);
@@ -764,7 +790,7 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       const hazeTex = own(new THREE.CanvasTexture(hazeC));
       const hazes: THREE.Mesh[] = [];
       for (let i = 0; i < 9; i++) {
-        const m = new THREE.Mesh(own(new THREE.PlaneGeometry(3.2, 1.4)), own(new THREE.MeshBasicMaterial({ map: hazeTex, color: [0xc4b5fd, 0x99f6e4, 0xfbcfe8][i % 3], transparent: true, opacity: 0.09, depthWrite: false, blending: THREE.AdditiveBlending })));
+        const m = new THREE.Mesh(own(new THREE.PlaneGeometry(3.2, 1.4)), own(new THREE.MeshBasicMaterial({ map: hazeTex, color: [0xc4b5fd, 0x99f6e4, 0xfbcfe8][i % 3], transparent: true, opacity: 0.035, depthWrite: false, blending: THREE.AdditiveBlending })));
         m.position.set(((i * 37) % 5) * 0.5 - 1, 0.35 + (i % 3) * 0.3, HEAD_Z + 1 + (i % 5) * -0.6 + (i > 4 ? 6 : 0));
         scene.add(m);
         hazes.push(m);
@@ -772,8 +798,8 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       // disco dots sweeping the lane
       const dotGeo = own(new THREE.CircleGeometry(0.06, 14));
       const dots: { m: THREE.Mesh; r: number; a: number; s: number; z: number }[] = [];
-      for (let i = 0; i < (quality.shadows ? 46 : 26); i++) {
-        const mat = own(new THREE.MeshBasicMaterial({ color: [0xffffff, 0xf472b6, 0x67e8f9, 0xfde047][i % 4], transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      for (let i = 0; i < (quality.shadows ? 24 : 14); i++) {
+        const mat = own(new THREE.MeshBasicMaterial({ color: [0xffffff, 0xf472b6, 0x67e8f9, 0xfde047][i % 4], transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
         const m = new THREE.Mesh(dotGeo, mat);
         m.rotation.x = -Math.PI / 2;
         scene.add(m);
@@ -833,6 +859,46 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       const revRing = new THREE.Mesh(own(new THREE.TorusGeometry(BALL_R * 1.45, 0.006, 8, 48, Math.PI * 1.4)), revMat);
       revRing.rotation.x = Math.PI / 2;
       ball.add(revRing);
+      // wind swirling around the ball (grows with spin momentum)
+      const windC = document.createElement('canvas');
+      windC.width = 256;
+      windC.height = 8;
+      {
+        const g = windC.getContext('2d')!;
+        const gr = g.createLinearGradient(0, 0, 256, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)');
+        gr.addColorStop(0.75, 'rgba(255,255,255,0.55)');
+        gr.addColorStop(1, 'rgba(255,255,255,1)');
+        g.fillStyle = gr;
+        g.fillRect(0, 0, 256, 8);
+      }
+      const windTex = own(new THREE.CanvasTexture(windC));
+      const wind = new THREE.Group();
+      const windArcs: { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; speed: number }[] = [];
+      [
+        [1.55, 0.25, 0, 0xffffff],
+        [1.85, -0.35, 1.2, 0x67e8f9],
+        [2.15, 0.55, 2.4, 0xf0abfc],
+        [1.7, -0.7, 3.6, 0xffffff],
+        [2.4, 0.1, 4.8, 0x67e8f9],
+      ].forEach(([r, tilt, ph, col], i) => {
+        const mat = own(new THREE.MeshBasicMaterial({ map: windTex, color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+        const m = new THREE.Mesh(own(new THREE.TorusGeometry(BALL_R * r, BALL_R * 0.05, 4, 40, Math.PI * 1.3)), mat);
+        const holder = new THREE.Group();
+        holder.rotation.set(Math.PI / 2 + tilt, 0, ph);
+        holder.add(m);
+        wind.add(holder);
+        windArcs.push({ m, mat, speed: 1 + i * 0.18 });
+      });
+      scene.add(wind);
+      // the stance pad the ball pops up on
+      const pad = new THREE.Group();
+      const padRing = new THREE.Mesh(own(new THREE.RingGeometry(BALL_R * 1.5, BALL_R * 1.9, 36)), own(new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false })));
+      padRing.rotation.x = -Math.PI / 2;
+      const padGlow = new THREE.Mesh(own(new THREE.CircleGeometry(BALL_R * 2.6, 36)), own(new THREE.MeshBasicMaterial({ map: hazeTex, color: 0xfde047, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
+      padGlow.rotation.x = -Math.PI / 2;
+      pad.add(padGlow, padRing);
+      scene.add(pad);
       const shadowBlob = new THREE.Mesh(own(new THREE.CircleGeometry(BALL_R * 1.3, 24)), own(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false })));
       shadowBlob.rotation.x = -Math.PI / 2;
       scene.add(ball, shadowBlob);
@@ -876,8 +942,20 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       const bp = { x: 0, z: 1.4, vx: 0, vz: 0, spin: 0, rolling: false, gutter: false, settle: 0, t: 0, entry: NaN, pocketCam: false };
       let lineX = 0;
       let lineZ = 1.4;
-      let spinSel = 0;
-      let twirlVis = 0; // twirl animation timer
+      let spinSel = 0; // spin momentum gathered while holding the ball (−3…3, continuous)
+      let twirlVis = 0; // pick-up animation timer
+      let held = false; // ball in hand
+      let holdT = 0; // 0 → 1 lift animation
+      let rubbing = 0; // >0 while the finger is spinning the ball
+      let lastTick = 0;
+      let camMode: CamMode = (() => {
+        try {
+          return (localStorage.getItem('ra.bowl.cam') as CamMode) || 'auto';
+        } catch {
+          return 'auto';
+        }
+      })();
+      let resultT = 0; // after a roll: show the pins
       let frame = 1;
       let ballNo = 1;
       let standingAtStart = 10;
@@ -896,17 +974,15 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       let lastHudT = 0;
       const gameStats = { strikes: 0, spares: 0, turkeys: 0 };
       // gesture
-      type Mode = 'none' | 'place' | 'line' | 'throw' | 'twirl';
+      type Mode = 'none' | 'place' | 'line' | 'throw' | 'spin';
       let mode: Mode = 'none';
       let g0 = { x: 0, z: 0, t: 0, spin: 0 };
       let path: { dx: number; dy: number; t: number }[] = [];
-      let turn = 0;
-      let lastAng = NaN;
       let lastP = { x: 0, y: 0 };
-      let twirlSteps = 0;
       let onBall = false;
       const camPos = new THREE.Vector3(0, 1.45, 4.3);
-      const camLook = new THREE.Vector3(0, 0.1, -18);
+      const camLook = new THREE.Vector3(0, -2.2, -14);
+      const lookCur = camLook.clone();
 
       const makePin = (num: number, x: number, z: number): Pin => {
         const g = new THREE.Group();
@@ -946,6 +1022,10 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
         bp.t = 0;
         bp.entry = NaN;
         bp.pocketCam = false;
+        held = false;
+        holdT = 0;
+        spinSel = 0;
+        twirlVis = 0.6;
         slow = 1;
         ball.position.set(bp.x, BALL_R, bp.z);
         ballMesh.rotation.set(0, 0, 0);
@@ -1148,6 +1228,8 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
         bp.vx = Math.sin(ang) * v;
         bp.vz = -Math.cos(ang) * v;
         bp.spin = THREE.MathUtils.clamp(spinSel * 0.42 + bend, -2, 2);
+        held = false;
+        resultT = 0;
         bp.rolling = true;
         bp.t = 0;
         guide.visible = false;
@@ -1163,72 +1245,73 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
         sound.startMusic(0.16);
         pushHud({ score: 0 }, true);
       };
-      api.current.setSpin = (s: number) => {
-        if (bp.rolling) return;
-        const ns = THREE.MathUtils.clamp(Math.round(s), -3, 3);
-        if (ns !== spinSel) {
-          spinSel = ns;
-          twirlVis = 0.7;
-          sound.playSwish();
-          haptic('light');
-          particles.emit(ball.position.clone().add(new THREE.Vector3(0, 0.05, 0)), ns < 0 ? 0xf472b6 : ns > 0 ? 0x22d3ee : 0xffffff, { count: 14, speed: 1.6, life: 0.45, gravity: 0, size: 0.5 });
+      api.current.setSpin = (v: number) => {
+        spinSel = THREE.MathUtils.clamp(v, -3, 3);
+        pushHud({ spin: Math.round(spinSel * 10) / 10 });
+      };
+      api.current.setCam = (m: CamMode) => {
+        camMode = m;
+        try {
+          localStorage.setItem('ra.bowl.cam', m);
+        } catch {
+          /* ignore */
         }
-        pushHud({ spin: spinSel }, true);
       };
       api.current.setSkin = (id: string) => {
         applySkin(id);
         twirlVis = 0.7;
       };
+      const pickUp = () => {
+        if (held) return;
+        held = true;
+        holdT = 0;
+        sound.playSwish();
+        haptic('light');
+        pushHud({ held: true }, true);
+      };
       api.current.drag = (dx, dy, ph, speed, sx, sy) => {
         if (!playing || bp.rolling || pause > 0 || over) return;
         if (ph === 'start') {
           const bs = engine.toScreen(ball.position);
-          onBall = Math.hypot(sx - bs.x, sy - bs.y) < 64;
+          onBall = Math.hypot(sx - bs.x, sy - bs.y) < (held ? 95 : 75);
           mode = 'none';
           g0 = { x: lineX, z: lineZ, t: performance.now(), spin: spinSel };
           path = [{ dx: 0, dy: 0, t: performance.now() }];
-          turn = 0;
-          lastAng = NaN;
           lastP = { x: 0, y: 0 };
-          twirlSteps = 0;
           return;
         }
-        path.push({ dx, dy, t: performance.now() });
-        // twirl: accumulate how much the finger has turned
-        const sxg = dx - lastP.x;
-        const syg = dy - lastP.y;
-        if (Math.hypot(sxg, syg) > 7) {
-          const a = Math.atan2(syg, sxg);
-          if (Number.isFinite(lastAng)) {
-            let d = a - lastAng;
-            while (d > Math.PI) d -= Math.PI * 2;
-            while (d < -Math.PI) d += Math.PI * 2;
-            turn += d;
-          }
-          lastAng = a;
-          lastP = { x: dx, y: dy };
+        const now = performance.now();
+        const stepX = dx - lastP.x;
+        lastP = { x: dx, y: dy };
+        path.push({ dx, dy, t: now });
+        // Touching the ball: pick it up, then rub sideways to spin it up (momentum), flick up to bowl.
+        if (mode === 'none' && Math.hypot(dx, dy) > 14) {
+          if (onBall || held) {
+            if (!held && onBall) pickUp();
+            mode = onBall ? 'spin' : dy < -20 && Math.abs(dy) > Math.abs(dx) * 1.1 ? 'throw' : 'line';
+          } else mode = dy < -20 && Math.abs(dy) > Math.abs(dx) * 1.1 ? 'throw' : 'line';
         }
-        if (mode !== 'throw' && Math.abs(turn) > Math.PI * 1.6) {
-          if (mode !== 'twirl') {
-            mode = 'twirl';
-            lineX = g0.x;
-            lineZ = g0.z;
-            bp.x = lineX;
-            bp.z = lineZ;
-          }
-          const steps = Math.min(3, Math.floor(Math.abs(turn) / (Math.PI * 1.6)));
-          if (steps !== twirlSteps) {
-            twirlSteps = steps;
-            api.current.setSpin(g0.spin + Math.sign(turn) * steps);
-          }
-        }
-        if (mode === 'twirl') return;
-        // Upward = a bowl (decided on release: a flick bowls, a slow drag just moves the ball up).
-        if (mode === 'none' && Math.hypot(dx, dy) > 26) mode = dy < -20 && Math.abs(dy) > Math.abs(dx) * 1.1 ? 'throw' : onBall ? 'place' : 'line';
         if (ph === 'move') {
-          if (mode === 'place' || mode === 'line') {
-            const kx = mode === 'place' ? 0.0042 : 0.0032;
-            lineX = THREE.MathUtils.clamp(g0.x + dx * kx, -LANE_HALF + BALL_R, LANE_HALF - BALL_R);
+          if (mode === 'spin') {
+            // sideways rubbing adds momentum in that direction (more speed = more spin)
+            // strokes with the spin add fully, strokes against it only brake: rubbing back and
+            // forth winds the ball up in the direction you started
+            const same = spinSel === 0 || Math.sign(stepX) === Math.sign(spinSel);
+            const add = stepX * 0.016 * (same ? 1 : 0.35);
+            if (Math.abs(stepX) > 0.5) {
+              spinSel = THREE.MathUtils.clamp(spinSel + add, -3, 3);
+              rubbing = 0.25;
+              const lvl = Math.floor(Math.abs(spinSel));
+              if (lvl !== lastTick) {
+                lastTick = lvl;
+                if (lvl > 0) {
+                  sound.playSwish();
+                  haptic('light');
+                }
+              }
+            }
+          } else if (mode === 'place' || mode === 'line') {
+            lineX = THREE.MathUtils.clamp(g0.x + dx * 0.0032, -LANE_HALF + BALL_R, LANE_HALF - BALL_R);
             lineZ = THREE.MathUtils.clamp(g0.z + dy * 0.009, Z_MIN, Z_MAX);
             bp.x = lineX;
             bp.z = lineZ;
@@ -1236,23 +1319,29 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
           return;
         }
         // release
-        if (mode !== 'throw') return;
+        if (mode === 'none') {
+          // a tap: pick the ball up
+          if (!held) pickUp();
+          return;
+        }
+        if (mode === 'line' || mode === 'place') return;
         const n = path.length;
-        const tail = path.filter((q) => q.t >= path[n - 1].t - 110);
-        const relV = tail.length > 1 ? Math.hypot(tail[tail.length - 1].dx - tail[0].dx, tail[tail.length - 1].dy - tail[0].dy) / Math.max(16, tail[tail.length - 1].t - tail[0].t) : speed;
-        if (dy > -60 || relV < 0.3) {
-          // slow upward drag: step forward / slide over instead of bowling
-          lineX = THREE.MathUtils.clamp(g0.x + dx * (onBall ? 0.0042 : 0.0032), -LANE_HALF + BALL_R, LANE_HALF - BALL_R);
+        const tail = path.filter((q) => q.t >= path[n - 1].t - 120);
+        const t0 = tail[0];
+        const t1 = tail[tail.length - 1];
+        const tdx = t1.dx - t0.dx;
+        const tdy = t1.dy - t0.dy;
+        const relV = tail.length > 1 ? Math.hypot(tdx, tdy) / Math.max(16, t1.t - t0.t) : speed;
+        if (tdy < -45 && relV > 0.3 && Math.abs(tdy) > Math.abs(tdx) * 0.9) {
+          if (!held) pickUp();
+          throwBall(tdx / -tdy, Math.max(relV, speed), 0);
+        } else if (mode === 'throw') {
+          // slow upward drag: step forward instead of bowling
+          lineX = THREE.MathUtils.clamp(g0.x + dx * 0.0032, -LANE_HALF + BALL_R, LANE_HALF - BALL_R);
           lineZ = THREE.MathUtils.clamp(g0.z + dy * 0.009, Z_MIN, Z_MAX);
           bp.x = lineX;
           bp.z = lineZ;
-          return;
         }
-        const a = path[Math.floor(n * 0.45)] ?? path[0];
-        const total = path[n - 1];
-        const aimSlope = a.dy < -5 ? a.dx / -a.dy : total.dx / -total.dy;
-        const endSlope = (total.dx - a.dx) / Math.max(10, -(total.dy - a.dy));
-        throwBall(aimSlope, speed, THREE.MathUtils.clamp((endSlope - aimSlope) * 1.2, -0.8, 0.8));
       };
       if (testMode) {
         (window as unknown as Record<string, unknown>).__bowl = {
@@ -1263,10 +1352,11 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
             bp.x = x;
             bp.z = z;
             spinSel = spin;
+            held = true;
             throwBall(aim, speed, 0);
             return true;
           },
-          state: () => ({ playing, over, frame, ballNo, rolling: bp.rolling, pause, oil: oil.id, rolls: rolls.map((r) => [...r]), total: bowlingTotal(), spin: spinSel, z: lineZ, screen: engine.toScreen(ball.position) }),
+          state: () => ({ playing, over, frame, ballNo, rolling: bp.rolling, pause, oil: oil.id, rolls: rolls.map((r) => [...r]), total: bowlingTotal(), spin: spinSel, held, cam: camMode, z: lineZ, screen: engine.toScreen(ball.position) }),
         };
       }
 
@@ -1406,8 +1496,23 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
           }
         }
         void simT;
-        // ball
-        ball.position.set(bp.x, bp.gutter ? BALL_R - 0.06 : BALL_R, bp.z);
+        // ball (lifted into the hand when held)
+        if (held && !bp.rolling) holdT = Math.min(1, holdT + dt * 4);
+        const lift = held && !bp.rolling ? 0.32 * (1 - (1 - holdT) ** 3) + Math.sin(t * 3) * 0.008 : 0;
+        const pop = !held && !bp.rolling && twirlVis > 0 ? Math.sin((1 - twirlVis / 0.6) * Math.PI) * 0.05 : 0;
+        if (!bp.rolling && !held) twirlVis = Math.max(0, twirlVis - dt);
+        ball.position.set(bp.x, (bp.gutter ? BALL_R - 0.06 : BALL_R) + lift + pop, bp.z);
+        ballLight.position.set(bp.x, ball.position.y + 0.45, bp.z + 0.35);
+        pad.visible = !bp.rolling && pause <= 0 && playing;
+        pad.position.set(lineX, 0.004, lineZ);
+        padRing.scale.setScalar(1 + 0.08 * Math.sin(t * 5));
+        (padRing.material as THREE.MeshBasicMaterial).opacity = held ? 0.25 : 0.55 + 0.35 * Math.sin(t * 5);
+        // momentum slowly fades unless you keep spinning it
+        rubbing = Math.max(0, rubbing - dt);
+        if (!bp.rolling && rubbing <= 0 && spinSel !== 0) {
+          spinSel *= Math.exp(-0.32 * dt);
+          if (Math.abs(spinSel) < 0.05) spinSel = 0;
+        }
         shadowBlob.position.set(bp.x, 0.002, bp.z);
         shadowBlob.visible = !bp.gutter;
         if (bp.rolling) {
@@ -1415,16 +1520,28 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
           ballMesh.rotation.x -= (bp.vz * sdt) / BALL_R;
           ballMesh.rotation.z -= (bp.vx * sdt) / BALL_R;
           ballMesh.rotation.y += bp.spin * sdt * 6;
-          if (Math.hypot(bp.vx, bp.vz) > 1 && !bp.gutter && Math.floor(t * 30) % 2 === 0) particles.emit(tmpV.set(bp.x, 0.03, bp.z + 0.08), spinSel < 0 ? 0xf472b6 : 0x67e8f9, { count: 1, speed: 0.2, life: 0.35, gravity: 0, size: 0.35 });
+          if (Math.hypot(bp.vx, bp.vz) > 1 && !bp.gutter && Math.floor(t * 30) % 2 === 0) particles.emit(tmpV.set(bp.x, 0.03, bp.z + 0.08), bp.spin < 0 ? 0xf472b6 : 0x67e8f9, { count: 1, speed: 0.2, life: 0.35, gravity: 0, size: 0.35 });
         } else {
-          // idle: show the spin (and a quick twirl when it changes)
-          twirlVis = Math.max(0, twirlVis - dt);
-          ballMesh.rotation.y += dt * (spinSel * 1.4 + twirlVis * 22 * (spinSel < 0 ? -1 : 1));
+          // in hand: the ball spins with the momentum you've gathered
+          ballMesh.rotation.y += dt * spinSel * 9;
           ballMesh.rotation.x = Math.sin(t * 1.2) * 0.06;
         }
-        revRing.visible = !bp.rolling && spinSel !== 0;
-        revRing.rotation.z += dt * spinSel * 3;
-        revRing.scale.setScalar(1 + twirlVis * 0.4);
+        revRing.visible = !bp.rolling && Math.abs(spinSel) > 0.15;
+        revRing.rotation.z += dt * spinSel * 6;
+        revRing.scale.setScalar(1 + Math.abs(spinSel) * 0.08);
+        // wind: swirls faster and brighter with spin (in hand) or spin × speed (rolling)
+        const windAmt = bp.rolling ? Math.min(1, (Math.abs(bp.spin) / 1.2) * 0.8 + 0.15) : Math.min(1, Math.abs(spinSel) / 2.4);
+        wind.position.copy(ball.position);
+        wind.visible = windAmt > 0.04;
+        const wdir = (bp.rolling ? bp.spin : spinSel) < 0 ? -1 : 1;
+        windArcs.forEach((w, i) => {
+          w.m.rotation.z += dt * wdir * (4 + windAmt * 16) * w.speed;
+          w.mat.opacity = windAmt * (0.35 + 0.25 * Math.sin(t * 7 + i));
+        });
+        if (!bp.rolling && Math.abs(spinSel) > 1.2 && Math.floor(t * 24) % 3 === 0) {
+          const a = t * 9 * wdir;
+          particles.emit(tmpV.set(ball.position.x + Math.cos(a) * 0.2, ball.position.y + Math.sin(t * 5) * 0.06, ball.position.z + Math.sin(a) * 0.2), spinSel < 0 ? 0xf0abfc : 0x67e8f9, { count: 1, speed: 0.4, life: 0.3, gravity: 0, size: 0.35 });
+        }
         // pins
         for (const p of pins) {
           if (p.gone) continue;
@@ -1469,13 +1586,13 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
           s.light.target.updateMatrixWorld();
           if (pz) s.light.color.setHSL((t * 0.8 + i * 0.25) % 1, 1, 0.6);
           else s.light.color.copy(s.base);
-          s.light.intensity = pz ? 26 : 14;
+          s.light.intensity = pz ? 11 : 5;
           s.mat.color.copy(s.light.color);
-          s.mat.opacity = pz ? 0.12 : 0.065;
+          s.mat.opacity = pz ? 0.06 : 0.032;
           s.beam.lookAt(s.light.target.position);
           s.beam.scale.set(1, 1, s.beam.position.distanceTo(s.light.target.position));
         });
-        pinLight.color.setHSL(pz ? (t * 1.5) % 1 : 0, pz ? 0.9 : 0, pz ? 0.7 : 1);
+        pinLight.color.setHSL(pz ? (t * 1.5) % 1 : 0, pz ? 0.6 : 0, pz ? 0.8 : 1);
         for (const d of dots) {
           const a = d.a + t * d.s * (pz ? 3 : 1);
           d.m.position.set(Math.cos(a) * d.r * 0.5, 0.005, d.z + Math.sin(a) * d.r);
@@ -1501,34 +1618,72 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
         if (pz && Math.floor(t * 20) % 3 === 0) {
           for (const s of [-1, 1]) particles.emit(tmpV.set(s * 0.85, 0.05, HEAD_Z + 0.9), 0xfde047, { count: 3, speed: 2.6, life: 0.7, gravity: 5, size: 0.4 });
         }
-        // camera
-        let look = camLook;
-        if (bp.rolling && bp.pocketCam && bp.z < HEAD_Z + 1.8) {
+        // camera director: your chosen view, or AUTO cutting chase → side → pins-eye; slow-mo pocket cam
+        const eff: CamMode | 'pins' | 'deck' = camMode === 'auto' ? (bp.z > -6 ? 'chase' : bp.z > HEAD_Z + 5 ? 'side' : bp.z > HEAD_Z + 1.6 ? 'pins' : 'deck') : camMode;
+        const camZ = (z: number, min: number) => Math.max(min, z);
+        if (bp.rolling && bp.pocketCam && bp.z < HEAD_Z + 1.8 && (camMode === 'auto' || camMode === 'bowler')) {
           const side = bp.x >= 0 ? 1 : -1;
           camPos.set(side * 0.95, 0.42, HEAD_Z + 1.15);
-          look = tmpV.set(0, 0.18, HEAD_Z - 0.35);
+          camLook.set(0, 0.18, HEAD_Z - 0.35);
         } else if (bp.rolling) {
-          camPos.set(bp.x * 0.5, 0.85, Math.max(HEAD_Z + 4.5, bp.z + 2.4));
-          camLook.set(0, 0.1, HEAD_Z - 0.4);
+          switch (eff) {
+            case 'chase':
+              camPos.set(bp.x * 0.8, 0.38, camZ(bp.z + 1.25, HEAD_Z + 1.9));
+              camLook.set(bp.x * 0.6, 0.12, bp.z - 5);
+              break;
+            case 'side':
+              camPos.set(bp.x + 1.45, 0.5, camZ(bp.z + 0.9, HEAD_Z + 1.4));
+              camLook.set(bp.x, 0.1, bp.z - 0.6);
+              break;
+            case 'top':
+              camPos.set(0, 4.2, camZ(bp.z + 2.2, HEAD_Z + 2));
+              camLook.set(0, 0, Math.max(HEAD_Z - 0.3, bp.z - 1.2));
+              break;
+            case 'ball':
+              camPos.set(bp.x, 0.2, camZ(bp.z + 0.28, HEAD_Z + 0.95));
+              camLook.set(bp.x + bp.vx * 0.3, 0.12, bp.z - 4);
+              break;
+            case 'pins':
+              // pins-eye: from behind the rack, watching the ball come in
+              camPos.set(0, 0.5, PIT_Z - 0.55);
+              camLook.set(bp.x * 0.5, 0.14, bp.z);
+              break;
+            case 'deck':
+              camPos.set(bp.x * 0.3, 0.95, HEAD_Z + 2.7);
+              camLook.set(0, 0.15, HEAD_Z - 0.4);
+              break;
+            default:
+              camPos.set(bp.x * 0.5, 0.85, camZ(bp.z + 2.4, HEAD_Z + 4.5));
+              camLook.set(0, 0.1, HEAD_Z - 0.4);
+          }
+        } else if (playing && pause > 0) {
+          // result: look at what's left standing
+          camPos.set(0, 1.0, HEAD_Z + 3.2);
+          camLook.set(0, 0.15, HEAD_Z - 0.4);
+        } else if (held) {
+          camPos.set(lineX * 0.7, 1.32, lineZ + 2.45);
+          camLook.set(lineX * 0.15, -2.0, -14);
         } else {
           camPos.set(lineX * 0.7, 1.45, lineZ + 2.9);
           camLook.set(lineX * 0.15, -2.2, -14);
         }
         const off = feel.update(dt, t, 0);
-        camera.position.lerp(camPos, Math.min(1, dt * (bp.pocketCam ? 4 : bp.rolling ? 5 : 4)));
+        const k = Math.min(1, dt * (bp.pocketCam ? 4 : bp.rolling ? (eff === 'ball' || eff === 'chase' ? 9 : 5) : 4));
+        camera.position.lerp(camPos, k);
         camera.position.x += off.x * 0.3;
-        camera.lookAt(look);
+        lookCur.lerp(camLook, Math.min(1, k * 1.4));
+        camera.lookAt(lookCur);
         // HUD: ball's screen position (for the swipe hint) + idle state
         if (t - lastHudT > 0.25) {
           lastHudT = t;
           const idle = playing && !bp.rolling && pause <= 0 && !over;
           const s = engine.toScreen(ball.position);
-          pushHud({ idle, bx: Math.round(s.x), by: Math.round(s.y), power: Math.round(((lineZ - Z_MIN) / (Z_MAX - Z_MIN)) * 15) });
+          pushHud({ idle, held, spin: Math.round(spinSel * 10) / 10, bx: Math.round(s.x), by: Math.round(s.y), power: Math.round(((lineZ - Z_MIN) / (Z_MAX - Z_MIN)) * 15) });
         }
       });
 
       return () => {
-        api.current = { start: () => {}, drag: () => {}, setSpin: () => {}, setSkin: () => {} };
+        api.current = { start: () => {}, drag: () => {}, setSpin: () => {}, setSkin: () => {}, setCam: () => {} };
         ballTex?.dispose();
         if (testMode) delete (window as unknown as Record<string, unknown>).__bowl;
       };
@@ -1565,13 +1720,14 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
       match={match}
       onExit={onExit}
       surface={surface}
-      hint="Drag to line up · twirl to spin · swipe up to bowl"
+      hint="Tap the ball · rub it sideways to spin · flick up to bowl"
       guide={{
         goal: 'Ten frames in the disco lanes. Read the oil, pick your line and spin, and carry the pocket for strikes.',
         controls: [
-          { gesture: 'swipe-x', label: 'Drag = line up / step back' },
-          { gesture: 'drag', label: 'Twirl = spin' },
-          { gesture: 'swipe-up', label: 'Swipe up = bowl' },
+          { gesture: 'tap', label: 'Tap ball = pick it up' },
+          { gesture: 'drag', label: 'Rub ball sideways = spin' },
+          { gesture: 'swipe-up', label: 'Flick up = bowl' },
+          { gesture: 'swipe-x', label: 'Drag lane = line up / step back' },
         ],
         points: [
           { label: 'Each pin', value: '1' },
@@ -1583,11 +1739,11 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
         ends: 'After the 10th frame',
       }}
       tutorial={[
-        { icon: <MoveHorizontal className="w-6 h-6" />, label: 'Drag to line up' },
-        { icon: <RotateCw className="w-6 h-6" />, label: 'Twirl = spin' },
-        { icon: <ArrowUp className="w-6 h-6" />, label: 'Swipe to bowl' },
+        { icon: <MoveHorizontal className="w-6 h-6" />, label: 'Tap ball, rub to spin' },
+        { icon: <RotateCw className="w-6 h-6" />, label: 'Faster rub = more spin' },
+        { icon: <ArrowUp className="w-6 h-6" />, label: 'Flick up to bowl' },
       ]}
-      scoring="Drag sideways to pick your board and drag down to step back — a longer run-up adds up to 15% speed. Touch the ball to place it anywhere. Twirl your finger in circles (or use the spin dial) to set your spin: clockwise hooks right, anticlockwise hooks left. Swipe up to bowl: the swipe's direction aims, its speed is the ball speed, and bending the end adds extra hook. Every match has an oil pattern (the same for everyone): the hook only bites once the ball leaves the oil — early on SHORT oil, late on LONG oil — and slower balls hook more. Hit the pocket beside the head pin at a 4–6° entry angle to carry strikes. Each pin 1 · spare +2 · strike +3 · split pick-up +3 · turkey +5. Physics runs on a fixed step, so the same throw always knocks down the same pins. Ball finishes are cosmetic only."
+      scoring="Tap the ball to pick it up. While you hold it, rub it sideways to spin it up: rubbing right builds right hook, left builds left hook, and the faster and longer you rub the more momentum you gather (it slowly fades if you stop). Then flick up to bowl: the flick aims and sets the speed. Drag on the lane (not the ball) to pick your board, or drag down to step back for a longer run-up (+15% speed). Every match has an oil pattern (the same for everyone): the hook only bites once the ball leaves the oil, early on SHORT oil and late on LONG oil, and slower balls hook more. Hit the pocket beside the head pin at a 4–6° entry angle to carry strikes. Tap 🎥 to switch views: Auto, Bowler, Chase, Side, Overhead or Ball cam. Each pin 1 · spare +2 · strike +3 · split pick-up +3 · turkey +5. Physics runs on a fixed step, so the same throw always knocks down the same pins. Ball finishes are cosmetic only."
     >
       {/* swipe trail */}
       <canvas ref={trail} className="absolute inset-0 w-full h-full pointer-events-none z-[15]" aria-hidden />
@@ -1655,52 +1811,76 @@ export default function StrikeBowling3DGame({ avatar, onFinish, seed, rival, mat
         </div>
       )}
 
-      {/* animated swipe hint */}
+      {/* animated hints: pick up → rub to spin → flick to bowl */}
       {playingIdle && (
         <div className="absolute inset-0 z-[16] pointer-events-none" aria-hidden data-testid="bowl-hint">
           <style>{HINT_CSS}</style>
-          <svg className={`absolute ${firstThrows ? 'opacity-100' : 'opacity-60'}`} style={{ left: hud.bx - 60, top: hud.by - 240, width: 120, height: 280 }} viewBox="0 0 120 280">
-            <defs>
-              <linearGradient id="bw-hint" x1="0" y1="1" x2="0" y2="0">
-                <stop offset="0" stopColor="#22d3ee" stopOpacity="0" />
-                <stop offset="0.4" stopColor="#22d3ee" />
-                <stop offset="1" stopColor="#f472b6" />
-              </linearGradient>
-            </defs>
-            <path className="bw-hint-path" d={`M60 262 C60 200 ${60 - hud.spin * 6} 120 ${60 + hud.spin * 12} 30`} stroke="url(#bw-hint)" strokeWidth="7" fill="none" strokeLinecap="round" />
-            <path className="bw-hint-arrow" d={`M${48 + hud.spin * 12} 44 L${60 + hud.spin * 12} 22 L${72 + hud.spin * 12} 44`} stroke="#f472b6" strokeWidth="7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-            <g className="bw-hint-finger" style={{ offsetPath: `path('M60 262 C60 200 ${60 - hud.spin * 6} 120 ${60 + hud.spin * 12} 30')` } as React.CSSProperties}>
-              <circle r="15" fill="#fff" fillOpacity="0.3" />
-              <circle r="9" fill="#fff" />
-            </g>
-          </svg>
+          {!hud.held ? (
+            <div className="absolute flex flex-col items-center" style={{ left: hud.bx - 70, top: hud.by - 120, width: 140 }}>
+              <span className="px-3 py-1 rounded-full bg-black/60 text-[11px] font-black text-amber-200 tracking-wider whitespace-nowrap bw-bob">TAP THE BALL TO PICK IT UP</span>
+              <span className="mt-12 relative w-14 h-14">
+                <span className="absolute inset-0 rounded-full border-4 border-amber-300 bw-ping" />
+                <span className="absolute inset-3 rounded-full bg-white/90 bw-tap" />
+              </span>
+            </div>
+          ) : (
+            <svg className={`absolute ${firstThrows ? 'opacity-100' : 'opacity-70'}`} style={{ left: hud.bx - 90, top: hud.by - 250, width: 180, height: 300 }} viewBox="0 0 180 300">
+              <defs>
+                <linearGradient id="bw-hint" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0" stopColor="#22d3ee" stopOpacity="0" />
+                  <stop offset="0.4" stopColor="#22d3ee" />
+                  <stop offset="1" stopColor="#f472b6" />
+                </linearGradient>
+              </defs>
+              {/* rub left-right on the ball, then flick up */}
+              <path className="bw-rub-path" d="M50 250 L130 250 L50 250 L130 250" stroke="#fde047" strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray="10 9" />
+              <path className="bw-hint-path" d={`M90 250 C90 190 ${90 - hud.spin * 5} 110 ${90 + hud.spin * 10} 30`} stroke="url(#bw-hint)" strokeWidth="7" fill="none" strokeLinecap="round" />
+              <path className="bw-hint-arrow" d={`M${78 + hud.spin * 10} 44 L${90 + hud.spin * 10} 22 L${102 + hud.spin * 10} 44`} stroke="#f472b6" strokeWidth="7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+              <g className="bw-hint-finger" style={{ offsetPath: `path('M90 250 L130 250 L50 250 L130 250 L90 250 C90 190 ${90 - hud.spin * 5} 110 ${90 + hud.spin * 10} 30')` } as React.CSSProperties}>
+                <circle r="15" fill="#fff" fillOpacity="0.3" />
+                <circle r="9" fill="#fff" />
+              </g>
+              <text x="90" y="292" textAnchor="middle" fontSize="11" fontWeight="900" fill="#fde68a" letterSpacing="1">RUB TO SPIN · FLICK UP TO BOWL</text>
+            </svg>
+          )}
         </div>
       )}
 
-      {/* spin dial + power */}
+      {/* spin momentum (gathered by rubbing the ball) + power */}
       {playingIdle && (
         <div className="absolute inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),16px)+38px)] z-[47] flex justify-center pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-black/60 backdrop-blur px-2 py-1.5 ring-1 ring-white/15" data-testid="bowl-spin">
-            <button onClick={() => api.current.setSpin(hud.spin - 1)} className="w-9 h-9 rounded-full bg-pink-500/25 text-pink-200 font-black active:scale-90" aria-label="Spin left">
-              ⟲
-            </button>
-            <div className="w-[118px] text-center">
-              <div className="text-[9px] font-black tracking-[0.2em] text-white/50">SPIN</div>
-              <div className="text-xs font-black text-white" data-testid="bowl-spin-value">{spinLabel(hud.spin)}</div>
-              <div className="mt-1 h-1.5 rounded-full bg-white/10 relative overflow-hidden">
+          <div className="flex items-center gap-3 rounded-full bg-black/55 backdrop-blur px-4 py-2 ring-1 ring-white/15" data-testid="bowl-spin">
+            <div className="w-[170px] text-center">
+              <div className="text-[9px] font-black tracking-[0.2em] text-white/50">SPIN MOMENTUM</div>
+              <div className={`text-xs font-black ${hud.spin < 0 ? 'text-pink-200' : hud.spin > 0 ? 'text-cyan-200' : 'text-white/70'}`} data-testid="bowl-spin-value">
+                {spinLabel(hud.spin)}
+              </div>
+              <div className="mt-1 h-2 rounded-full bg-white/10 relative overflow-hidden">
                 <span className="absolute top-0 bottom-0 left-1/2 w-px bg-white/40" />
-                <span className={`absolute top-0 bottom-0 ${hud.spin < 0 ? 'bg-pink-400 right-1/2' : 'bg-cyan-400 left-1/2'}`} style={{ width: `${(Math.abs(hud.spin) / 3) * 50}%` }} />
+                <span className={`absolute top-0 bottom-0 transition-[width] duration-150 ${hud.spin < 0 ? 'bg-gradient-to-l from-pink-300 to-fuchsia-500 right-1/2' : 'bg-gradient-to-r from-cyan-300 to-sky-500 left-1/2'}`} style={{ width: `${(Math.min(3, Math.abs(hud.spin)) / 3) * 50}%` }} />
               </div>
             </div>
-            <button onClick={() => api.current.setSpin(hud.spin + 1)} className="w-9 h-9 rounded-full bg-cyan-500/25 text-cyan-200 font-black active:scale-90" aria-label="Spin right">
-              ⟳
-            </button>
-            <div className="pl-1 pr-2 border-l border-white/10 text-center">
+            <div className="pl-3 border-l border-white/10 text-center">
               <div className="text-[9px] font-black tracking-[0.2em] text-white/50">POWER</div>
               <div className="text-xs font-black text-amber-300 tabular-nums">+{hud.power}%</div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* camera picker */}
+      {phase === 'playing' && (
+        <button
+          onClick={() => {
+            const next = CAMS[(CAMS.findIndex((c) => c.id === cam) + 1) % CAMS.length].id;
+            setCam(next);
+            api.current.setCam(next);
+          }}
+          className="absolute right-3 top-[calc(max(env(safe-area-inset-top),10px)+192px)] z-[48] pointer-events-auto flex items-center gap-1.5 h-9 px-3 rounded-full bg-black/60 backdrop-blur text-white text-xs font-black ring-1 ring-white/20 active:scale-95"
+          data-testid="bowl-cam"
+        >
+          🎥 {CAMS.find((c) => c.id === cam)?.label}
+        </button>
       )}
 
       {/* ball locker */}
@@ -1766,10 +1946,18 @@ const SHOUT_CSS = `
 @keyframes bowlSub{0%,12%{opacity:0;transform:translateY(16px)}24%,82%{opacity:1;transform:none}100%{opacity:0}}
 `;
 const HINT_CSS = `
-.bw-hint-path{stroke-dasharray:320;animation:bwDraw 2.2s ease-in-out infinite}
-.bw-hint-arrow{opacity:0;animation:bwArrow 2.2s ease-in-out infinite}
-.bw-hint-finger{offset-rotate:0deg;animation:bwFinger 2.2s ease-in-out infinite}
-@keyframes bwDraw{0%{stroke-dashoffset:320;opacity:0}10%{opacity:1}60%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
-@keyframes bwArrow{0%,55%{opacity:0}62%,85%{opacity:1}100%{opacity:0}}
-@keyframes bwFinger{0%{offset-distance:0%;opacity:0}10%{opacity:1}60%{offset-distance:100%;opacity:1}75%,100%{offset-distance:100%;opacity:0}}
+.bw-bob{animation:bwBob 1.4s ease-in-out infinite}
+@keyframes bwBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.bw-ping{animation:bwPing 1.2s ease-out infinite}
+@keyframes bwPing{0%{transform:scale(.5);opacity:1}100%{transform:scale(1.5);opacity:0}}
+.bw-tap{animation:bwTap 1.2s ease-in-out infinite}
+@keyframes bwTap{0%,100%{transform:scale(1)}40%{transform:scale(.7)}}
+.bw-rub-path{animation:bwRub 3.2s linear infinite}
+@keyframes bwRub{0%,55%{opacity:.9}70%,100%{opacity:0}}
+.bw-hint-path{stroke-dasharray:320;animation:bwDraw 3.2s ease-in-out infinite}
+.bw-hint-arrow{opacity:0;animation:bwArrow 3.2s ease-in-out infinite}
+.bw-hint-finger{offset-rotate:0deg;animation:bwFinger 3.2s linear infinite}
+@keyframes bwDraw{0%,55%{stroke-dashoffset:320;opacity:0}60%{opacity:1}85%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes bwArrow{0%,80%{opacity:0}86%,95%{opacity:1}100%{opacity:0}}
+@keyframes bwFinger{0%{offset-distance:0%;opacity:0}5%{opacity:1}85%{offset-distance:100%;opacity:1}95%,100%{offset-distance:100%;opacity:0}}
 `;

@@ -131,6 +131,17 @@ function Shell() {
               <LogOut className="w-3 h-3" /> Sign out
             </button>
           </div>
+          <button
+            onClick={async () => {
+              await fetch('/api/maintenance', { method: 'DELETE' }).catch(() => {});
+              window.location.replace('/');
+            }}
+            title="Forget the under-construction password on this browser (the site stays locked for everyone)"
+            className="w-full h-8 rounded-lg bg-amber-400/10 text-[11px] font-black text-amber-200 flex items-center justify-center gap-1 hover:bg-amber-400/20"
+            data-testid="relock"
+          >
+            <Lock className="w-3 h-3" /> Lock this browser
+          </button>
         </div>
       </aside>
 

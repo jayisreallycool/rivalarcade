@@ -1,8 +1,10 @@
 /**
  * "Under construction" mode with a password bypass for the owner.
  *
- * ON by default in production. Turn it off with the env var MAINTENANCE=off (Vercel → Settings →
- * Environment Variables, then redeploy); MAINTENANCE=on forces it on (also in tests).
+ * LOCKED in production until launch: the site shows the construction screen whatever the
+ * MAINTENANCE env var says (MAINTENANCE=off is ignored while LAUNCHED is false). On launch day,
+ * set LAUNCHED = true below and redeploy; after that MAINTENANCE=off / on works as a switch.
+ * Local test builds skip it unless MAINTENANCE=on.
  * Password: MAINTENANCE_PASSWORD env var if set, otherwise the built-in one (stored only as a
  * SHA-256 hash). Unlocking sets an HttpOnly cookie signed with HMAC-SHA256 that lasts 30 days.
  *
@@ -12,13 +14,18 @@ export const BYPASS_COOKIE = 'ra_bypass';
 export const BYPASS_DAYS = 30;
 const DEFAULT_PASSWORD_SHA256 = '29d807300a961b0cbdb4f22cc5db866a43d20d87b1e17b7f50c91bab25089940';
 
+/** Flip to true (and redeploy) on launch day. Until then the site stays locked in production. */
+export const LAUNCHED = false;
+
 export function maintenanceOn() {
   const m = (process.env.MAINTENANCE ?? '').toLowerCase();
-  if (m === 'off' || m === '0' || m === 'false') return false;
   if (m === 'on' || m === '1' || m === 'true') return true;
   // Test builds (in-memory backend) skip it unless forced on.
   const test = process.env.RA_TEST_BACKEND === 'memory' && !process.env.VERCEL;
-  return !test;
+  if (test) return false;
+  // Locked until launch: an env var alone can't open the site.
+  if (!LAUNCHED) return true;
+  return !(m === 'off' || m === '0' || m === 'false');
 }
 
 const enc = new TextEncoder();

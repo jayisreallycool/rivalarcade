@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-21 — Site locked until launch + new under-construction screen
+
+- **Locked:** in production the whole site shows the under-construction screen and the game API stays closed until launch. Setting `MAINTENANCE=off` in Vercel no longer opens it. Launch = set `LAUNCHED = true` in `lib/maintenance.ts` and redeploy. The owner password still unlocks your own browser for 30 days, and the new **Admin → Lock this browser** button locks it again.
+- **New construction screen:**
+  - arcade-night sky and a moving neon grid floor
+  - scrolling caution tape ("UNDER CONSTRUCTION · RIVALARCADE · COMING SOON")
+  - the RivalArcade shield behind a gold padlock, with a swinging work-light hammer
+  - an animated "Building the arena" progress bar with milestones (games ✓, leagues ✓, store ✓, launch …)
+  - a scrolling strip of locked game cabinets
+  - what's coming: live 1v1s, cups and knockouts, crews and gear
+- It works on phones and desktop and honours reduced motion. Admin access is still at the bottom.
+
 ## 2026-11-21 — Admin: Live players (kick, suspend, message), player directory, AI item studio
 
 - **Live players** (new Admin page, owners + moderators): everyone with the app open right now, signed-in players and guests, refreshed every 5 s.

@@ -75,7 +75,7 @@ export default function AnalyticsPanel({ owner }: { owner: boolean }) {
           <span className="inline-flex items-center gap-2">
             Google Analytics
             <Pill color={ga.tag ? '#4ade80' : '#f87171'}>{ga.tag ? `TAG ON · ${ga.settings.measurementId}` : 'GA TAG OFF'}</Pill>
-            <Pill color={ga.settings.adsId ? '#60a5fa' : '#71717a'}>{ga.settings.adsId ? `ADS · ${ga.settings.adsId}` : 'ADS OFF'}</Pill>
+            {ga.settings.adsId && <Pill color="#60a5fa">{ga.tag ? `ADS ${ga.settings.adsId} · LINK IN GOOGLE TAG` : `ADS TAG · ${ga.settings.adsId}`}</Pill>}
             <Pill color={ga.data && !ga.error ? '#4ade80' : ga.data ? '#fbbf24' : '#f87171'}>{ga.data ? (ga.error ? 'REPORTS: ERROR' : 'REPORTS CONNECTED') : 'REPORTS NOT CONNECTED'}</Pill>
           </span>
         }
@@ -97,7 +97,12 @@ export default function AnalyticsPanel({ owner }: { owner: boolean }) {
             {ga.tag ? (
               <>
                 <CheckCircle2 className="inline w-3.5 h-3.5 text-emerald-400 mr-1" />
-                Every page of the site sends page views and events (game_start, game_end, purchase, login) to Google Analytics{ga.settings.adsId ? ' and Google Ads' : ''} — including the under-construction page.
+                Every page loads one Google tag ({ga.settings.measurementId}, Google’s gtm.js snippet right after &lt;head&gt;) and sends page views and events (game_start, game_end, purchase, login) — including the under-construction page.
+                {ga.settings.adsId && (
+                  <span className="block mt-1 text-white/45">
+                    Google allows one Google tag per page, so Google Ads ({ga.settings.adsId}) isn’t loaded separately. To send Ads data too, add {ga.settings.adsId} as a destination of {ga.settings.measurementId} in Google’s tag settings (Google tag → Admin → Destinations / Combine tags).
+                  </span>
+                )}
               </>
             ) : (
               <>
@@ -290,7 +295,7 @@ function Setup({ d, onSaved }: { d: Dash; onSaved: () => void }) {
         <Field label="2 · Property ID (for the dashboard)" hint={s.source.propertyId === 'env' ? 'Set by the GA_PROPERTY_ID env var' : 'GA → Admin → Property details → Property ID (numbers only)'}>
           <input value={pid} onChange={(e) => setPid(e.target.value)} placeholder="123456789" disabled={s.source.propertyId === 'env'} className={inputCls} data-testid="ga-pid" />
         </Field>
-        <Field label="Google Ads tag" hint={s.source.adsId === 'env' ? 'Set by the GOOGLE_ADS_ID env var' : s.source.adsId === 'default' ? 'Built in (AW-992993721). Clear it to switch Ads off.' : 'Google Ads → Tools → Google tag'}>
+        <Field label="Google Ads tag" hint={s.source.adsId === 'env' ? 'Set by the GOOGLE_ADS_ID env var' : 'Loaded only when there’s no GA ID (one Google tag per page). Otherwise link it as a destination of your G- tag in Google.'}>
           <input value={ads} onChange={(e) => setAds(e.target.value)} placeholder="AW-…" disabled={s.source.adsId === 'env'} className={inputCls} data-testid="ga-ads" />
         </Field>
       </div>

@@ -17,15 +17,15 @@ const ok = (c, m) => {
   await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => (window.__csp = [...(window.__csp || []), `${e.violatedDirective} ${e.blockedURI}`])));
   p.on('pageerror', (e) => csp.push(String(e)));
   await login(p, URL);
-  const tag = await p.$('script[src*="googletagmanager.com/gtag/js?id=G-TEST12345"]');
-  ok(!!tag, 'GA tag on the site');
+  const tag = await p.$('head script[src="https://www.googletagmanager.com/gtm.js?id=G-TEST12345"]');
+  ok(!!tag, 'Google tag (gtm.js) in <head>');
+  ok((await p.$$('script[src*="googletagmanager.com"]')).length === 1, 'exactly one Google tag on the page');
   ok(await p.evaluate(() => typeof window.gtag === 'function' && Array.isArray(window.dataLayer)), 'gtag ready');
   const events = () => p.evaluate(() => window.dataLayer.map((a) => [a[0], a[1], a[2] && (a[2].page_path || a[2].game_id || '')]));
   await p.click('[data-testid=nav-leagues], button:has-text("Leagues")').catch(() => {});
   await p.waitForTimeout(800);
   let ev = await events();
-  ok(ev.some((e) => e[0] === 'config' && e[1] === 'G-TEST12345'), 'GA4 config sent');
-  ok(ev.some((e) => e[0] === 'config' && e[1] === 'AW-992993721'), 'Google Ads config sent');
+  ok(ev.some((e) => e[0] === 'js') && !ev.some((e) => e[0] === 'config'), "Google's snippet: gtag('js'), no config lines");
   ok(ev.some((e) => e[0] === 'event' && e[1] === 'page_view' && /^\//.test(e[2])), `page_view for in-app screens (${ev.filter((e) => e[1] === 'page_view').map((e) => e[2]).join(', ')})`);
   await p.goto(`${URL}/?open=play`);
   await p.waitForSelector('[data-testid=tile-strike-bowling]', { timeout: 30000 });
@@ -45,7 +45,7 @@ const ok = (c, m) => {
   ok(!(await a.$('script[src*="googletagmanager"]')), 'admin console is not tracked');
   await a.click('[data-testid=nav-analytics]');
   await a.waitForSelector('[data-testid=analytics]');
-  ok(/TAG ON · G-TEST12345/.test(await a.innerText('[data-testid=analytics]')), 'Analytics shows the tag is on');
+  ok(/TAG ON · G-TEST12345/i.test(await a.innerText('[data-testid=analytics]')), 'Analytics shows the tag is on');
   ok(/Online now · in app/i.test(await a.innerText('[data-testid=analytics]')), 'live in-app numbers shown');
   await a.click('[data-testid=ga-setup-open]');
   await a.waitForSelector('[data-testid=ga-setup]');

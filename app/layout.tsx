@@ -6,7 +6,7 @@ import { headers } from 'next/headers';
 import { gaTagIds } from '@/lib/server/ga';
 import { engine } from '@/lib/server/backend';
 
-/** Google tag IDs (GA4 + Ads), never slowing the page by more than ~300 ms. */
+/** Google tag ID to install (GA4 first, else Ads), never slowing the page by more than ~300 ms. */
 async function tagIds(): Promise<string[]> {
   try {
     let store = null;
@@ -63,10 +63,25 @@ export default async function RootLayout({children}: {children: React.ReactNode}
   // fresh CSP nonce (Next.js applies it to its own scripts).
   const h = await headers();
   const nonce = h.get('x-nonce') ?? undefined;
-  // Google tag: Analytics 4 + Google Ads (env vars or Admin → Analytics). Not on the admin console.
-  const tags = h.get('x-ra-admin') ? [] : await tagIds();
+  // The Google tag, exactly as Google issues it (gtm.js, no config lines: the container sets
+  // itself up). One Google tag per page: GA4 G-546HXFX1TY (link Google Ads as a destination of it
+  // in Google's tag settings). Not on the admin console.
+  const tag = h.get('x-ra-admin') ? '' : ((await tagIds())[0] ?? '');
   return (
     <html lang="en" className="dark bg-[#07070a] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black">
+      <head>
+        {tag && (
+          <>
+            <script nonce={nonce} async src={`https://www.googletagmanager.com/gtm.js?id=${tag}`} />
+            <script
+              nonce={nonce}
+              dangerouslySetInnerHTML={{
+                __html: `window.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\ngtag('js', new Date());`,
+              }}
+            />
+          </>
+        )}
+      </head>
       <body suppressHydrationWarning className="min-h-screen bg-[#07070a] overflow-x-hidden font-sans">
         <script
           nonce={nonce}
@@ -85,17 +100,6 @@ export default async function RootLayout({children}: {children: React.ReactNode}
             }),
           }}
         />
-        {tags.length > 0 && (
-          <>
-            <script nonce={nonce} async src={`https://www.googletagmanager.com/gtag/js?id=${tags[0]}`} />
-            <script
-              nonce={nonce}
-              dangerouslySetInnerHTML={{
-                __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}window.gtag=gtag;gtag('js',new Date());${tags.map((id) => `gtag('config',${JSON.stringify(id)});`).join('')}`,
-              }}
-            />
-          </>
-        )}
         {children}
         <Insights vercel={!!process.env.VERCEL} />
       </body>

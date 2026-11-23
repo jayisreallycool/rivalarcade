@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-22 — Google tag installed exactly as Google issues it
+
+- **Exact snippet:** the site now uses Google's current snippet: `gtm.js?id=G-546HXFX1TY` plus the `dataLayer` and `gtag('js')` lines, in `<head>`. Google's 2026 change makes every Google tag snippet load `gtm.js`, and the container initialises itself, so the extra `gtag('config')` lines are gone. The older `/gtag/js` path is no longer supported for containers.
+- **One Google tag per page:** Google Ads `AW-992993721` is no longer loaded as a second tag. To send Ads data, link it as a destination of the `G-546HXFX1TY` Google tag in Google's tag settings. The Ads tag only loads on its own if no GA ID is set.
+- In-app events (`page_view` for screens, `game_start`, `game_end`, `login`, `purchase`) still go through `gtag()`.
+
 ## 2026-11-22 — Google Analytics on: G-546HXFX1TY
 
 - GA4 measurement ID `G-546HXFX1TY` is now built in, the same way as the Google Ads tag `AW-992993721`. Every player page, including the under-construction page, sends page views and events to Google Analytics.

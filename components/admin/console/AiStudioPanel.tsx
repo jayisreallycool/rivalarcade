@@ -29,7 +29,7 @@ type Version = Draft & { vid: string; note: string };
 type Msg = { who: 'you' | 'ai'; text: string; changes?: string[]; note?: string };
 /** An item being worked on: its versions, the conversation, and whether it's in the shop. */
 type Work = { key: string; prompt: string; versions: Version[]; cur: number; log: Msg[]; days: number; state: 'draft' | 'publishing' | 'live' | 'error'; liveVid?: string; err?: string };
-type Engine = 'claude' | 'gemini' | 'builtin';
+type Engine = 'claude' | 'openai' | 'gemini' | 'builtin';
 
 const STORE_KEY = 'ra.ai.studio.v2';
 const SLOTS: { id: CosmeticCategory | ''; label: string }[] = [
@@ -48,7 +48,7 @@ const PATTERNS: ItemPattern[] = ['solid', 'stripes', 'camo', 'circuit', 'flames'
 const FINISHES: ItemFinish[] = ['matte', 'gloss', 'metal', 'chrome', 'neon', 'holo'];
 const IDEAS = ['Black hoodie with gold trim and red flames, legendary', 'White wings with a cyan glow, mythic, holographic', 'Black and red high-tops with neon green laces that glow', 'Gold crown, chrome, call it King of the Arcade', 'Charcoal joggers with orange cracks that glow, epic', 'Navy snapback with white stripes, 2,500 coins', 'Purple galaxy trail with pink stars', 'Olive camo vest with tan details, epic'];
 const TWEAKS = ['Darker', 'Brighter', 'More glow', 'Add flames', 'Add stripes', 'Plain colour', 'Chrome finish', 'Holographic', 'Different shape', 'New colours', 'Swap colours', 'Rarer', 'Cheaper', 'Rewrite description'];
-const ENGINE: Record<Engine, { label: string; color: string }> = { claude: { label: 'Claude', color: '#d97757' }, gemini: { label: 'Gemini', color: '#60a5fa' }, builtin: { label: 'Built-in designer', color: '#a1a1aa' } };
+const ENGINE: Record<Engine, { label: string; color: string }> = { claude: { label: 'Claude', color: '#d97757' }, openai: { label: 'OpenAI', color: '#10a37f' }, gemini: { label: 'Gemini', color: '#60a5fa' }, builtin: { label: 'Built-in designer', color: '#a1a1aa' } };
 
 let vseq = 0;
 const vid = () => `${Date.now().toString(36)}${(++vseq).toString(36)}`;
@@ -99,7 +99,15 @@ export default function AiStudioPanel() {
   const [busy, setBusy] = useState(false);
   const [works, setWorks] = useState<Work[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [meta, setMeta] = useState<{ engine: Engine; note?: string; understood?: string[]; leftover?: string[] } | null>(null);
+  const [meta, setMeta] = useState<{ engine: Engine; note?: string; understood?: string[]; leftover?: string[]; aiError?: string } | null>(null);
+  const [aiCheck, setAiCheck] = useState<AiStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+  const testAi = async () => {
+    setChecking(true);
+    const r = await run(() => api<AiStatus>('adminAiStatus'));
+    setChecking(false);
+    if (r) setAiCheck(r);
+  };
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
   const renderer = useRef<ItemRenderer | null>(null);
@@ -197,10 +205,10 @@ export default function AiStudioPanel() {
   const design = async (p = prompt, opts: { count?: number; openFirst?: boolean } = {}) => {
     if (p.trim().length < 3) return;
     setBusy(true);
-    const r = await run(() => api<{ engine: Engine; items: Draft[]; note?: string; understood?: string[]; leftover?: string[] }>('adminAiItems', { prompt: p.trim(), category: slot, rarity, count: opts.count ?? count, collection }));
+    const r = await run(() => api<{ engine: Engine; items: Draft[]; note?: string; understood?: string[]; leftover?: string[]; aiError?: string }>('adminAiItems', { prompt: p.trim(), category: slot, rarity, count: opts.count ?? count, collection }));
     setBusy(false);
     if (!r) return;
-    setMeta({ engine: r.engine, note: r.note, understood: r.understood, leftover: r.leftover });
+    setMeta({ engine: r.engine, note: r.aiError ? r.note?.replace(r.aiError, '').trim() : r.note, understood: r.understood, leftover: r.leftover, aiError: r.aiError });
     const fresh: Work[] = r.items.map((d) => ({ key: `w${Date.now().toString(36)}${++seq.current}`, prompt: p.trim(), versions: [{ ...d, vid: vid(), note: 'first design' }], cur: 0, log: [{ who: 'you', text: p.trim() }, { who: 'ai', text: `Designed “${d.name}”.`, note: r.note }], days: 0, state: 'draft' }));
     setWorks((ws) => [...fresh, ...ws]);
     if (opts.openFirst && fresh[0]) setOpen(fresh[0].key);
@@ -280,7 +288,14 @@ export default function AiStudioPanel() {
             <Sparkles className="w-4 h-4 text-[var(--ra-gold)]" /> Describe an item
           </span>
         }
-        actions={meta && <Pill color={ENGINE[meta.engine].color}>{ENGINE[meta.engine].label}</Pill>}
+        actions={
+          <div className="flex items-center gap-1.5">
+            {meta && <Pill color={ENGINE[meta.engine].color}>{ENGINE[meta.engine].label}</Pill>}
+            <Btn tone="subtle" busy={checking} onClick={() => void testAi()} data-testid="ai-test">
+              Test AI connection
+            </Btn>
+          </div>
+        }
       >
         <form
           onSubmit={(e) => {
@@ -333,6 +348,7 @@ export default function AiStudioPanel() {
               <Wand2 className="w-4 h-4" /> Design items
             </Btn>
           </div>
+          {(aiCheck || meta?.aiError) && <AiBanner check={aiCheck} error={meta?.aiError} />}
           {meta?.understood && meta.understood.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" data-testid="ai-understood">
               <span className="text-[10px] font-black uppercase tracking-wider text-white/40 mr-1">Built exactly as asked</span>
@@ -350,7 +366,7 @@ export default function AiStudioPanel() {
             </p>
           )}
           {meta?.note && <p className="text-[11px] text-amber-300/80">{meta.note}</p>}
-          {meta?.engine === 'builtin' && !meta.note && <p className="text-[11px] text-white/40">Built-in designer: every colour, print, finish, shape, rarity, price and name you write is built exactly; anything you leave out is filled in from your theme words. Add ANTHROPIC_API_KEY (Claude) in Vercel to also have open choices and descriptions designed by AI.</p>}
+          {meta?.engine === 'builtin' && !meta.note && !meta.aiError && <p className="text-[11px] text-white/40">Built-in designer: every colour, print, finish, shape, rarity, price and name you write is built exactly; anything you leave out is filled in from your theme words. Add ANTHROPIC_API_KEY (Claude) in Vercel to also have open choices and descriptions designed by AI.</p>}
         </form>
       </Card>
 
@@ -682,6 +698,38 @@ function Workbench({ w, previews, want, onClose, refine, reroll, publish, edit, 
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+type AiStatus = { keys: { provider: string; env: string; misfiled: boolean; preview: string }[]; ok: boolean; provider?: string; model?: string; ms?: number; error?: string; fix?: string };
+const PROVIDER: Record<string, string> = { claude: 'Claude (Anthropic)', openai: 'OpenAI', gemini: 'Gemini (Google)' };
+function AiBanner({ check, error }: { check: AiStatus | null; error?: string }) {
+  const ok = check?.ok && !error;
+  return (
+    <div className={`rounded-xl border p-3 text-xs space-y-1 ${ok ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-100' : 'bg-rose-500/10 border-rose-400/30 text-rose-100'}`} data-testid="ai-banner">
+      {check && (
+        <>
+          <p className="font-black">{check.ok ? `✓ AI connected — ${PROVIDER[check.provider ?? ''] ?? check.provider} · ${check.model} · ${check.ms} ms` : `✗ AI not working${check.provider ? ` — ${PROVIDER[check.provider] ?? check.provider}` : ''}`}</p>
+          {check.keys.length > 0 && (
+            <p className="text-white/60">
+              Keys found:{' '}
+              {check.keys.map((k) => (
+                <span key={k.env} className="mr-2 font-mono">
+                  {k.env} ({PROVIDER[k.provider]}){k.misfiled ? ' ⚠ named for a different provider — used for the right one automatically' : ''} {k.preview}
+                </span>
+              ))}
+            </p>
+          )}
+          {check.fix && <p className="font-bold">{check.fix}</p>}
+          {check.error && <p className="font-mono text-[10.5px] opacity-70 break-all">{check.error}</p>}
+        </>
+      )}
+      {!check && error && (
+        <p className="font-bold">
+          {error} <span className="opacity-70">Tap “Test AI connection” for details.</span>
+        </p>
+      )}
     </div>
   );
 }

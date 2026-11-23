@@ -47,7 +47,9 @@ export interface DesignOptions {
   collection?: string | null;
 }
 export interface DesignResult {
-  engine: 'claude' | 'gemini' | 'builtin';
+  engine: 'claude' | 'openai' | 'gemini' | 'builtin';
+  /** set when an AI key exists but the request failed (shown as a red banner with the fix) */
+  aiError?: string;
   items: ItemDraft[];
   note?: string;
   /** What was read from the request ("Hoodie", "Main: red", "Print: flames"…). */
@@ -178,33 +180,167 @@ const parseItems = (text: string): Record<string, unknown>[] => {
   return j.items.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object');
 };
 
-async function askClaude(system: string, user: string) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: process.env.AI_ITEM_MODEL || 'claude-opus-5-5', max_tokens: 4000, temperature: 0.3, system, messages: [{ role: 'user', content: user }] }),
-    signal: AbortSignal.timeout(45_000),
-  });
-  const j = (await r.json().catch(() => ({}))) as { content?: { type: string; text?: string }[]; error?: { message?: string } };
-  if (!r.ok) throw new Error(j.error?.message ?? `claude_${r.status}`);
-  return (j.content ?? []).map((c) => c.text ?? '').join('');
+// ------------------------------------------------------------------------------ AI providers
+//
+// Keys are read from ANTHROPIC_API_KEY (or CLAUDE_API_KEY), OPENAI_API_KEY and GEMINI_API_KEY
+// (or GOOGLE_AI_API_KEY). Pasted keys are cleaned (spaces, quotes, "Bearer ") and recognised by
+// their prefix, so a key filed under the wrong name still reaches the right provider:
+//   sk-ant-…  Anthropic Claude   ·   AIza…  Google Gemini   ·   other sk-…  OpenAI
+
+export type AiProvider = 'claude' | 'openai' | 'gemini';
+const clean = (k?: string) => (k ?? '').trim().replace(/^Bearer\s+/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();
+const kindOf = (k: string): AiProvider | null => (k.startsWith('sk-ant-') ? 'claude' : k.startsWith('AIza') ? 'gemini' : /^sk-[A-Za-z0-9_-]{20,}/.test(k) ? 'openai' : null);
+interface FoundKey {
+  provider: AiProvider;
+  key: string;
+  env: string;
+  misfiled?: boolean;
+}
+export function aiKeys(): FoundKey[] {
+  const out: FoundKey[] = [];
+  for (const env of ['ANTHROPIC_API_KEY', 'CLAUDE_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'GOOGLE_API_KEY']) {
+    const key = clean(process.env[env]);
+    if (!key) continue;
+    const named: AiProvider = /ANTHROPIC|CLAUDE/.test(env) ? 'claude' : /OPENAI/.test(env) ? 'openai' : 'gemini';
+    const real = kindOf(key) ?? named;
+    if (!out.some((o) => o.provider === real)) out.push({ provider: real, key, env, misfiled: real !== named });
+  }
+  const order: AiProvider[] = ['claude', 'openai', 'gemini'];
+  return out.sort((x, y) => order.indexOf(x.provider) - order.indexOf(y.provider));
 }
 
-async function askGemini(system: string, user: string) {
-  const model = process.env.GEMINI_ITEM_MODEL || 'gemini-2.5-pro';
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY! },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }),
-    signal: AbortSignal.timeout(45_000),
-  });
-  const j = (await r.json().catch(() => ({}))) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; error?: { message?: string } };
-  if (!r.ok) throw new Error(j.error?.message ?? `gemini_${r.status}`);
-  return (j.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+export class AiError extends Error {
+  constructor(
+    public provider: AiProvider,
+    public status: number,
+    public raw: string,
+    public fix: string,
+  ) {
+    super(raw);
+  }
 }
-const askAI = (engine: 'claude' | 'gemini', system: string, user: string) => (engine === 'claude' ? askClaude(system, user) : askGemini(system, user));
+const providerName: Record<AiProvider, string> = { claude: 'Claude (Anthropic)', openai: 'OpenAI', gemini: 'Gemini (Google)' };
+function explain(provider: AiProvider, status: number, raw: string, env: string): string {
+  const m = raw.toLowerCase();
+  if (status === 401 || /invalid.*(api[- ]?key|x-api-key|authentication)|incorrect api key|api key not valid|unauthorized/.test(m))
+    return `${providerName[provider]} rejected the API key in ${env}. Paste the full key again (no spaces or quotes) — ${provider === 'claude' ? 'Anthropic keys start with sk-ant- (console.anthropic.com → API Keys)' : provider === 'openai' ? 'OpenAI keys start with sk- (platform.openai.com → API keys)' : 'Gemini keys start with AIza (aistudio.google.com → Get API key)'} — then redeploy.`;
+  if (/credit balance|insufficient_quota|billing|exceeded your current quota|payment/.test(m)) return `${providerName[provider]} says the account has no credit. Add billing/credits to that account, then try again.`;
+  if (status === 403 || /permission|not allowed|forbidden/.test(m)) return `${providerName[provider]} key doesn’t have permission for this model. Check the key’s workspace/project access.`;
+  if (status === 429 || /rate limit|overloaded/.test(m)) return `${providerName[provider]} is rate-limiting or overloaded right now — wait a few seconds and try again.`;
+  if (status === 404 || /model/.test(m)) return `${providerName[provider]} doesn’t offer the model that was asked for on this account. Remove or fix the *_ITEM_MODEL variable (the studio also tries fallbacks).`;
+  return `${providerName[provider]} returned an error (${status || 'network'}).`;
+}
 
-export const aiEngine = (): DesignResult['engine'] => (process.env.ANTHROPIC_API_KEY ? 'claude' : process.env.GEMINI_API_KEY ? 'gemini' : 'builtin');
+const CLAUDE_MODELS = () => [...new Set([process.env.AI_ITEM_MODEL, 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-4-5', 'claude-3-7-sonnet-latest'].filter((x): x is string => !!x))];
+const OPENAI_MODELS = () => [...new Set([process.env.OPENAI_ITEM_MODEL, 'gpt-4.1', 'gpt-4o', 'gpt-4o-mini'].filter((x): x is string => !!x))];
+const GEMINI_MODELS = () => [...new Set([process.env.GEMINI_ITEM_MODEL, 'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'].filter((x): x is string => !!x))];
+/** Which model last worked, per provider (so we don't retry dead ones on every call). */
+const working: Partial<Record<AiProvider, string>> = {};
+const modelMissing = (status: number, raw: string) => status === 404 || (status === 400 && /model/i.test(raw) && /not.?found|does not exist|invalid model|unknown model|not supported/i.test(raw));
+
+async function post(url: string, headers: Record<string, string>, body: object): Promise<{ status: number; json: Record<string, unknown> }> {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(50_000) });
+  const json = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: r.status, json };
+}
+const errText = (j: Record<string, unknown>) => {
+  const e = j.error as { message?: string } | string | undefined;
+  return typeof e === 'string' ? e : (e?.message ?? JSON.stringify(j).slice(0, 200));
+};
+
+async function withModels(provider: AiProvider, env: string, models: string[], run: (model: string, temp: boolean) => Promise<{ status: number; json: Record<string, unknown> }>, pick: (j: Record<string, unknown>) => string): Promise<{ text: string; model: string }> {
+  const list = working[provider] ? [working[provider]!, ...models.filter((m) => m !== working[provider])] : models;
+  let last: { status: number; raw: string } = { status: 0, raw: 'no model tried' };
+  for (const model of list) {
+    let res = await run(model, true);
+    // Some models reject a temperature setting — retry without it.
+    if (res.status === 400 && /temperature/i.test(errText(res.json))) res = await run(model, false);
+    if (res.status >= 200 && res.status < 300) {
+      working[provider] = model;
+      return { text: pick(res.json), model };
+    }
+    last = { status: res.status, raw: errText(res.json) };
+    if (!modelMissing(res.status, last.raw)) break; // key/billing/rate problems won't be fixed by another model
+  }
+  throw new AiError(provider, last.status, last.raw, explain(provider, last.status, last.raw, env));
+}
+
+async function askProvider(k: FoundKey, system: string, user: string): Promise<{ text: string; model: string }> {
+  if (k.provider === 'claude')
+    return withModels(
+      'claude',
+      k.env,
+      CLAUDE_MODELS(),
+      (model, temp) => post('https://api.anthropic.com/v1/messages', { 'x-api-key': k.key, 'anthropic-version': '2023-06-01' }, { model, max_tokens: 4000, ...(temp ? { temperature: 0.3 } : {}), system, messages: [{ role: 'user', content: user }] }),
+      (j) => ((j.content as { text?: string }[]) ?? []).map((c) => c.text ?? '').join(''),
+    );
+  if (k.provider === 'openai')
+    return withModels(
+      'openai',
+      k.env,
+      OPENAI_MODELS(),
+      (model, temp) => post('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${k.key}` }, { model, ...(temp ? { temperature: 0.3 } : {}), response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+      (j) => ((j.choices as { message?: { content?: string } }[]) ?? [])[0]?.message?.content ?? '',
+    );
+  return withModels(
+    'gemini',
+    k.env,
+    GEMINI_MODELS(),
+    (model, temp) => post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': k.key }, { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { responseMimeType: 'application/json', ...(temp ? { temperature: 0.3 } : {}) } }),
+    (j) => (((j.candidates as { content?: { parts?: { text?: string }[] } }[]) ?? [])[0]?.content?.parts ?? []).map((p) => p.text ?? '').join(''),
+  );
+}
+
+/** Ask the first configured provider; if it fails (bad key, no credit…), try the next one. */
+async function askAI(system: string, user: string): Promise<{ text: string; provider: AiProvider; model: string }> {
+  const keys = aiKeys();
+  let firstErr: AiError | null = null;
+  for (const k of keys) {
+    try {
+      const r = await askProvider(k, system, user);
+      return { ...r, provider: k.provider };
+    } catch (e) {
+      firstErr ??= e instanceof AiError ? e : new AiError(k.provider, 0, String((e as Error).message ?? e), `${providerName[k.provider]} couldn’t be reached (${String((e as Error).message ?? e).slice(0, 80)}).`);
+    }
+  }
+  throw firstErr ?? new AiError('claude', 0, 'no key', 'No AI key is set.');
+}
+
+export const aiEngine = (): DesignResult['engine'] => aiKeys()[0]?.provider ?? 'builtin';
+
+export interface AiStatus {
+  keys: { provider: AiProvider; env: string; misfiled: boolean; preview: string }[];
+  ok: boolean;
+  provider?: AiProvider;
+  model?: string;
+  ms?: number;
+  error?: string;
+  fix?: string;
+}
+/** Owner tool: is the AI set up, and does a real request work? */
+export async function aiStatus(): Promise<AiStatus> {
+  const keys = aiKeys();
+  const out: AiStatus = { keys: keys.map((k) => ({ provider: k.provider, env: k.env, misfiled: !!k.misfiled, preview: `${k.key.slice(0, 7)}…${k.key.slice(-4)}` })), ok: false };
+  if (!keys.length) {
+    out.fix = 'No AI key found. Add ANTHROPIC_API_KEY (Claude, key starts sk-ant-), OPENAI_API_KEY or GEMINI_API_KEY in Vercel → Settings → Environment Variables, then redeploy.';
+    return out;
+  }
+  const t0 = Date.now();
+  try {
+    const r = await askAI('Reply with JSON only.', 'Reply with exactly {"ok":true}');
+    out.ok = /ok/i.test(r.text);
+    out.provider = r.provider;
+    out.model = r.model;
+    out.ms = Date.now() - t0;
+    if (!out.ok) out.error = 'The AI answered but not with the expected JSON.';
+  } catch (e) {
+    const ae = e as AiError;
+    out.provider = ae.provider;
+    out.error = String(ae.raw ?? ae.message).slice(0, 300);
+    out.fix = ae.fix;
+  }
+  return out;
+}
 
 export async function designItems(prompt: string, opts: DesignOptions, existing: Set<string>): Promise<DesignResult> {
   const spec = parseSpec(prompt, opts.category ?? null);
@@ -226,6 +362,7 @@ export async function designItems(prompt: string, opts: DesignOptions, existing:
   const rng = mulberry32(hashSeed(`${prompt}:${Date.now()}`));
   const engine = aiEngine();
   const notes: string[] = [...spec.notes];
+  let aiFailed: string | undefined;
   const finish = (raw: Record<string, unknown>[], eng: DesignResult['engine']): DesignResult => {
     const items = raw
       .map((r, i) => cleanDraft(enforceSpec(r, spec, i), o, taken, rng))
@@ -238,17 +375,20 @@ export async function designItems(prompt: string, opts: DesignOptions, existing:
     }
     const misses = items.flatMap((it, i) => specMisses(it, spec, i)).filter((m) => m !== 'price');
     if (misses.length) notes.push(`Couldn’t match: ${[...new Set(misses)].join(', ')}.`);
-    return { engine: eng, items, understood: spec.understood, leftover: spec.leftover, ...(notes.length ? { note: notes.join(' ') } : {}) };
+    return { engine: eng, items, understood: spec.understood, leftover: spec.leftover, ...(notes.length ? { note: notes.join(' ') } : {}), ...(aiFailed ? { aiError: aiFailed } : {}) };
   };
   if (engine !== 'builtin') {
     try {
       const { system, user } = brief(prompt, o, spec);
-      const raw = parseItems(await askAI(engine, system, user));
-      if (raw.length) return finish(raw, engine);
+      const ans = await askAI(system, user);
+      const raw = parseItems(ans.text);
+      if (raw.length) return finish(raw, ans.provider);
       notes.push('The AI reply had no usable items, so the built-in designer made these.');
     } catch (e) {
       console.warn('[ai items]', e);
-      notes.push(`The AI service didn’t answer (${String((e as Error).message ?? e).slice(0, 80)}), so the built-in designer made these.`);
+      const fix = e instanceof AiError ? e.fix : `The AI service couldn’t be reached (${String((e as Error).message ?? e).slice(0, 80)}).`;
+      notes.push(`${fix} The built-in designer made these instead — your stated details are still applied exactly.`);
+      aiFailed = fix;
     }
   }
   return finish(builtinDesign(prompt, o, rng, spec), 'builtin');
@@ -445,18 +585,19 @@ export async function refineItem(cur: ItemDraft, instruction: string): Promise<R
       ]
         .filter(Boolean)
         .join('\n');
-      const text = await askAI(engine, system, user);
+      const ans = await askAI(system, user);
+      const text = ans.text;
       const a = text.indexOf('{');
       const b = text.lastIndexOf('}');
       const j = JSON.parse(text.slice(a, b + 1)) as { item?: Record<string, unknown>; items?: Record<string, unknown>[] };
       const raw = j.item ?? j.items?.[0];
       const rev = raw && cleanRevision(raw, cur, rng);
       const item = rev && locked(rev);
-      if (item) return { engine, item, changes: describeChanges(cur, item) };
+      if (item) return { engine: ans.provider, item, changes: describeChanges(cur, item) };
       note = 'The AI reply wasn’t usable, so the built-in designer made this change.';
     } catch (e) {
       console.warn('[ai refine]', e);
-      note = `The AI service didn’t answer (${String((e as Error).message ?? e).slice(0, 80)}), so the built-in designer made this change.`;
+      note = `${e instanceof AiError ? e.fix : `The AI service couldn’t be reached (${String((e as Error).message ?? e).slice(0, 80)}).`} The built-in designer made this change.`;
     }
   }
   const { raw, understood: heard, note: bnote } = builtinRefine(cur, instruction, rng);

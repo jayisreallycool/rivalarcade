@@ -1,0 +1,70 @@
+// Google Analytics wiring: the tag is on player pages (not the admin console), passes the CSP,
+// and page_view / game events reach the dataLayer. Admin → Analytics + AI connection test render.
+// Run against a test build started with GA_MEASUREMENT_ID=G-TEST12345 and ADMIN_UIDS=p5550009999.
+const { chromium } = require('playwright');
+const { login } = require('./helpers.cjs');
+const URL = process.env.APP_URL || 'http://localhost:3000';
+const ok = (c, m) => {
+  if (!c) throw new Error('✗ ' + m);
+  console.log('  ✓ ' + m);
+};
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const ctx = await b.newContext({ viewport: { width: 430, height: 860 } });
+  await ctx.route(/googletagmanager\.com|google-analytics\.com/, (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body: '/* stub */' }));
+  const p = await ctx.newPage();
+  const csp = [];
+  await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => (window.__csp = [...(window.__csp || []), `${e.violatedDirective} ${e.blockedURI}`])));
+  p.on('pageerror', (e) => csp.push(String(e)));
+  await login(p, URL);
+  const tag = await p.$('script[src*="googletagmanager.com/gtag/js?id=G-TEST12345"]');
+  ok(!!tag, 'GA tag on the site');
+  ok(await p.evaluate(() => typeof window.gtag === 'function' && Array.isArray(window.dataLayer)), 'gtag ready');
+  const events = () => p.evaluate(() => window.dataLayer.map((a) => [a[0], a[1], a[2] && (a[2].page_path || a[2].game_id || '')]));
+  await p.click('[data-testid=nav-leagues], button:has-text("Leagues")').catch(() => {});
+  await p.waitForTimeout(800);
+  let ev = await events();
+  ok(ev.some((e) => e[0] === 'config' && e[1] === 'G-TEST12345'), 'GA4 config sent');
+  ok(ev.some((e) => e[0] === 'config' && e[1] === 'AW-992993721'), 'Google Ads config sent');
+  ok(ev.some((e) => e[0] === 'event' && e[1] === 'page_view' && /^\//.test(e[2])), `page_view for in-app screens (${ev.filter((e) => e[1] === 'page_view').map((e) => e[2]).join(', ')})`);
+  await p.goto(`${URL}/?open=play`);
+  await p.waitForSelector('[data-testid=tile-strike-bowling]', { timeout: 30000 });
+  await p.click('[data-testid=tile-strike-bowling]');
+  await p.click('[data-testid=mode-practice]');
+  await p.waitForTimeout(800);
+  ev = await events();
+  ok(ev.some((e) => e[1] === 'game_start' && e[2] === 'strike-bowling'), 'game_start event');
+  ok(!(await p.evaluate(() => window.__csp || [])).length, `no CSP violations ${JSON.stringify(await p.evaluate(() => window.__csp || []))}`);
+
+  // admin console: not tracked; Analytics + AI test work
+  const a = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  a.on('pageerror', (e) => csp.push(String(e)));
+  await login(a, URL, { phone: '5550009999', name: 'GaAdmin' });
+  await a.goto(`${URL}/admin`);
+  await a.waitForSelector('[data-testid=nav-analytics]', { timeout: 30000 });
+  ok(!(await a.$('script[src*="googletagmanager"]')), 'admin console is not tracked');
+  await a.click('[data-testid=nav-analytics]');
+  await a.waitForSelector('[data-testid=analytics]');
+  ok(/TAG ON · G-TEST12345/.test(await a.innerText('[data-testid=analytics]')), 'Analytics shows the tag is on');
+  ok(/Online now · in app/i.test(await a.innerText('[data-testid=analytics]')), 'live in-app numbers shown');
+  await a.click('[data-testid=ga-setup-open]');
+  await a.waitForSelector('[data-testid=ga-setup]');
+  await a.fill('[data-testid=ga-pid]', '123456789');
+  await a.fill('[data-testid=ga-key]', '{"nope":1}');
+  await a.click('[data-testid=ga-save]');
+  await a.waitForTimeout(800);
+  ok(/service account|service-account|bad_service_account/i.test(await a.innerText('body')), 'bad key rejected with a message');
+  await a.screenshot({ path: 'tests/artifacts/admin-analytics.png', fullPage: true });
+  await a.click('[data-testid=nav-ai]');
+  await a.waitForSelector('[data-testid=ai-test]');
+  await a.click('[data-testid=ai-test]');
+  await a.waitForSelector('[data-testid=ai-banner]', { timeout: 20000 });
+  ok(/No AI key|AI connected|AI not working/.test(await a.innerText('[data-testid=ai-banner]')), 'AI connection test reports status');
+  await a.screenshot({ path: 'tests/artifacts/admin-ai-test.png' });
+  ok(!csp.length, `no page errors ${csp.join(' | ')}`);
+  await b.close();
+  console.log('\nanalytics checks passed');
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

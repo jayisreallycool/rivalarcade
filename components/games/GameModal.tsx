@@ -1,6 +1,7 @@
 'use client';
 
 import { setActivity } from '@/lib/client/presence';
+import { track as gaTrack } from '@/lib/client/analytics';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MatchRecorder, replayVideoEnabled, uploadRecording } from '@/lib/client/recorder';
 import dynamic from 'next/dynamic';
@@ -170,6 +171,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
   // Admin → Live players: which game, which mode, and the live opponent.
   useEffect(() => {
     setActivity({ game: gameId, mode: mode === 'practice' ? 'practice' : String(mode), opp: null });
+    gaTrack('game_start', { game_id: gameId, game_mode: mode === 'practice' ? 'practice' : String(mode) });
     return () => setActivity({ game: null, mode: null, opp: null });
   }, [gameId, mode]);
   useEffect(() => {
@@ -329,6 +331,7 @@ export default function GameModal({ gameId, mode, entry = 0, currency = 'coins',
       if (phase.k !== 'play') return;
       const { runToken, contestId } = phase;
       setPhase({ k: 'submitting', score });
+      gaTrack('game_end', { game_id: gameId, game_mode: String(mode), score });
       const rec = recorder.current;
       recorder.current = null;
       const recording = rec ? await rec.stop() : null;

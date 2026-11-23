@@ -34,6 +34,7 @@ import WinnersTicker from '@/components/ticker/WinnersTicker';
 import AdminSignals from '@/components/AdminSignals';
 import MovieIntro from '@/components/MovieIntro';
 import { setActivity } from '@/lib/client/presence';
+import { setAnalyticsUser, trackPage } from '@/lib/client/analytics';
 import { InstallBanner, useServiceWorker } from '@/components/pwa/InstallApp';
 import { Trophy, Crown, Gamepad2, Gift, CircleUser } from 'lucide-react';
 
@@ -155,6 +156,8 @@ function App() {
 
   // Keep this device's push subscription registered (never prompts).
   const signedIn = !userState.guest && !!userState.session?.uid;
+  const gaUid = signedIn ? (userState.session?.uid ?? null) : null;
+  useEffect(() => setAnalyticsUser(gaUid), [gaUid]);
   useEffect(() => {
     if (signedIn) void syncPush();
   }, [signedIn]);
@@ -171,7 +174,9 @@ function App() {
 
   // What this player is looking at (Admin → Live players).
   useEffect(() => {
-    setActivity({ where: roomCode ? 'live-room' : tab === 'leagues' ? leagueSeg : tab === 'rewards' ? rewardSeg : tab === 'profile' ? profileSeg : tab });
+    const where = roomCode ? 'live-room' : tab === 'leagues' ? leagueSeg : tab === 'rewards' ? rewardSeg : tab === 'profile' ? profileSeg : tab;
+    setActivity({ where });
+    trackPage(`/${tab}${where !== tab ? `/${where}` : ''}`);
   }, [tab, leagueSeg, rewardSeg, profileSeg, roomCode]);
 
   const go = (t: Tab) => {

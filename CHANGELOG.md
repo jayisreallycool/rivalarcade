@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-11-22 — Google Analytics + Google Ads, Analytics console, AI item creator fixes
+
+**Google tag (Analytics 4 + Ads)**
+- **Where it loads:** the Google tag is on every player page, including the under-construction page. It loads with the page's security nonce, and the security policy now allows Google Analytics and Google Ads.
+- **Google Ads:** `AW-992993721` is on by default. Change it with `GOOGLE_ADS_ID` or in Admin → Analytics → Setup; clearing it switches Ads off.
+- **GA4:** turns on as soon as a measurement ID is set with `GA_MEASUREMENT_ID` or in Admin → Analytics → Setup.
+- **Events sent:**
+  - `page_view` for each in-app screen (`/play`, `/leagues/…`, `/shop`…)
+  - `game_start` and `game_end` (game, mode, score)
+  - `login`, and `purchase` for coin packs
+  - the opaque account id as `user_id`, never phone numbers or names
+- The admin console itself is not tracked.
+
+**Admin → Analytics (new page)**
+- **Realtime:** GA active users in the last 30 minutes, per-minute bars, and live countries, pages and events, refreshing every 20 seconds. These sit next to the app's own live numbers: online now, signed in, playing, by game and by country.
+- **Traffic report** (Today, 7, 28 or 90 days): users, new users, sessions, page views, engagement, events, users per day, top pages, sources, countries, devices and top events.
+- **Setup card (owner only):** measurement ID, property ID, Google Ads ID, and a service-account JSON key for the GA Data API. The key is stored server-side, is write-only and is never shown again. Environment variables `GA_PROPERTY_ID` and `GA_SERVICE_ACCOUNT` also work. Clear errors explain what to fix (key rejected, no property access, wrong property ID, quota).
+
+**Fix:** Live players and Analytics no longer crash when a visitor's country can't be detected.
+
+**AI item creator fixes**
+- **Key handling:** keys are cleaned (spaces, quotes, "Bearer ") and recognised by prefix (`sk-ant-` Claude, `sk-` OpenAI, `AIza` Gemini). A key filed under the wrong variable name now still works. `CLAUDE_API_KEY` and `GOOGLE_AI_API_KEY` are accepted, and OpenAI is a new provider.
+- **Fallbacks:** if a model isn't available on your account, the studio falls back through Claude Opus 5.5, Sonnet 5.5, Sonnet 4.5 and 3.7 Sonnet (and similar lists for OpenAI and Gemini). If a model rejects the temperature setting, it retries without it. If one provider fails, it tries the next.
+- **"Test AI connection" button:** shows which keys were found, which provider and model answered, and, if it fails, the provider's exact error with a plain fix (rejected key, no credit, no access, rate-limited, unknown model).
+- **When the AI fails:** the studio shows a red banner with the reason instead of quietly switching to the built-in designer. Everything you stated is still built exactly.
+
 ## 2026-11-22 — Strike Bowling: pick up, spin up, multi-cam, clearer lanes
 
 - **Clearer lighting:** the disco effects are toned down (softer bloom, dimmer spotlights and beams, lighter haze, fewer floor dots). White house lights now run down the lane, and a soft light follows the ball, so the lane, pins and ball always read clearly.

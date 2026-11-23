@@ -164,3 +164,16 @@ New fields are added lazily and older accounts are upgraded on first load (lifet
 - Live rooms poll about once a second rather than using websockets.
 - Leaderboards scan the top 200 by each field — fine at current scale; add aggregated boards past ~50k players.
 - Player retention in Admin is "seen again N+ days after sign-up", from last-seen times — not a full cohort table.
+
+## Google Analytics & Google Ads
+
+The Google tag loads on every player page (not the admin console) with the request's CSP nonce.
+Google Ads `AW-992993721` is built in; GA4 turns on once a measurement ID is set.
+
+1. **Tracking:** set `GA_MEASUREMENT_ID` (or Admin → Analytics → Setup → Measurement ID).
+2. **Dashboard in the admin console:** create a Google Cloud service account, enable the *Google Analytics
+   Data API* in its project, download a JSON key, and add the service-account e-mail as **Viewer**
+   in GA (Admin → Property access management). Paste the key + the numeric Property ID in
+   Admin → Analytics → Setup (or set `GA_SERVICE_ACCOUNT` / `GA_PROPERTY_ID`).
+
+Events: `page_view` (in-app screens), `game_start`, `game_end`, `login`, `purchase`.

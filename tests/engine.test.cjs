@@ -578,6 +578,7 @@ async function play(uid, cid, score, secs = 61) {
   // AI item studio: drafts from a brief, validated, then published to the store
   {
     const AI = require('../.test-build/server/ai-items');
+    const CAT2 = require('../.test-build/server/catalog');
     const CATALOG = require('../.test-build/server/catalog');
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.GEMINI_API_KEY;
@@ -793,8 +794,149 @@ async function play(uid, cid, score, secs = 61) {
   assert.ok(BK.safeEqual('Bearer abc', 'Bearer abc') && !BK.safeEqual('Bearer abd', 'Bearer abc') && !BK.safeEqual('x', 'Bearer abc'));
   ok('guest progress carries to a new account once, capped at 5,000 RC + 2,000 XP, only within a day');
 
+  // ---- AI providers: key detection, clear errors, model fallback (fetch is faked)
+  process.env.ADMIN_UIDS = 'lg,lg2';
+  process.env.MODERATOR_UIDS = 'mod1';
+  {
+    const AI = require('../.test-build/server/ai-items');
+    const CAT2 = require('../.test-build/server/catalog');
+    const realFetch = global.fetch;
+    const calls = [];
+    const reply = (status, json) => ({ status, ok: status < 300, json: async () => json });
+    try {
+      for (const k of ['ANTHROPIC_API_KEY', 'CLAUDE_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'GOOGLE_API_KEY', 'AI_ITEM_MODEL']) delete process.env[k];
+      assert.strictEqual(AI.aiEngine(), 'builtin');
+      const none = await so.adminAiStatus('lg');
+      assert.ok(!none.ok && /No AI key/.test(none.fix), 'no key: says how to add one');
+      await rejects(so.adminAiStatus('mod1'), 'forbidden_role');
+      // an OpenAI key pasted (with quotes + spaces) into ANTHROPIC_API_KEY goes to OpenAI
+      process.env.ANTHROPIC_API_KEY = '  "sk-proj-abcdefghijklmnopqrstuvwxyz0123"  ';
+      assert.strictEqual(AI.aiKeys()[0].provider, 'openai');
+      assert.ok(AI.aiKeys()[0].misfiled && AI.aiKeys()[0].key === 'sk-proj-abcdefghijklmnopqrstuvwxyz0123', 'misfiled key cleaned + recognised');
+      global.fetch = async (url, init) => {
+        calls.push([url, JSON.parse(init.body)]);
+        return reply(200, { choices: [{ message: { content: '{"ok":true}' } }] });
+      };
+      const viaOpenAI = await so.adminAiStatus('lg');
+      assert.ok(viaOpenAI.ok && viaOpenAI.provider === 'openai' && /openai\.com/.test(calls[0][0]), 'misfiled OpenAI key works');
+      // a real Anthropic key that's rejected → plain fix
+      process.env.ANTHROPIC_API_KEY = 'sk-ant-api03-bad';
+      calls.length = 0;
+      global.fetch = async (url, init) => {
+        calls.push([url, JSON.parse(init.body)]);
+        return reply(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+      };
+      const bad = await so.adminAiStatus('lg');
+      assert.ok(!bad.ok && /rejected the API key in ANTHROPIC_API_KEY/.test(bad.fix) && calls.length === 1, `rejected key: clear fix, no pointless retries (${bad.fix})`);
+      // model not on the account → falls back to the next model; temperature rejected → retried without
+      calls.length = 0;
+      global.fetch = async (url, init) => {
+        const b = JSON.parse(init.body);
+        calls.push([url, b]);
+        if (b.model === 'claude-opus-5-5') return reply(404, { error: { type: 'not_found_error', message: 'model: claude-opus-5-5' } });
+        if ('temperature' in b) return reply(400, { error: { message: 'temperature is not supported for this model' } });
+        return reply(200, { content: [{ type: 'text', text: '{"ok":true}' }] });
+      };
+      const fb = await so.adminAiStatus('lg');
+      assert.ok(fb.ok && fb.model === 'claude-sonnet-5-5' && calls.some((c) => !('temperature' in c[1])), `model fallback + temperature retry (${fb.model})`);
+      // no credit → the studio still builds exactly what was asked, and reports why
+      global.fetch = async () => reply(400, { error: { message: 'Your credit balance is too low to access the Anthropic API.' } });
+      const noCredit = await so.adminAiItems('lg2', 'black hoodie with gold trim, epic, call it Night Owl', { count: 1 });
+      assert.ok(noCredit.engine === 'builtin' && /no credit/.test(noCredit.aiError) && noCredit.items[0].name === 'Night Owl' && noCredit.items[0].accentColor === '#f2c14e', 'AI failure: exact build anyway + the reason');
+      // a working AI reply is used, and locked to the request
+      global.fetch = async () => reply(200, { content: [{ type: 'text', text: JSON.stringify({ items: [{ name: 'Wrong', description: 'An item.', category: 'shirt', model: 'shirt_basic_tee', color: '#000000', accentColor: '#ffffff', pattern: 'camo', finish: 'holo', rarity: 'common', cost: 100 }] }) }] });
+      const good = await so.adminAiItems('lg2', 'black hoodie with gold trim, epic, call it Night Owl', { count: 1 });
+      assert.ok(good.engine === 'claude' && !good.aiError && good.items[0].name === 'Night Owl' && good.items[0].rarity === 'epic' && good.items[0].accentColor === '#f2c14e' && /hoodie/i.test(CAT2.BUILT_IN.get(good.items[0].model).name), 'AI reply used + locked to the request');
+    } finally {
+      global.fetch = realFetch;
+      delete process.env.ANTHROPIC_API_KEY;
+    }
+  }
+  // ---- Google Analytics settings (no network: just config + validation + access)
+  {
+    const GA = require('../.test-build/server/ga');
+    GA.clearGaCache();
+    const d0 = await so.adminAnalytics('lg', 7, false);
+    assert.ok(!d0.ga.tag && !d0.ga.data && typeof d0.live.online === 'number', 'analytics: unconfigured + our live numbers');
+    assert.ok(d0.ga.settings.adsId === 'AW-992993721' && d0.ga.settings.source.adsId === 'default', 'Google Ads tag on by default');
+    assert.deepStrictEqual(await GA.gaTagIds(null), { ga: '', ads: 'AW-992993721' });
+    await rejects(so.adminAnalyticsConfig('lg', { adsId: 'GTM-123' }), 'bad_ads_id');
+    await so.adminAnalytics('mod1', 7, true);
+    await rejects(so.adminAnalyticsConfig('mod1', { measurementId: 'G-ABC1234' }), 'forbidden_role');
+    await rejects(so.adminAnalytics('nobody', 7, false), 'forbidden');
+    await rejects(so.adminAnalyticsConfig('lg', { measurementId: 'UA-123' }), 'bad_measurement_id');
+    await rejects(so.adminAnalyticsConfig('lg', { propertyId: 'G-ABC' }), 'bad_property_id');
+    await rejects(so.adminAnalyticsConfig('lg', { serviceAccount: '{"client_email":"x@y.com"}' }), 'bad_service_account');
+    const fakeKey = JSON.stringify({ type: 'service_account', client_email: 'ga-reader@my-proj.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n' });
+    const saved = await so.adminAnalyticsConfig('lg', { measurementId: 'g-abc1234xyz', propertyId: 'properties/123456789', serviceAccount: fakeKey });
+    assert.ok(saved.measurementId === 'G-ABC1234XYZ' && saved.propertyId === '123456789' && saved.clientEmail === 'ga-reader@my-proj.iam.gserviceaccount.com' && saved.source.key === 'console' && !('key' in saved) && !JSON.stringify(saved).includes('PRIVATE'), 'analytics settings saved; key write-only');
+    assert.strictEqual(await GA.gaMeasurementId(store), 'G-ABC1234XYZ', 'tag ID served to pages');
+    process.env.GA_MEASUREMENT_ID = 'G-ENVWINS1';
+    GA.clearGaCache();
+    assert.strictEqual(await GA.gaMeasurementId(store), 'G-ENVWINS1', 'env var wins');
+    delete process.env.GA_MEASUREMENT_ID;
+    // the Data API path end to end, with a real signed JWT and a fake Google
+    {
+      const { generateKeyPairSync, createVerify } = require('node:crypto');
+      const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+      const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+      await so.adminAnalyticsConfig('lg', { serviceAccount: Buffer.from(JSON.stringify({ type: 'service_account', client_email: 'reader@proj.iam.gserviceaccount.com', private_key: pem })).toString('base64') });
+      const realFetch = global.fetch;
+      const seen = [];
+      const row = (dims, mets) => ({ dimensionValues: dims.map((value) => ({ value })), metricValues: mets.map((v) => ({ value: String(v) })) });
+      global.fetch = async (url, init) => {
+        seen.push(String(url));
+        if (String(url).includes('oauth2')) {
+          const jwt = new URLSearchParams(init.body).get('assertion').split('.');
+          const v = createVerify('RSA-SHA256');
+          v.update(`${jwt[0]}.${jwt[1]}`);
+          const okSig = v.verify(publicKey, Buffer.from(jwt[2].replace(/-/g, '+').replace(/_/g, '/'), 'base64'));
+          const claim = JSON.parse(Buffer.from(jwt[1], 'base64').toString());
+          if (!okSig || claim.iss !== 'reader@proj.iam.gserviceaccount.com' || !/analytics\.readonly/.test(claim.scope)) return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
+          return { ok: true, status: 200, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
+        }
+        assert.ok(/properties\/123456789:run/.test(url) && init.headers.authorization === 'Bearer tok');
+        const b = JSON.parse(init.body);
+        const dim = b.dimensions?.[0]?.name;
+        const json = String(url).includes('Realtime')
+          ? !dim ? { rows: [row([], [7])] } : dim === 'minutesAgo' ? { rows: [row(['0'], [3]), row(['5'], [2])] } : dim === 'eventName' ? { rows: [row(['game_start'], [12])] } : { rows: [row(['United States'], [5]), row(['Canada'], [2])] }
+          : !dim ? { rows: [row([], [120, 80, 150, 900, 36000, 4000])] } : dim === 'date' ? { rows: [row(['20261121'], [40, 300]), row(['20261122'], [80, 600])] } : { rows: [row(['/play'], [500, 90])] };
+        return { ok: true, status: 200, json: async () => json };
+      };
+      try {
+        GA.clearGaCache();
+        const dash = await so.adminAnalytics('lg', 28, false);
+        assert.ok(!dash.ga.error, JSON.stringify(dash.ga.error));
+        assert.strictEqual(dash.ga.realtime.active, 7);
+        assert.strictEqual(dash.ga.realtime.byMinute[29], 3);
+        assert.strictEqual(dash.ga.realtime.byMinute[24], 2);
+        assert.deepStrictEqual(dash.ga.realtime.countries[0], { name: 'United States', users: 5 });
+        assert.deepStrictEqual(dash.ga.report.totals, { users: 120, newUsers: 80, sessions: 150, views: 900, engagementSec: 36000, events: 4000 });
+        assert.strictEqual(dash.ga.report.daily.length, 2);
+        assert.deepStrictEqual(dash.ga.report.pages[0], { name: '/play', views: 500, users: 90 });
+        const n0 = seen.length;
+        await so.adminAnalytics('lg', 28, true);
+        assert.strictEqual(seen.length, n0, 'realtime cached for 20 s (no extra Google calls)');
+        // no access → plain fix
+        GA.clearGaCache();
+        global.fetch = async (url) => (String(url).includes('oauth2') ? { ok: true, status: 200, json: async () => ({ access_token: 'tok', expires_in: 3600 }) } : { ok: false, status: 403, json: async () => ({ error: { message: 'User does not have sufficient permissions for this property.' } }) });
+        const denied = await so.adminAnalytics('lg', 7, false);
+        assert.ok(denied.ga.error.kind === 'permission' && /Viewer/.test(denied.ga.error.fix), 'no property access → tells you to add the service account as Viewer');
+      } finally {
+        global.fetch = realFetch;
+      }
+    }
+    const cleared = await so.adminAnalyticsConfig('lg', { clearKey: true });
+    assert.ok(cleared.source.key === 'none' && cleared.adsId === 'AW-992993721', 'key removed; Ads kept');
+    const adsOff = await so.adminAnalyticsConfig('lg', { adsId: '' });
+    assert.ok(adsOff.adsId === '' && (await GA.gaTagIds(store)).ads === '', 'Ads can be switched off');
+    await so.adminAnalyticsConfig('lg', { adsId: 'aw-992993721' });
+    GA.clearGaCache();
+  }
+  delete process.env.MODERATOR_UIDS;
+
   delete process.env.ADMIN_UIDS;
-  ok('reports, admin role checks, suspend/restore, coin adjustment, audit log');
+  ok('reports, admin role checks, suspend/restore, coin adjustment, audit log, AI provider errors, analytics settings');
   ok('immutable result records; moderation queue; manual flags; leaderboard holds');
 
   // boards

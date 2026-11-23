@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { LayoutDashboard, Users, ShieldAlert, ShoppingBag, BarChart3, Coins, Megaphone, ScrollText, Lock, RefreshCw, Activity, ArrowLeft, LogOut, Download, Radio, Sparkles } from 'lucide-react';
+import { LayoutDashboard, Users, ShieldAlert, ShoppingBag, BarChart3, Coins, Megaphone, ScrollText, Lock, RefreshCw, Activity, ArrowLeft, LogOut, Download, Radio, Sparkles, LineChart } from 'lucide-react';
 import { useUserStore, userStore, errorText, ApiError } from '@/lib/user-store';
 import { RARITY, RARITY_ORDER, SHOP_ITEMS, findItem } from '@/lib/cosmetics-catalog';
 import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
@@ -14,13 +14,15 @@ import ItemsPanel from './ItemsPanel';
 import InsightsPanel from './InsightsPanel';
 import LivePanel from './LivePanel';
 import AiStudioPanel from './AiStudioPanel';
+import AnalyticsPanel from './AnalyticsPanel';
 import { AuditPanel, BroadcastPanel, EconomyPanel, ModerationPanel, SecurityPanel } from './panels';
 
-type Page = 'dashboard' | 'insights' | 'live' | 'ai' | 'players' | 'moderation' | 'items' | 'sales' | 'economy' | 'broadcast' | 'audit' | 'security';
+type Page = 'dashboard' | 'insights' | 'analytics' | 'live' | 'ai' | 'players' | 'moderation' | 'items' | 'sales' | 'economy' | 'broadcast' | 'audit' | 'security';
 type Me = { uid: string; role: 'owner' | 'moderator'; sessionAgeMs: number; sessionLeftMs: number; ip: string | null };
 
 const NAV: { id: Page; label: string; icon: React.ElementType; owner?: boolean; group: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+  { id: 'analytics', label: 'Analytics (Google)', icon: LineChart, group: 'Overview' },
   { id: 'insights', label: 'Insights & errors', icon: Activity, group: 'Overview' },
   { id: 'live', label: 'Live players', icon: Radio, group: 'Community' },
   { id: 'players', label: 'Players', icon: Users, group: 'Community' },
@@ -174,6 +176,7 @@ function Shell() {
           {current.id === 'insights' && <InsightsPanel owner={owner} />}
           {current.id === 'live' && <LivePanel onOpenPlayer={openPlayer} />}
           {current.id === 'ai' && <AiStudioPanel />}
+          {current.id === 'analytics' && <AnalyticsPanel owner={owner} />}
           {current.id === 'players' && <PlayersPanel owner={owner} openUid={openUid} />}
           {current.id === 'moderation' && <ModerationPanel onOpenPlayer={openPlayer} />}
           {current.id === 'items' && <ItemsPanel owner={owner} />}

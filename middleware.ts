@@ -31,8 +31,8 @@ export async function middleware(req: NextRequest) {
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
     "media-src 'self' data: blob: https://*.public.blob.vercel-storage.com",
-    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.google.com https://*.firebaseapp.com https://www.recaptcha.net",
-    "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://www.recaptcha.net https://accounts.google.com",
+    "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://*.doubleclick.net https://www.google.com https://google.com https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.google.com https://*.firebaseapp.com https://www.recaptcha.net",
+    "frame-src 'self' https://td.doubleclick.net https://www.googletagmanager.com https://*.firebaseapp.com https://www.google.com https://www.recaptcha.net https://accounts.google.com",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",
@@ -46,6 +46,9 @@ export async function middleware(req: NextRequest) {
   const headers = new Headers(req.headers);
   headers.set('x-nonce', nonce);
   headers.set('content-security-policy', csp);
+  // The admin console isn't tracked by Google Analytics (header is set here only, never trusted from outside).
+  headers.delete('x-ra-admin');
+  if (path === '/admin' || path.startsWith('/admin/')) headers.set('x-ra-admin', '1');
   const showConstruction = closed && path !== '/maintenance';
   const res = showConstruction ? NextResponse.rewrite(new URL('/maintenance', req.url), { request: { headers } }) : NextResponse.next({ request: { headers } });
   res.headers.set('Content-Security-Policy', csp);

@@ -8,7 +8,8 @@ import { BUILT_IN, CATEGORIES, RARITIES, cleanCatalogEdit, invalidateCatalog, lo
 import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
 import { liveSessions, onlineCount, signalSessions } from './presence';
-import { designItems, refineItem, type DesignOptions, type ItemDraft } from './ai-items';
+import { aiStatus, designItems, refineItem, type DesignOptions, type ItemDraft } from './ai-items';
+import { ADS_RE, checkServiceAccount, gaDashboard, gaSettings, MEASUREMENT_RE, PROPERTY_RE, saveGaSettings } from './ga';
 import type { CosmeticCategory, Rarity } from '../avatar-types';
 import { insights, resolveError } from './insights';
 import { redeemReferral, referralInfo } from './referrals';
@@ -29,6 +30,7 @@ import { ECONOMY } from '../economy';
  */
 
 type Pub = ReturnType<typeof publicView>;
+const AI_STATUS_CALLS = new Map<string, number[]>();
 const AI_CALLS = new Map<string, number[]>();
 type FriendStatus = 'pending_out' | 'pending_in' | 'friends' | 'blocked';
 interface FriendDoc {
@@ -627,6 +629,66 @@ export class Social {
   }
 
   /** AI item studio: revise one draft from a change request ("darker, add flames, legendary"). */
+  /** Owner: which AI keys are set, and does a real request work? (shows the provider's exact error + fix) */
+  async adminAiStatus(uid: string) {
+    this.admin(uid, 'owner');
+    const t = Date.now();
+    const recent = (AI_STATUS_CALLS.get(uid) ?? []).filter((x) => x > t - 60_000);
+    if (recent.length >= 10) fail('rate_limited', 429);
+    recent.push(t);
+    AI_STATUS_CALLS.set(uid, recent);
+    return await aiStatus();
+  }
+
+  /** Google Analytics dashboard (realtime + reports) next to our own live presence numbers. */
+  async adminAnalytics(uid: string, days: number, realtimeOnly: boolean) {
+    this.admin(uid);
+    const d = [1, 7, 28, 90].includes(days) ? days : 7;
+    const [ga, live] = await Promise.all([gaDashboard(this.store, d, { realtimeOnly }), liveSessions(this.store, this.now)]);
+    const byGame: Record<string, number> = {};
+    const byCountry: Record<string, number> = {};
+    let inGame = 0;
+    for (const r of live) {
+      if (r.game) {
+        inGame++;
+        byGame[r.game] = (byGame[r.game] ?? 0) + 1;
+      }
+      const c = r.country ?? '??';
+      byCountry[c] = (byCountry[c] ?? 0) + 1;
+    }
+    return { ga, live: { now: this.now, online: live.length, signedIn: live.filter((r) => r.uid).length, inGame, byGame, byCountry } };
+  }
+
+  /** Owner: save the GA measurement ID / property ID / service-account key (key is write-only). */
+  async adminAnalyticsConfig(uid: string, a: { measurementId?: unknown; propertyId?: unknown; adsId?: unknown; serviceAccount?: unknown; clearKey?: unknown }) {
+    this.admin(uid, 'owner');
+    const patch: { measurementId?: string; propertyId?: string; adsId?: string; serviceAccount?: string | null } = {};
+    if (typeof a.adsId === 'string') {
+      const ads = a.adsId.trim().toUpperCase();
+      if (ads && !ADS_RE.test(ads)) fail('bad_ads_id');
+      patch.adsId = ads;
+    }
+    if (typeof a.measurementId === 'string') {
+      const m = a.measurementId.trim().toUpperCase();
+      if (m && !MEASUREMENT_RE.test(m)) fail('bad_measurement_id');
+      patch.measurementId = m;
+    }
+    if (typeof a.propertyId === 'string') {
+      const pid = a.propertyId.trim().replace(/^properties\//, '');
+      if (pid && !PROPERTY_RE.test(pid)) fail('bad_property_id');
+      patch.propertyId = pid;
+    }
+    if (a.clearKey === true) patch.serviceAccount = null;
+    else if (typeof a.serviceAccount === 'string' && a.serviceAccount.trim()) {
+      const raw = a.serviceAccount.trim().slice(0, 8000);
+      if (checkServiceAccount(raw)) fail('bad_service_account');
+      patch.serviceAccount = raw;
+    }
+    await saveGaSettings(this.store, uid, patch, this.now);
+    await this.store.run(async (tx) => this.audit(tx, uid, 'analytics_config', 'google-analytics', { measurementId: patch.measurementId ?? null, propertyId: patch.propertyId ?? null, adsId: patch.adsId ?? null, key: patch.serviceAccount === null ? 'cleared' : patch.serviceAccount ? 'set' : 'kept' }));
+    return await gaSettings(this.store);
+  }
+
   async adminAiRefine(uid: string, draft: Record<string, unknown>, instruction: string) {
     this.admin(uid, 'owner');
     const ins = instruction.trim();
@@ -1051,6 +1113,12 @@ export async function socialDispatch(eng: Engine, uid: string, fn: string, args:
     }
     case 'adminPlayers':
       return await so.adminPlayers(uid, typeof args.sort === 'string' ? args.sort : 'active', Number(args.page) || 0);
+    case 'adminAiStatus':
+      return await so.adminAiStatus(uid);
+    case 'adminAnalytics':
+      return await so.adminAnalytics(uid, Number(args.days) || 7, args.realtimeOnly === true);
+    case 'adminAnalyticsConfig':
+      return await so.adminAnalyticsConfig(uid, args);
     case 'adminAiRefine':
       return await so.adminAiRefine(uid, (args.draft && typeof args.draft === 'object' ? args.draft : {}) as Record<string, unknown>, s(args.instruction, 'instruction', 300));
     case 'adminAiItems': {

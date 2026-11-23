@@ -35,7 +35,15 @@ export const flag = (cc: string | null) => (cc && /^[A-Z]{2}$/.test(cc) ? String
 const regionName = (() => {
   try {
     const d = new Intl.DisplayNames(['en'], { type: 'region' });
-    return (cc: string | null) => (cc ? (d.of(cc) ?? cc) : 'Unknown');
+    // Never throws: unknown or odd codes ("??", "XX", "T1") fall back to the code itself.
+    return (cc: string | null) => {
+      if (!cc || !/^[A-Za-z]{2}$/.test(cc)) return cc && cc !== '??' ? cc : 'Unknown';
+      try {
+        return d.of(cc.toUpperCase()) ?? cc;
+      } catch {
+        return cc;
+      }
+    };
   } catch {
     return (cc: string | null) => cc ?? 'Unknown';
   }

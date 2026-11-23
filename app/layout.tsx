@@ -3,6 +3,24 @@ import '@fontsource/lilita-one/400.css';
 import '@fontsource-variable/nunito';
 import './globals.css';
 import { headers } from 'next/headers';
+import { gaTagIds } from '@/lib/server/ga';
+import { engine } from '@/lib/server/backend';
+
+/** Google tag IDs (GA4 + Ads), never slowing the page by more than ~300 ms. */
+async function tagIds(): Promise<string[]> {
+  try {
+    let store = null;
+    try {
+      store = engine().store;
+    } catch {
+      store = null;
+    }
+    const t = await Promise.race([gaTagIds(store), gaTagIds(null).then((v) => new Promise<typeof v>((r) => setTimeout(() => r(v), 300)))]);
+    return [t.ga, t.ads].filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 import { SITE_URL } from '@/lib/site';
 import Insights from '@/components/insights/Insights';
 
@@ -43,7 +61,10 @@ export const viewport: Viewport = {
 export default async function RootLayout({children}: {children: React.ReactNode}) {
   // Reading the request makes every page render per request, so each gets middleware.ts's
   // fresh CSP nonce (Next.js applies it to its own scripts).
-  const nonce = (await headers()).get('x-nonce') ?? undefined;
+  const h = await headers();
+  const nonce = h.get('x-nonce') ?? undefined;
+  // Google tag: Analytics 4 + Google Ads (env vars or Admin → Analytics). Not on the admin console.
+  const tags = h.get('x-ra-admin') ? [] : await tagIds();
   return (
     <html lang="en" className="dark bg-[#07070a] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black">
       <body suppressHydrationWarning className="min-h-screen bg-[#07070a] overflow-x-hidden font-sans">
@@ -64,6 +85,17 @@ export default async function RootLayout({children}: {children: React.ReactNode}
             }),
           }}
         />
+        {tags.length > 0 && (
+          <>
+            <script nonce={nonce} async src={`https://www.googletagmanager.com/gtag/js?id=${tags[0]}`} />
+            <script
+              nonce={nonce}
+              dangerouslySetInnerHTML={{
+                __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}window.gtag=gtag;gtag('js',new Date());${tags.map((id) => `gtag('config',${JSON.stringify(id)});`).join('')}`,
+              }}
+            />
+          </>
+        )}
         {children}
         <Insights vercel={!!process.env.VERCEL} />
       </body>

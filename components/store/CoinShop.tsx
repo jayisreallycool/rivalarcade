@@ -1,5 +1,7 @@
 'use client';
 
+import { track as gaTrack } from '@/lib/client/analytics';
+
 import React, { useEffect, useState } from 'react';
 import { X, Loader2, Zap, Shield, Sparkles, Lock, Plus } from 'lucide-react';
 import { userStore, useUserStore, errorText } from '@/lib/user-store';
@@ -90,6 +92,7 @@ export default function CoinShop() {
         const r = await userStore.call<{ status: string; coins?: number; item?: string | null }>('coinPackStatus', { session });
         if (r.status === 'paid') {
           setDone({ coins: r.coins ?? 0, item: r.item ?? null });
+          gaTrack('purchase', { transaction_id: session, currency: 'USD', items: [{ item_name: 'Rival Coins', quantity: r.coins ?? 0 }] });
           void userStore.refresh();
           return;
         }

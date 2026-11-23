@@ -39,6 +39,7 @@ export const adminUids = () => ({ owners: list(process.env.ADMIN_UIDS), moderato
 /** Calls a moderator may make. Anything else starting with "admin" is owner-only. */
 const MODERATOR_FNS = new Set([
   'adminMe',
+  'adminAnalytics',
   'adminOverview',
   'adminSearch',
   'adminUser',
@@ -61,6 +62,7 @@ const MODERATOR_FNS = new Set([
 /** Read-only calls (everything else counts against the change limit). */
 const READ_FNS = new Set([
   'adminMe',
+  'adminAnalytics',
   'adminOverview',
   'adminSearch',
   'adminUser',

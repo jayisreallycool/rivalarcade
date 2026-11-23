@@ -176,7 +176,7 @@ async function accessToken(key: SaKey): Promise<string> {
 
 export class GaError extends Error {
   constructor(
-    public kind: 'auth' | 'permission' | 'property' | 'quota' | 'other',
+    public kind: 'auth' | 'permission' | 'api_disabled' | 'property' | 'quota' | 'other',
     msg: string,
   ) {
     super(msg);
@@ -200,7 +200,7 @@ async function call(key: SaKey, propertyId: string, method: 'runRealtimeReport' 
   const j = (await r.json().catch(() => ({}))) as ReportRes & { error?: { message?: string; status?: string } };
   if (!r.ok) {
     const m = j.error?.message ?? `ga_${r.status}`;
-    const kind = r.status === 403 ? 'permission' : r.status === 404 || /property/i.test(m) ? 'property' : r.status === 429 ? 'quota' : r.status === 401 ? 'auth' : 'other';
+    const kind = /has not been used in project|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(m) ? 'api_disabled' : r.status === 403 ? 'permission' : r.status === 404 || /property/i.test(m) ? 'property' : r.status === 429 ? 'quota' : r.status === 401 ? 'auth' : 'other';
     throw new GaError(kind, m);
   }
   return j;
@@ -293,6 +293,7 @@ async function report(key: SaKey, prop: string, days: number): Promise<GaReport>
 }
 
 const FIX: Record<GaError['kind'], string> = {
+  api_disabled: 'The Google Analytics Data API is turned off in the service account’s Google Cloud project. Open the link below, click Enable, wait 2–5 minutes, then refresh.',
   auth: 'Google rejected the service-account key. Paste a fresh JSON key (IAM → Service accounts → Keys → Add key → JSON).',
   permission: 'The service account has no access to this property. In GA: Admin → Property access management → + → add the service-account e-mail as Viewer.',
   property: 'Property not found. Use the numeric Property ID from GA Admin → Property details (not the G- measurement ID). Also enable the "Google Analytics Data API" in the service account’s Google Cloud project.',
@@ -306,7 +307,7 @@ export interface GaDashboard {
   data: boolean;
   realtime?: GaRealtime;
   report?: GaReport;
-  error?: { kind: GaError['kind']; message: string; fix: string };
+  error?: { kind: GaError['kind']; message: string; fix: string; link?: string };
 }
 
 /** Everything the admin Analytics page shows. Realtime is cached 20 s, reports 5 min. */
@@ -320,7 +321,9 @@ export async function gaDashboard(store: Store, days: number, opts: { realtimeOn
     if (!opts.realtimeOnly) out.report = await cached(`rep:${s.propertyId}:${days}`, 300_000, () => report(key, s.propertyId, days));
   } catch (e) {
     const kind = e instanceof GaError ? e.kind : 'other';
-    out.error = { kind, message: String((e as Error).message ?? e).slice(0, 300), fix: FIX[kind] };
+    const message = String((e as Error).message ?? e).slice(0, 400);
+    const proj = /project[ =](\d{6,})/.exec(message)?.[1];
+    out.error = { kind, message, fix: FIX[kind], ...(kind === 'api_disabled' ? { link: `https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com${proj ? `?project=${proj}` : ''}` } : {}) };
   }
   return out;
 }

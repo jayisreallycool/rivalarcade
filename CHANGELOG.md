@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-23 — Analytics: clearer "API turned off" message
+
+- When the Google Analytics Data API is disabled in the service account's Cloud project, Admin → Analytics now says exactly that and gives an **Enable the Google Analytics Data API** button that opens the right project. Before, it showed the generic "no access to this property" message.
+
 ## 2026-11-22 — Google Analytics: proof it's working
 
 - **Live tag check:** every visitor's browser now reports once per session, about 8 seconds after loading any page (including the under-construction page). It reports whether Google's tag (`G-546HXFX1TY`) loaded and whether data went out to Google Analytics. Admin → Analytics shows "Is the tag working?" with a clear status (WORKING / LOADED · NO DATA YET / BLOCKED / WAITING FOR VISITS), the share of visits that loaded the tag and sent data, the number blocked (usually ad blockers), how many were on the lock page, and a 24-hour chart. No personal data is sent.

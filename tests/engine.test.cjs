@@ -922,6 +922,10 @@ async function play(uid, cid, score, secs = 61) {
         global.fetch = async (url) => (String(url).includes('oauth2') ? { ok: true, status: 200, json: async () => ({ access_token: 'tok', expires_in: 3600 }) } : { ok: false, status: 403, json: async () => ({ error: { message: 'User does not have sufficient permissions for this property.' } }) });
         const denied = await so.adminAnalytics('lg', 7, false);
         assert.ok(denied.ga.error.kind === 'permission' && /Viewer/.test(denied.ga.error.fix), 'no property access → tells you to add the service account as Viewer');
+        GA.clearGaCache();
+        global.fetch = async (url) => (String(url).includes('oauth2') ? { ok: true, status: 200, json: async () => ({ access_token: 'tok', expires_in: 3600 }) } : { ok: false, status: 403, json: async () => ({ error: { status: 'PERMISSION_DENIED', message: 'Google Analytics Data API has not been used in project 501777083388 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/analyticsdata.googleapis.com/overview?project=501777083388 then retry.' } }) });
+        const off = await so.adminAnalytics('lg', 7, false);
+        assert.ok(off.ga.error.kind === 'api_disabled' && /turned off/.test(off.ga.error.fix) && off.ga.error.link.endsWith('?project=501777083388'), 'API turned off → says so, with an Enable link for that project');
       } finally {
         global.fetch = realFetch;
       }

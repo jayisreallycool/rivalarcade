@@ -24,7 +24,7 @@ interface Dash {
       devices: List;
       events: { name: string; count: number }[];
     };
-    error?: { kind: string; message: string; fix: string };
+    error?: { kind: string; message: string; fix: string; link?: string };
   };
   health: { hours: Health[]; lastHour: Health; day: Omit<Health, 'hour'> };
   live: { now: number; online: number; signedIn: number; inGame: number; byGame: Record<string, number>; byCountry: Record<string, number> };
@@ -116,6 +116,11 @@ export default function AnalyticsPanel({ owner }: { owner: boolean }) {
           {ga.error && (
             <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 p-3 text-rose-100" data-testid="ga-error">
               <p className="font-black">{ga.error.fix}</p>
+              {ga.error.link && (
+                <a href={ga.error.link} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-rose-400 text-black text-xs font-black" data-testid="ga-fix-link">
+                  Enable the Google Analytics Data API <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
               <p className="mt-1 text-[11px] text-rose-200/70 font-mono break-all">{ga.error.message}</p>
             </div>
           )}

@@ -11,7 +11,9 @@ const ok = (c, m) => {
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const ctx = await b.newContext({ viewport: { width: 430, height: 860 } });
-  await ctx.route(/googletagmanager\.com|google-analytics\.com/, (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body: '/* stub */' }));
+  // stand-in for Google's tag: it loads, defines google_tag_manager, and sends one hit to GA
+  await ctx.route(/googletagmanager\.com\/gtm\.js/, (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body: "window.google_tag_manager={}; fetch('https://region1.google-analytics.com/g/collect?v=2&tid=G-TEST12345&en=page_view',{method:'POST',mode:'no-cors'});" }));
+  await ctx.route(/google-analytics\.com/, (r) => r.fulfill({ status: 204, body: '' }));
   const p = await ctx.newPage();
   const csp = [];
   await p.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => (window.__csp = [...(window.__csp || []), `${e.violatedDirective} ${e.blockedURI}`])));
@@ -34,6 +36,12 @@ const ok = (c, m) => {
   await p.waitForTimeout(800);
   ev = await events();
   ok(ev.some((e) => e[1] === 'game_start' && e[2] === 'strike-bowling'), 'game_start event');
+  // the browser's tag check reaches the server
+  const hp = p.waitForRequest((r) => r.url().includes('/api/tag-health') && r.method() === 'POST', { timeout: 15000 });
+  await p.goto(`${URL}/?open=play`);
+  const hr = await hp;
+  const rep = JSON.parse(hr.postData() || '{}');
+  ok(rep.loaded === true && rep.sent === true, `browser reports: tag loaded + data sent to Google (${hr.postData()})`);
   ok(!(await p.evaluate(() => window.__csp || [])).length, `no CSP violations ${JSON.stringify(await p.evaluate(() => window.__csp || []))}`);
 
   // admin console: not tracked; Analytics + AI test work
@@ -46,6 +54,9 @@ const ok = (c, m) => {
   await a.click('[data-testid=nav-analytics]');
   await a.waitForSelector('[data-testid=analytics]');
   ok(/TAG ON · G-TEST12345/i.test(await a.innerText('[data-testid=analytics]')), 'Analytics shows the tag is on');
+  await a.waitForSelector('[data-testid=tag-check]');
+  ok(/WORKING/.test(await a.innerText('[data-testid=tag-check]').then(() => a.innerText('[data-testid=analytics]'))), 'Analytics says the tag is WORKING (from real browser reports)');
+  ok(Number(await a.innerText('[data-testid=tag-loads]')) >= 1 && /100%/.test(await a.innerText('[data-testid=tag-sent]')), 'visits checked + data-sent rate shown');
   ok(/Online now · in app/i.test(await a.innerText('[data-testid=analytics]')), 'live in-app numbers shown');
   await a.click('[data-testid=ga-setup-open]');
   await a.waitForSelector('[data-testid=ga-setup]');

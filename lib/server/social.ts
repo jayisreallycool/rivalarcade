@@ -9,7 +9,7 @@ import { adminRole, adminUids, DENIED, SESSION_HOURS } from './admin-security';
 import { RARITY } from '../cosmetics-catalog';
 import { liveSessions, onlineCount, signalSessions } from './presence';
 import { aiStatus, designItems, refineItem, type DesignOptions, type ItemDraft } from './ai-items';
-import { ADS_RE, checkServiceAccount, gaDashboard, gaSettings, MEASUREMENT_RE, PROPERTY_RE, saveGaSettings } from './ga';
+import { ADS_RE, checkServiceAccount, gaDashboard, gaSettings, MEASUREMENT_RE, PROPERTY_RE, saveGaSettings, tagHealth } from './ga';
 import type { CosmeticCategory, Rarity } from '../avatar-types';
 import { insights, resolveError } from './insights';
 import { redeemReferral, referralInfo } from './referrals';
@@ -644,7 +644,7 @@ export class Social {
   async adminAnalytics(uid: string, days: number, realtimeOnly: boolean) {
     this.admin(uid);
     const d = [1, 7, 28, 90].includes(days) ? days : 7;
-    const [ga, live] = await Promise.all([gaDashboard(this.store, d, { realtimeOnly }), liveSessions(this.store, this.now)]);
+    const [ga, live, health] = await Promise.all([gaDashboard(this.store, d, { realtimeOnly }), liveSessions(this.store, this.now), tagHealth(this.store, this.now)]);
     const byGame: Record<string, number> = {};
     const byCountry: Record<string, number> = {};
     let inGame = 0;
@@ -656,7 +656,7 @@ export class Social {
       const c = r.country ?? '??';
       byCountry[c] = (byCountry[c] ?? 0) + 1;
     }
-    return { ga, live: { now: this.now, online: live.length, signedIn: live.filter((r) => r.uid).length, inGame, byGame, byCountry } };
+    return { ga, health, live: { now: this.now, online: live.length, signedIn: live.filter((r) => r.uid).length, inGame, byGame, byCountry } };
   }
 
   /** Owner: save the GA measurement ID / property ID / service-account key (key is write-only). */

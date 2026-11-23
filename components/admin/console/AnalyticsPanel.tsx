@@ -7,6 +7,7 @@ import { api, Btn, Card, Empty, Field, inputCls, n, Pill, Spinner, Stat, useCons
 import { countryName, flag } from './LivePanel';
 
 type List = { name: string; users: number }[];
+type Health = { hour: string; loads: number; loaded: number; sent: number; lock: number };
 interface Dash {
   ga: {
     settings: { measurementId: string; adsId: string; propertyId: string; clientEmail: string; source: { measurementId: string; adsId: string; propertyId: string; key: string } };
@@ -25,6 +26,7 @@ interface Dash {
     };
     error?: { kind: string; message: string; fix: string };
   };
+  health: { hours: Health[]; lastHour: Health; day: Omit<Health, 'hour'> };
   live: { now: number; online: number; signedIn: number; inGame: number; byGame: Record<string, number>; byCountry: Record<string, number> };
 }
 
@@ -121,6 +123,8 @@ export default function AnalyticsPanel({ owner }: { owner: boolean }) {
         </div>
         {(setup || (owner && needsSetup)) && owner && <Setup d={d} onSaved={() => void load()} />}
       </Card>
+
+      <TagCheck h={d.health} id={ga.settings.measurementId} />
 
       {/* realtime */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -328,5 +332,63 @@ function Setup({ d, onSaved }: { d: Dash; onSaved: () => void }) {
       </div>
       <p className="text-[11px] text-white/40">The measurement ID starts tracking right away (new page loads pick it up within a minute). Reports need the property ID and the service-account key.</p>
     </div>
+  );
+}
+
+/** Live proof from visitors' browsers: did Google's tag load, and did data reach Google? */
+function TagCheck({ h, id }: { h: Dash['health']; id: string }) {
+  const day = h.day;
+  const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+  const status = !id ? { t: 'TAG OFF', c: '#71717a', m: 'No Google tag is installed.' } : day.loads === 0 ? { t: 'WAITING FOR VISITS', c: '#a1a1aa', m: 'No visitor reports in the last 24 h yet. Open the site in a normal browser tab (ad blockers off) — a report arrives ~8 s later.' } : day.sent > 0 ? { t: 'WORKING', c: '#4ade80', m: `Google Analytics is receiving data from real visitors' browsers.` } : day.loaded > 0 ? { t: 'LOADED · NO DATA YET', c: '#fbbf24', m: 'The tag loads, but no hits to Google were seen. New GA streams can take a while; check the stream is for this site.' } : { t: 'BLOCKED', c: '#f87171', m: 'Browsers report the tag did not load (ad blockers, privacy browsers, or a network block).' };
+  const max = Math.max(1, ...h.hours.map((x) => x.loads));
+  return (
+    <Card
+      title={
+        <span className="inline-flex items-center gap-2">
+          Is the tag working? <Pill color={status.c}>{status.t}</Pill>
+        </span>
+      }
+    >
+      <div className="grid md:grid-cols-[1fr_1.4fr] gap-4" data-testid="tag-check">
+        <div className="space-y-2">
+          <p className="text-xs text-white/60">{status.m}</p>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-white/[0.04] p-2">
+              <div className="text-lg font-black text-white tabular-nums" data-testid="tag-loads">{n(day.loads)}</div>
+              <div className="text-[10px] text-white/45">visits checked · 24 h</div>
+            </div>
+            <div className="rounded-xl bg-white/[0.04] p-2">
+              <div className="text-lg font-black text-emerald-300 tabular-nums">{pct(day.loaded, day.loads)}%</div>
+              <div className="text-[10px] text-white/45">tag loaded</div>
+            </div>
+            <div className="rounded-xl bg-white/[0.04] p-2">
+              <div className="text-lg font-black text-cyan-300 tabular-nums" data-testid="tag-sent">{pct(day.sent, day.loads)}%</div>
+              <div className="text-[10px] text-white/45">data sent to Google</div>
+            </div>
+          </div>
+          <p className="text-[10px] text-white/35">
+            {n(day.lock)} of these were on the under-construction page · {n(day.loads - day.loaded)} blocked (usually ad blockers, which hide visits from Google). Each browser reports once per session.
+          </p>
+        </div>
+        <div>
+          <div className="flex items-end gap-[3px] h-24">
+            {h.hours.map((x) => (
+              <div key={x.hour} className="flex-1 flex flex-col justify-end h-full" title={`${x.hour.slice(11)}:00 UTC — ${x.loads} visits, ${x.loaded} tag loaded, ${x.sent} sent`}>
+                <div className="w-full rounded-t bg-rose-400/50" style={{ height: `${((x.loads - x.loaded) / max) * 100}%` }} />
+                <div className="w-full bg-amber-300/60" style={{ height: `${((x.loaded - x.sent) / max) * 100}%` }} />
+                <div className="w-full bg-emerald-400" style={{ height: `${(x.sent / max) * 100}%`, minHeight: x.loads ? 2 : 0 }} />
+              </div>
+            ))}
+          </div>
+          <div className="mt-1 flex justify-between text-[9px] text-white/35">
+            <span>24 h ago</span>
+            <span>
+              <span className="text-emerald-300">■</span> sent to Google · <span className="text-amber-200">■</span> loaded only · <span className="text-rose-300">■</span> blocked
+            </span>
+            <span>now</span>
+          </div>
+        </div>
+      </div>
+    </Card>
   );
 }

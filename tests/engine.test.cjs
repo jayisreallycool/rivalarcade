@@ -926,6 +926,18 @@ async function play(uid, cid, score, secs = 61) {
         global.fetch = realFetch;
       }
     }
+    // tag health: browsers' reports counted per hour, shown in the dashboard
+    {
+      const t = Date.UTC(2026, 10, 22, 21, 30);
+      await GA.recordTagHealth(store, { loaded: true, sent: true, page: '/' }, t);
+      await GA.recordTagHealth(store, { loaded: true, sent: false, page: '/maintenance' }, t + 60_000);
+      await GA.recordTagHealth(store, { loaded: false, sent: false, page: '/' }, t + 120_000);
+      await GA.recordTagHealth(store, { loaded: true, sent: true, page: '/' }, t - 3_600_000 * 3);
+      const th = await GA.tagHealth(store, t + 600_000);
+      assert.deepStrictEqual(th.lastHour, { hour: '2026-11-22T21', loads: 3, loaded: 2, sent: 1, lock: 1 });
+      assert.deepStrictEqual(th.day, { loads: 4, loaded: 3, sent: 2, lock: 1 });
+      assert.strictEqual(th.hours.length, 24);
+    }
     const cleared = await so.adminAnalyticsConfig('lg', { clearKey: true });
     assert.ok(cleared.source.key === 'none' && cleared.adsId === 'AW-992993721', 'key removed; Ads kept');
     const adsOff = await so.adminAnalyticsConfig('lg', { adsId: '' });

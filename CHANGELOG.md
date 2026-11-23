@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-22 — Google Analytics: proof it's working
+
+- **Live tag check:** every visitor's browser now reports once per session, about 8 seconds after loading any page (including the under-construction page). It reports whether Google's tag (`G-546HXFX1TY`) loaded and whether data went out to Google Analytics. Admin → Analytics shows "Is the tag working?" with a clear status (WORKING / LOADED · NO DATA YET / BLOCKED / WAITING FOR VISITS), the share of visits that loaded the tag and sent data, the number blocked (usually ad blockers), how many were on the lock page, and a 24-hour chart. No personal data is sent.
+- **Tag:** Google's snippet, unchanged, in `<head>`, exactly one Google tag per page. A preconnect to googletagmanager.com speeds it up, and the security policy allows all Google tag domains.
+
 ## 2026-11-22 — Google tag installed exactly as Google issues it
 
 - **Exact snippet:** the site now uses Google's current snippet: `gtm.js?id=G-546HXFX1TY` plus the `dataLayer` and `gtag('js')` lines, in `<head>`. Google's 2026 change makes every Google tag snippet load `gtm.js`, and the container initialises itself, so the extra `gtag('config')` lines are gone. The older `/gtag/js` path is no longer supported for containers.

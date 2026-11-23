@@ -4,6 +4,7 @@ import '@fontsource-variable/nunito';
 import './globals.css';
 import { headers } from 'next/headers';
 import { gaTagIds } from '@/lib/server/ga';
+import TagHealth from '@/components/TagHealth';
 import { engine } from '@/lib/server/backend';
 
 /** Google tag ID to install (GA4 first, else Ads), never slowing the page by more than ~300 ms. */
@@ -72,6 +73,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
       <head>
         {tag && (
           <>
+            <link rel="preconnect" href="https://www.googletagmanager.com" />
             <script nonce={nonce} async src={`https://www.googletagmanager.com/gtm.js?id=${tag}`} />
             <script
               nonce={nonce}
@@ -101,6 +103,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
           }}
         />
         {children}
+        {tag && <TagHealth id={tag} />}
         <Insights vercel={!!process.env.VERCEL} />
       </body>
     </html>

@@ -324,3 +324,38 @@ export async function gaDashboard(store: Store, days: number, opts: { realtimeOn
   }
   return out;
 }
+
+// ------------------------------------------------------------------------------- tag health
+
+export interface TagHealthHour {
+  hour: string; // yyyy-mm-ddThh (UTC)
+  loads: number; // browser sessions that reported
+  loaded: number; // Google's tag loaded
+  sent: number; // data went out to Google Analytics
+  lock: number; // reports from the under-construction page
+}
+const hourKey = (t: number) => new Date(t).toISOString().slice(0, 13);
+
+/** Count one browser's report into its hour (taghealth/<hour>). */
+export async function recordTagHealth(store: Store, r: { loaded: boolean; sent: boolean; page: string }, now: number) {
+  const id = `taghealth/${hourKey(now)}`;
+  await store.run(async (tx) => {
+    const cur = (await tx.get<TagHealthHour>(id)) ?? { hour: hourKey(now), loads: 0, loaded: 0, sent: 0, lock: 0 };
+    tx.set(id, {
+      hour: hourKey(now),
+      loads: cur.loads + 1,
+      loaded: cur.loaded + (r.loaded ? 1 : 0),
+      sent: cur.sent + (r.sent ? 1 : 0),
+      lock: (cur.lock ?? 0) + (r.page === '/maintenance' || r.page === 'lock' ? 1 : 0),
+    });
+  });
+}
+
+/** The last 24 hours of reports, oldest first. */
+export async function tagHealth(store: Store, now: number): Promise<{ hours: TagHealthHour[]; lastHour: TagHealthHour; day: Omit<TagHealthHour, 'hour'> }> {
+  const keys = Array.from({ length: 24 }, (_, i) => hourKey(now - (23 - i) * 3_600_000));
+  const docs = await store.run((tx) => tx.getAll<TagHealthHour>(keys.map((k) => `taghealth/${k}`)));
+  const hours = keys.map((k, i) => docs[i] ?? { hour: k, loads: 0, loaded: 0, sent: 0, lock: 0 });
+  const day = hours.reduce((a, h) => ({ loads: a.loads + h.loads, loaded: a.loaded + h.loaded, sent: a.sent + h.sent, lock: a.lock + (h.lock ?? 0) }), { loads: 0, loaded: 0, sent: 0, lock: 0 });
+  return { hours, lastHour: hours[23], day };
+}

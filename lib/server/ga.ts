@@ -23,7 +23,7 @@ export interface GaSettings {
   adsId: string;
   propertyId: string;
   /** where each value came from */
-  source: { measurementId: 'env' | 'console' | 'none'; adsId: 'env' | 'console' | 'default' | 'none'; propertyId: 'env' | 'console' | 'none'; key: 'env' | 'console' | 'none' };
+  source: { measurementId: 'env' | 'console' | 'default' | 'none'; adsId: 'env' | 'console' | 'default' | 'none'; propertyId: 'env' | 'console' | 'none'; key: 'env' | 'console' | 'none' };
   /** service account e-mail (to show in the console; never the key) */
   clientEmail: string;
 }
@@ -36,6 +36,8 @@ export const MEASUREMENT_RE = /^G-[A-Z0-9]{4,14}$/;
 export const ADS_RE = /^AW-\d{6,14}$/;
 /** The site's Google Ads tag (public ID). Override with GOOGLE_ADS_ID or Admin → Analytics. */
 export const DEFAULT_ADS_ID = 'AW-992993721';
+/** The site's GA4 web stream (public ID). Override with GA_MEASUREMENT_ID or Admin → Analytics. */
+export const DEFAULT_MEASUREMENT_ID = 'G-546HXFX1TY';
 export const PROPERTY_RE = /^\d{5,14}$/;
 
 function parseKey(raw: string | undefined | null): SaKey | null {
@@ -88,12 +90,13 @@ async function settings(store: Store, now = Date.now()): Promise<GaSettings & { 
   const dbK = envK ? null : parseKey(sec?.key);
   const key = envK ?? dbK;
   const v = {
-    measurementId: MEASUREMENT_RE.test(envM) ? envM : doc?.measurementId && MEASUREMENT_RE.test(doc.measurementId) ? doc.measurementId : '',
+    // measurementId: env → console (an empty string saved there switches GA off) → built-in default
+    measurementId: MEASUREMENT_RE.test(envM) ? envM : doc && typeof doc.measurementId === 'string' && (doc.measurementId === '' || MEASUREMENT_RE.test(doc.measurementId)) ? doc.measurementId : DEFAULT_MEASUREMENT_ID,
     propertyId: PROPERTY_RE.test(envP) ? envP : doc?.propertyId && PROPERTY_RE.test(doc.propertyId) ? doc.propertyId : '',
     // adsId: env → console (an empty string saved there switches Ads off) → built-in default
     adsId: ADS_RE.test(envA) ? envA : doc && typeof doc.adsId === 'string' ? (ADS_RE.test(doc.adsId) ? doc.adsId : '') : DEFAULT_ADS_ID,
     source: {
-      measurementId: MEASUREMENT_RE.test(envM) ? 'env' : doc?.measurementId ? 'console' : 'none',
+      measurementId: MEASUREMENT_RE.test(envM) ? 'env' : doc && typeof doc.measurementId === 'string' && (doc.measurementId === '' || MEASUREMENT_RE.test(doc.measurementId)) ? (doc.measurementId ? 'console' : 'none') : 'default',
       adsId: ADS_RE.test(envA) ? 'env' : doc && typeof doc.adsId === 'string' ? (doc.adsId ? 'console' : 'none') : 'default',
       propertyId: PROPERTY_RE.test(envP) ? 'env' : doc?.propertyId ? 'console' : 'none',
       key: envK ? 'env' : dbK ? 'console' : 'none',
@@ -114,12 +117,13 @@ export async function gaMeasurementId(store: Store | null): Promise<string> {
 export async function gaTagIds(store: Store | null): Promise<{ ga: string; ads: string }> {
   const envM = (process.env.GA_MEASUREMENT_ID || process.env.NEXT_PUBLIC_GA_ID || '').trim();
   const envA = (process.env.GOOGLE_ADS_ID || '').trim();
-  if (!store) return { ga: MEASUREMENT_RE.test(envM) ? envM : '', ads: ADS_RE.test(envA) ? envA : DEFAULT_ADS_ID };
+  const fallback = { ga: MEASUREMENT_RE.test(envM) ? envM : DEFAULT_MEASUREMENT_ID, ads: ADS_RE.test(envA) ? envA : DEFAULT_ADS_ID };
+  if (!store) return fallback;
   try {
     const s = await settings(store);
     return { ga: s.measurementId, ads: s.adsId };
   } catch {
-    return { ga: MEASUREMENT_RE.test(envM) ? envM : '', ads: ADS_RE.test(envA) ? envA : DEFAULT_ADS_ID };
+    return fallback;
   }
 }
 
@@ -133,7 +137,7 @@ export async function saveGaSettings(store: Store, by: string, patch: { measurem
   await store.run(async (tx) => {
     const cur = (await tx.get<{ measurementId?: string; propertyId?: string; adsId?: string }>('settings/analytics')) ?? {};
     tx.set('settings/analytics', {
-      measurementId: patch.measurementId !== undefined ? patch.measurementId : (cur.measurementId ?? ''),
+      ...(patch.measurementId !== undefined ? { measurementId: patch.measurementId } : cur.measurementId !== undefined ? { measurementId: cur.measurementId } : {}),
       ...(patch.adsId !== undefined ? { adsId: patch.adsId } : cur.adsId !== undefined ? { adsId: cur.adsId } : {}),
       propertyId: patch.propertyId !== undefined ? patch.propertyId : (cur.propertyId ?? ''),
       updatedAt: now,

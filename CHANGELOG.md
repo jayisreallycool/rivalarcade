@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-22 — Google Analytics on: G-546HXFX1TY
+
+- GA4 measurement ID `G-546HXFX1TY` is now built in, the same way as the Google Ads tag `AW-992993721`. Every player page, including the under-construction page, sends page views and events to Google Analytics.
+- It's loaded through `gtag/js` with `config`. The `gtm.js` URL in the original snippet only works for Tag Manager `GTM-` containers.
+- Override the ID with `GA_MEASUREMENT_ID` or in Admin → Analytics → Setup. Clearing it there switches GA off.
+
 ## 2026-11-22 — Google Analytics + Google Ads, Analytics console, AI item creator fixes
 
 **Google tag (Analytics 4 + Ads)**

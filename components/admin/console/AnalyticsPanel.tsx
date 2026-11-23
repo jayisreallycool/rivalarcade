@@ -273,7 +273,7 @@ function Setup({ d, onSaved }: { d: Dash; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const save = async (clearKey = false) => {
     setBusy(true);
-    const r = await run(() => api('adminAnalyticsConfig', { ...(s.source.measurementId !== 'env' ? { measurementId: mid } : {}), ...(s.source.propertyId !== 'env' ? { propertyId: pid } : {}), ...(s.source.adsId !== 'env' && ads !== s.adsId ? { adsId: ads } : {}), ...(key.trim() ? { serviceAccount: key } : {}), ...(clearKey ? { clearKey: true } : {}) }));
+    const r = await run(() => api('adminAnalyticsConfig', { ...(s.source.measurementId !== 'env' && mid !== s.measurementId ? { measurementId: mid } : {}), ...(s.source.propertyId !== 'env' ? { propertyId: pid } : {}), ...(s.source.adsId !== 'env' && ads !== s.adsId ? { adsId: ads } : {}), ...(key.trim() ? { serviceAccount: key } : {}), ...(clearKey ? { clearKey: true } : {}) }));
     setBusy(false);
     if (r) {
       setKey('');
@@ -284,7 +284,7 @@ function Setup({ d, onSaved }: { d: Dash; onSaved: () => void }) {
   return (
     <div className="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4 space-y-4" data-testid="ga-setup">
       <div className="grid md:grid-cols-3 gap-3">
-        <Field label="1 · Measurement ID (turns on tracking)" hint={s.source.measurementId === 'env' ? 'Set by the GA_MEASUREMENT_ID env var' : 'GA → Admin → Data streams → your web stream → Measurement ID'}>
+        <Field label="1 · Measurement ID (turns on tracking)" hint={s.source.measurementId === 'env' ? 'Set by the GA_MEASUREMENT_ID env var' : s.source.measurementId === 'default' ? 'Built in (G-546HXFX1TY). Clear it to switch GA off.' : 'GA → Admin → Data streams → your web stream → Measurement ID'}>
           <input value={mid} onChange={(e) => setMid(e.target.value)} placeholder="G-XXXXXXXXXX" disabled={s.source.measurementId === 'env'} className={inputCls} data-testid="ga-mid" />
         </Field>
         <Field label="2 · Property ID (for the dashboard)" hint={s.source.propertyId === 'env' ? 'Set by the GA_PROPERTY_ID env var' : 'GA → Admin → Property details → Property ID (numbers only)'}>

@@ -857,9 +857,9 @@ async function play(uid, cid, score, secs = 61) {
     const GA = require('../.test-build/server/ga');
     GA.clearGaCache();
     const d0 = await so.adminAnalytics('lg', 7, false);
-    assert.ok(!d0.ga.tag && !d0.ga.data && typeof d0.live.online === 'number', 'analytics: unconfigured + our live numbers');
+    assert.ok(d0.ga.tag && d0.ga.settings.measurementId === 'G-546HXFX1TY' && d0.ga.settings.source.measurementId === 'default' && !d0.ga.data && typeof d0.live.online === 'number', 'analytics: built-in GA tag on, reports not connected, our live numbers');
     assert.ok(d0.ga.settings.adsId === 'AW-992993721' && d0.ga.settings.source.adsId === 'default', 'Google Ads tag on by default');
-    assert.deepStrictEqual(await GA.gaTagIds(null), { ga: '', ads: 'AW-992993721' });
+    assert.deepStrictEqual(await GA.gaTagIds(null), { ga: 'G-546HXFX1TY', ads: 'AW-992993721' });
     await rejects(so.adminAnalyticsConfig('lg', { adsId: 'GTM-123' }), 'bad_ads_id');
     await so.adminAnalytics('mod1', 7, true);
     await rejects(so.adminAnalyticsConfig('mod1', { measurementId: 'G-ABC1234' }), 'forbidden_role');
@@ -931,6 +931,9 @@ async function play(uid, cid, score, secs = 61) {
     const adsOff = await so.adminAnalyticsConfig('lg', { adsId: '' });
     assert.ok(adsOff.adsId === '' && (await GA.gaTagIds(store)).ads === '', 'Ads can be switched off');
     await so.adminAnalyticsConfig('lg', { adsId: 'aw-992993721' });
+    const gaOff = await so.adminAnalyticsConfig('lg', { measurementId: '' });
+    assert.ok(gaOff.measurementId === '' && (await GA.gaTagIds(store)).ga === '', 'GA can be switched off');
+    await so.adminAnalyticsConfig('lg', { measurementId: 'G-546HXFX1TY' });
     GA.clearGaCache();
   }
   delete process.env.MODERATOR_UIDS;

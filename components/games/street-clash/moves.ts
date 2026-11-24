@@ -4,7 +4,7 @@ import type { AvatarConfig } from '@/lib/avatar-types';
 
 export type Btn = 'lp' | 'hp' | 'lk' | 'hk';
 export type Press = Btn | 'throw';
-export type Special = 'fireball' | 'upper' | 'spin' | 'hook' | 'rocket' | 'slide' | 'teleport' | 'super';
+export type Special = 'fireball' | 'upper' | 'spin' | 'bomb' | 'rocket' | 'slide' | 'teleport' | 'super' | 'beam';
 export type Move = 'lp' | 'hp' | 'lk' | 'hk' | 'clp' | 'chp' | 'clk' | 'chk' | 'jlp' | 'jhp' | 'jlk' | 'jhk' | Special | 'throw' | 'rev';
 
 export interface MoveDef {
@@ -47,36 +47,53 @@ export const MV: Record<Move, MoveDef> = {
   fireball: { start: 0.24, active: 0, rec: 0.36, dmg: 10, range: 0, height: 'mid', hitstun: 0.5, blockstun: 0.32, push: 2.6, special: true, chip: 2, heavy: true },
   upper: { start: 0.04, active: 0.28, rec: 0.4, dmg: 11, range: 1.25, height: 'mid', hitstun: 0, blockstun: 0.3, push: 1, kd: true, special: true, chip: 2, heavy: true },
   spin: { start: 0.1, active: 0.6, rec: 0.22, dmg: 3, range: 1.45, height: 'mid', hitstun: 0.34, blockstun: 0.2, push: 1.0, special: true, chip: 1 },
-  hook: { start: 0.16, active: 0.32, rec: 0.36, dmg: 5, range: 4.6, height: 'mid', hitstun: 0.75, blockstun: 0.3, push: 0, special: true, chip: 1 },
+  // Energy Bomb: a big ball of ki charged overhead and lobbed in an arc; explodes on contact or on the floor
+  bomb: { start: 0.3, active: 0, rec: 0.34, dmg: 13, range: 0, height: 'mid', hitstun: 0, blockstun: 0.36, push: 3, kd: true, special: true, chip: 3, heavy: true },
   rocket: { start: 0.12, active: 0.3, rec: 0.32, dmg: 11, range: 1.35, height: 'mid', hitstun: 0, blockstun: 0.3, push: 3, kd: true, special: true, chip: 2, heavy: true },
   slide: { start: 0.08, active: 0.34, rec: 0.3, dmg: 8, range: 1.3, height: 'low', hitstun: 0, blockstun: 0.24, push: 1.5, kd: true, special: true, chip: 1, heavy: true },
   teleport: { start: 0.22, active: 0.1, rec: 0.26, dmg: 8, range: 1.5, height: 'mid', hitstun: 0.48, blockstun: 0.24, push: 2, special: true, chip: 1, heavy: true },
   super: { start: 0.12, active: 0.4, rec: 0.5, dmg: 4, range: 1.35, height: 'mid', hitstun: 0.4, blockstun: 0.4, push: 1, special: true, chip: 6, heavy: true },
+  // DRAGON BEAM (super): cup the hands and charge, then a full-screen beam that hits again and again
+  beam: { start: 0.65, active: 1.15, rec: 0.45, dmg: 3, range: 12, height: 'mid', hitstun: 0.32, blockstun: 0.3, push: 0.5, special: true, chip: 1.5, heavy: true },
   // others
   throw: { start: 0.05, active: 0.05, rec: 0.45, dmg: 12, range: 1.1, height: 'throw', hitstun: 0, blockstun: 0, push: 0, kd: true },
   rev: { start: 0.02, active: 0.1, rec: 0.34, dmg: 7, range: 1.75, height: 'mid', hitstun: 0, blockstun: 0.3, push: 3, kd: true, heavy: true },
 };
 
 export const NORMALS: Move[] = ['lp', 'lk', 'hp', 'hk', 'clp', 'clk', 'chp', 'chk', 'jlp', 'jlk', 'jhp', 'jhk'];
-export const SPECIALS: Special[] = ['fireball', 'upper', 'spin', 'hook', 'rocket', 'slide', 'teleport', 'super'];
+export const SPECIALS: Special[] = ['fireball', 'upper', 'spin', 'bomb', 'rocket', 'slide', 'teleport', 'super', 'beam'];
+export const SUPERS = new Set<Move>(['super', 'beam']);
 export const isNormal = (m: Move) => MV[m].rank !== undefined;
+
+/** Per-string limits the chain rules read (reset when a new string starts from neutral). */
+export interface ChainState {
+  jabs: number;
+  /** times a heavy has looped back into a light this combo (max 2) */
+  loops: number;
+  /** special → special cancels used this string (max 1) */
+  sc: number;
+}
 
 /**
  * Can a move that just connected (hit or block) cancel into `to`?
- * Chains go light → heavy (LP → LK → HP → HK, the "magic series"), jabs chain into themselves up to
- * three times, every ground normal cancels into crouching HP (launcher) and into specials, and
- * specials cancel into the super.
+ *  · light → heavy (LP → LK → HP → HK, the "magic series"); jabs chain into themselves up to 3 times
+ *  · LOOPS: a heavy that connects can roll back into a light twice per combo (LP LK HP HK → LP LK HP HK …)
+ *  · every ground normal cancels into crouching HP (launcher) and into specials
+ *  · one special per string cancels into a different special (SPECIAL CANCEL)
+ *  · specials cancel into either super
  */
-export function canChain(from: Move, to: Move, jabs: number) {
+export function canChain(from: Move, to: Move, cs: ChainState) {
   const a = MV[from];
   const b = MV[to];
-  if (from === 'rev' || from === 'throw' || from === 'super') return false;
-  if (a.special) return to === 'super';
+  if (from === 'rev' || from === 'throw' || SUPERS.has(from)) return false;
+  if (a.special) return SUPERS.has(to) || (!!b.special && to !== from && cs.sc < 1 && from !== 'bomb');
   if (b.special) return !a.air;
   if (!isNormal(to) || !!a.air !== !!b.air) return false;
   if (to === 'chp') return from !== 'chp';
-  if ((from === 'lp' || from === 'clp') && (to === 'lp' || to === 'clp')) return jabs < 3;
-  return (b.rank ?? 0) > (a.rank ?? 0);
+  if ((from === 'lp' || from === 'clp') && (to === 'lp' || to === 'clp')) return cs.jabs < 3;
+  if ((b.rank ?? 0) > (a.rank ?? 0)) return true;
+  // loop: a heavy that hit rolls back into a light
+  return !a.air && (a.rank ?? 0) >= 2 && (b.rank ?? 0) <= 1 && cs.loops < 2;
 }
 
 /** Pick the normal for a button from stance. */
@@ -113,13 +130,14 @@ export function motionSeen(hist: { n: number; t: number }[], now: number, seq: n
 export function readSpecial(hist: { n: number; t: number }[], now: number, btn: Btn, current: number, meter: number): Special | null {
   const punch = btn === 'lp' || btn === 'hp';
   if (punch) {
-    if (meter >= 100 && motionSeen(hist, now, [2, 3, 6, 2, 3, 6], 1.0)) return 'super';
-    if (motionSeen(hist, now, [4, 2, 6], 0.6)) return 'hook'; // ← ↓ → + P
+    if (meter >= 100 && motionSeen(hist, now, [2, 3, 6, 2, 3, 6], 1.0)) return 'beam'; // ↓↘→ ↓↘→ + P
+    if (motionSeen(hist, now, [4, 2, 6], 0.6)) return 'bomb'; // ← ↓ → + P
     if (current !== 6 && motionSeen(hist, now, [6, 2, 3], 0.6)) return 'upper'; // → ↓ ↘ + P
     if (motionSeen(hist, now, [2, 3, 6], 0.6)) return 'fireball'; // ↓ ↘ → + P
     if (btn === 'hp' && motionSeen(hist, now, [4, 6], 0.4)) return 'rocket'; // ← → + HP
     if (motionSeen(hist, now, [2, 4], 0.4) && current !== 6) return 'teleport'; // ↓ ← + P
   } else {
+    if (meter >= 100 && motionSeen(hist, now, [2, 3, 6, 2, 3, 6], 1.0)) return 'super'; // ↓↘→ ↓↘→ + K
     if (motionSeen(hist, now, [2, 1, 4], 0.6)) return 'spin'; // ↓ ↙ ← + K
     if (motionSeen(hist, now, [2, 6], 0.45)) return 'slide'; // ↓ → + K
   }
@@ -128,21 +146,46 @@ export function readSpecial(hist: { n: number; t: number }[], now: number, btn: 
 
 /** For the move list. */
 export const COMMANDS: { name: string; input: string; note: string }[] = [
+  { name: 'DRAGON BEAM (super)', input: '↓↘→ ↓↘→ + P', note: 'Full meter · or BEAM button' },
+  { name: 'RUSH STORM (super)', input: '↓↘→ ↓↘→ + K', note: 'Full meter · or RUSH button' },
   { name: 'Ki Fireball', input: '↓ ↘ → + P', note: 'LP slow · HP fast' },
+  { name: 'Energy Bomb', input: '← ↓ → + P', note: 'Lobbed blast · knockdown' },
   { name: 'Rising Dragon', input: '→ ↓ ↘ + P', note: 'Invincible start · anti-air' },
   { name: 'Whirlwind Kick', input: '↓ ↙ ← + K', note: 'LK 3 hits · HK 5 · over fireballs' },
-  { name: 'Chain Hook', input: '← ↓ → + P', note: 'Pulls him in · combo starter' },
   { name: 'Rocket Fist', input: '← → + HP', note: 'Dashing knockdown' },
   { name: 'Shadow Step', input: '↓ ← + P', note: 'Teleport behind him + strike' },
   { name: 'Slide Kick', input: '↓ → + K', note: 'Low, travels, knockdown' },
-  { name: 'RUSH STORM (super)', input: '↓↘→ ↓↘→ + P', note: 'Full meter · or SUPER button' },
   { name: 'Throw', input: 'LP + LK (close)', note: 'Beats blocking' },
+  { name: 'Chains', input: 'LP → LK → HP → HK', note: 'Light to heavy, then a special' },
+  { name: 'LOOPS', input: 'HP/HK hit → LP again', note: 'Twice a combo · huge combos' },
+  { name: 'SPECIAL CANCEL', input: 'Special → another special', note: 'Once a combo · then super' },
   { name: 'Launcher → air combo', input: '↓ + HP, then ↑', note: 'Juggle him in the air' },
-  { name: 'Chains', input: 'LP → LK → HP → HK', note: 'Light to heavy, then cancel into a special' },
+  { name: 'WALL BOUNCE', input: 'Knockdown near the wall', note: 'Bounces back for more' },
+  { name: 'DIZZY', input: 'Big damage fast', note: 'He sees stars · free combo' },
   { name: 'PARRY', input: 'Tap → as a hit arrives', note: 'No damage · free counter' },
   { name: 'BREAKER', input: 'BLOCK while being comboed', note: 'Half meter · stops his combo' },
   { name: 'REVERSAL', input: '→ + any attack while blocking', note: 'Quarter meter · counter-strike' },
 ];
+
+/** Combo rank callouts: hits → word (shown and announced as the combo climbs). */
+export const COMBO_RANKS: [number, string, string][] = [
+  [4, 'NICE!', 'いいね!'],
+  [7, 'GREAT!', 'すごい!'],
+  [10, 'AWESOME!', '最高!'],
+  [14, 'INCREDIBLE!', '信じられない!'],
+  [18, 'UNSTOPPABLE!', '無敵!'],
+  [24, 'LEGENDARY!', '伝説!'],
+  [30, 'GODLIKE!!', '神!!'],
+];
+export const comboRank = (n: number) => {
+  let r: [number, string, string] | null = null;
+  for (const x of COMBO_RANKS) if (n >= x[0]) r = x;
+  return r;
+};
+
+/** Fighting stances (idle pose, bob, walk) — each fighter gets one. */
+export type Style = 'karate' | 'boxer' | 'kungfu';
+export const STYLES: Style[] = ['karate', 'boxer', 'kungfu'];
 
 export const FOES: { name: string; cfg: Partial<AvatarConfig> }[] = [
   { name: 'ROCCO', cfg: { gender: 'male', skinToneId: 'bronze', hairStyleId: 'hair_buzz_cut', hairColorId: 'jet_black', shirtId: 'shirt_basic_tee', pantsId: 'pants_raw_denim', headwearId: 'none' } },

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-24 — Street Clash: big combos, Dragon Beam, Energy Bomb, announcer, old-school look
+
+- **Bigger combos:** chains now **loop**: a heavy (HP/HK) that connects rolls back into a light twice per combo (LP LK HP HK → LP LK HP HK → …). One **special cancel** per combo (special → a different special → super). Launchers juggle longer, and knockdowns near the wall **wall-bounce** back into range. Damage scaling is gentler (floors at 28%) so 20- and 30-hit combos still hurt, and supers keep at least 75% of their damage.
+- **Multiple combos:** combos landed back to back (within ~3 s, without getting hit) build a **combo streak**: DOUBLE COMBO, TRIPLE COMBO, … with +2 per extra combo (max +10). Combo bonus cap raised from +15 to +40.
+- **Combo animation:** the hit counter pops on every hit and heats up from gold to red to violet. Rank words slide in as it climbs (NICE → GREAT → AWESOME → INCREDIBLE → UNSTOPPABLE → LEGENDARY → GODLIKE), and the announcer calls them out.
+- **DRAGON BEAM (new super):** ↓↘→ ↓↘→ + P, or the BEAM button / O key. Cup the hands and charge, then a screen-wide energy beam hits about 10 times and ends in a big final blast. RUSH STORM moved to ↓↘→ ↓↘→ + K (RUSH button / P key).
+- **Super cut-ins:** every super flashes a diagonal caption band with the move's name, kanji and speed lines that sweeps in and vanishes.
+- **ENERGY BOMB replaces Chain Hook** (← ↓ → + P): charge a ball of energy overhead and lob it in an arc. It explodes on contact or on the floor with an area blast and a knockdown.
+- **Announcer voice:** "ROUND ONE / FINAL ROUND", **3 · 2 · 1 · FIGHT!**, "K.O.", "PERFECT", "TIME", "YOU WIN / YOU LOSE", "Here comes a new challenger!", combo ranks and fighter shouts on specials. It uses the device's speech voice tuned low, with a synthesised arcade sting under the big calls. Big arcade text slams in for each call. It respects mute and the SFX volume.
+- **Old-school touch:** a classic VS splash before every fight, yellow-on-red life bars with a KO badge over the timer, V victory medals, a SUPER/MAX meter, starburst hit sparks, scanlines in the 2D camera, a FIRST ATTACK bonus (+1), and **DIZZY** (pile on damage fast and he sees stars and birds; mash to recover; +2).
+- **Stances & animation:** three fighting styles (karate for you; arcade foes rotate karate / boxer / kung-fu). Each has its own stance, bounce, walk cycle, pre-fight ritual and win pose. Punches now turn the hips and shoulders through, snap the arm out with a stretch and a light streak, and keep the other fist guarding. Fists are chunkier. Heads snap back on hits.
+- **Performance:** the crowd is two instanced meshes (2 draw calls instead of 72), particle bursts no longer allocate every frame, and the pose blend no longer builds arrays per frame. High-quality devices get a sharper 2048 shadow map.
+- Live 1v1 stays in sync: bombs, the beam, dizzy and combo streaks are mirrored to the guest. The versus test now waits for FIGHT! before swinging.
+
 ## 2026-11-23 — Analytics: clearer "API turned off" message
 
 - When the Google Analytics Data API is disabled in the service account's Cloud project, Admin → Analytics now says exactly that and gives an **Enable the Google Analytics Data API** button that opens the right project. Before, it showed the generic "no access to this property" message.

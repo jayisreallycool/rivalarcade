@@ -56,7 +56,8 @@ const assert = (c, m) => {
   assert(namesA.includes(bb.name) && namesB.includes(a.name), `each sees the other: ${namesA} / ${namesB}`);
   assert(namesA.includes(`${a.name} (YOU)`) && namesB.includes(`${bb.name} (YOU)`), 'each sees themselves marked YOU');
   console.log('  ✓ each player sees the other by name, themselves as YOU');
-  // fight: both walk in and attack
+  // VS splash → ROUND 1 → 3 · 2 · 1 → FIGHT! (the announcer call), then both walk in and attack
+  await A.waitForFunction(() => Number(document.querySelector('[data-testid=clash-time]')?.textContent) < 35 || [...document.querySelectorAll('[data-testid=clash-announce]')].some((e) => e.textContent.includes('FIGHT')), null, { timeout: 40000 });
   const hp = async (p) => p.evaluate(() => [...document.querySelectorAll('[data-testid^=clash-hp-] > div:last-child')].map((d) => parseFloat(d.style.width)));
   const t0 = Date.now();
   while (Date.now() - t0 < 9000) {

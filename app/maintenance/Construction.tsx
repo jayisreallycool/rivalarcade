@@ -78,7 +78,13 @@ export default function Construction() {
     try {
       const r = await fetch('/api/maintenance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
       if (r.ok) {
-        window.location.replace(window.location.pathname === '/maintenance' ? '/?intro=1' : `${window.location.pathname}${window.location.search ? `${window.location.search}&` : '?'}intro=1${window.location.hash}`);
+        // straight to the homepage, where the movie intro plays
+        try {
+          sessionStorage.setItem('ra.intro.next', '1'); // MovieIntro's PLAY_NEXT_KEY
+        } catch {
+          /* private mode */
+        }
+        window.location.replace(window.location.pathname === '/maintenance' ? '/' : `${window.location.pathname}${window.location.search}${window.location.hash}`);
         return;
       }
       setErr(r.status === 429 ? 'Too many tries. Wait 15 minutes.' : 'Wrong password.');

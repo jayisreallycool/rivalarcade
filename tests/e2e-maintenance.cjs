@@ -52,7 +52,7 @@ const ok = (c, m) => {
   await p.waitForSelector('[data-testid=construction]', { state: 'detached', timeout: 20000 });
   // The movie intro plays right after unlocking, then hands over to the app.
   await p.waitForSelector('[data-testid=movie-intro]', { timeout: 20000 });
-  ok(!p.url().includes('intro='), 'intro plays after unlock (and tidies the URL)');
+  ok(new globalThis.URL(p.url()).pathname === '/' && !p.url().includes('intro='), 'intro plays after unlock, on the plain homepage URL');
   await p.waitForSelector('[data-testid=movie-intro][data-scene="1"]', { timeout: 6000 });
   await p.waitForFunction(() => [...document.querySelectorAll('[data-testid=intro-clip]')].some((v) => !v.paused && v.currentTime > 0), null, { timeout: 6000 });
   ok((await p.innerText('[data-testid=intro-title]')).length > 3, 'gameplay cuts with titles');

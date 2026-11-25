@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-24 — Movie intro on the plain homepage
+
+- The movie intro now plays when the site is opened at **rivalarcade.vercel.app**, with no `?intro=1` needed. It plays once per visit (a new tab or a fresh open); a reload in the same tab doesn't replay it, and Skip still works.
+- Unlocking the construction screen goes straight to the plain homepage and the intro plays there. `?intro=1` still forces it and is tidied out of the address bar.
+
 ## 2026-11-24 — Street Clash: big combos, Dragon Beam, Energy Bomb, announcer, old-school look
 
 - **Bigger combos:** chains now **loop**: a heavy (HP/HK) that connects rolls back into a light twice per combo (LP LK HP HK → LP LK HP HK → …). One **special cancel** per combo (special → a different special → super). Launchers juggle longer, and knockdowns near the wall **wall-bounce** back into range. Damage scaling is gentler (floors at 28%) so 20- and 30-hit combos still hurt, and supers keep at least 75% of their damage.

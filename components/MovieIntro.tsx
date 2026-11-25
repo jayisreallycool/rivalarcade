@@ -139,6 +139,33 @@ function shimmer(s: Sfx, when = 0) {
 
 // ------------------------------------------------------------------------------------- intro
 
+/** Seek once the clip knows its length (seeking earlier is ignored on iOS Safari). */
+function seekTo(v: HTMLVideoElement, t: number) {
+  const go = () => {
+    try {
+      if (Math.abs(v.currentTime - t) > 0.15) v.currentTime = Math.min(t, Math.max(0, (v.duration || t + 1) - 0.5));
+    } catch {
+      /* not seekable yet */
+    }
+  };
+  if (v.readyState >= 1) go();
+  else v.addEventListener('loadedmetadata', go, { once: true });
+}
+
+/**
+ * Start a clip (muted, inline). If the phone refuses (iOS Low Power Mode, data saver), the
+ * poster frame stays up with the zoom move, so the cut still reads as a shot; it retries once
+ * the clip can play.
+ */
+function playClip(v: HTMLVideoElement) {
+  v.muted = true;
+  const p = v.play();
+  if (p)
+    p.catch(() => {
+      v.addEventListener('canplay', () => void v.play().catch(() => {}), { once: true });
+    });
+}
+
 /** Set right before the owner's unlock sends the browser to the homepage. */
 export const PLAY_NEXT_KEY = 'ra.intro.next';
 const SESSION_KEY = 'ra.intro.session';
@@ -223,6 +250,21 @@ export default function MovieIntro() {
         document.documentElement.style.overflow = '';
       };
     }
+    // Phones (iOS especially) ignore preload="auto": load every clip now, park it on its first
+    // frame, and decode one frame so each cut starts instantly instead of flashing black.
+    vids.current.forEach((v, i) => {
+      if (!v) return;
+      v.muted = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      try {
+        v.load();
+      } catch {
+        /* ignore */
+      }
+      seekTo(v, CUTS[i].at);
+    });
     sfx.current = makeSfx();
     const s = sfx.current;
      
@@ -238,14 +280,12 @@ export default function MovieIntro() {
       at(ms - 60, () => {
         const v = vids.current[i];
         if (v) {
-          try {
-            v.currentTime = c.at;
-          } catch {
-            /* not loaded yet */
-          }
-          void v.play().catch(() => {});
+          seekTo(v, c.at);
+          playClip(v);
         }
       });
+      // the clip before this one can stop decoding (phones only have a few video decoders)
+      if (i > 0) at(ms + 200, () => vids.current[i - 1]?.pause());
       cue(ms);
       at(ms, () => play((x) => boom(x)));
     });
@@ -283,6 +323,7 @@ export default function MovieIntro() {
       aria-label="RivalArcade intro"
       data-testid="movie-intro"
       data-scene={scene}
+      onPointerDown={muted ? unmute : undefined}
       onClick={muted ? unmute : undefined}
     >
       <style>{CSS}</style>
@@ -296,7 +337,8 @@ export default function MovieIntro() {
       )}
 
       {/* Scene 1: gameplay cuts */}
-      <div className="absolute inset-0" style={{ visibility: scene === 1 ? 'visible' : 'hidden' }}>
+      {/* (opacity, not visibility: iOS Safari won't start a video it considers hidden) */}
+      <div className="absolute inset-0" style={{ opacity: scene === 1 ? 1 : 0, pointerEvents: 'none' }} aria-hidden={scene !== 1}>
         {CUTS.map((c, i) => (
           <video
             key={c.game}
@@ -304,10 +346,15 @@ export default function MovieIntro() {
               vids.current[i] = el;
             }}
             src={`/replays/${c.game}-${orient}.mp4`}
+            poster={`/replays/${c.game}-${orient}.jpg`}
             muted
             playsInline
+            autoPlay={false}
+            loop
             preload="auto"
             disablePictureInPicture
+            disableRemotePlayback
+            controls={false}
             className={`absolute inset-0 w-full h-full object-cover ${cut === i ? 'ra-cut' : ''}`}
             style={{ opacity: cut === i ? 1 : 0 }}
             data-testid="intro-clip"
@@ -391,8 +438,11 @@ const CSS = `
 @keyframes raIntroEnd{to{opacity:0;visibility:hidden}}
 @keyframes raZoomThrough{0%{transform:scale(1);filter:blur(0)}100%{transform:scale(7);opacity:0;filter:blur(6px)}}
 
-.ra-bar{height:11vh;z-index:5;animation:raBars 1s cubic-bezier(.2,.8,.2,1) both}
-@keyframes raBars{from{height:50vh}to{height:11vh}}
+.ra-intro{height:100dvh;width:100vw}
+.ra-bar{height:11dvh;z-index:5;animation:raBars 1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes raBars{from{height:50dvh}to{height:11dvh}}
+.ra-intro video{-webkit-transform:translateZ(0)}
+.ra-intro video::-webkit-media-controls,.ra-intro video::-webkit-media-controls-start-playback-button{display:none!important;-webkit-appearance:none}
 .ra-intro-out .ra-bar{transition:height .6s ease-in;height:0}
 
 .ra-grain{opacity:.09;z-index:6;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");animation:raGrain .5s steps(6) infinite}

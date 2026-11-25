@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-24 — Movie intro: made for phones
+
+- **Clips load up front:** phones (iPhone especially) ignore "preload", so each gameplay clip is now loaded when the intro opens and parked on its starting frame. Cuts start instantly instead of flashing black.
+- **iPhone rules:** clips are muted and play inline (with the `muted` / `playsinline` attributes iOS checks). The clip layer is faded in rather than hidden, because Safari won't start a video it thinks is hidden. Each clip seeks only after it has loaded (earlier seeks are ignored on iOS). The previous clip pauses after each cut, so a phone never runs more than two decoders.
+- **Low Power Mode / data saver:** every clip has a poster frame, so if the phone refuses to play video the cut still shows the gameplay shot with the zoom move. It retries as soon as the clip can play.
+- **Sound:** the first touch anywhere turns the intro sound on (phones block sound until you tap). The "Sound on" button is still there.
+- **Screen fit:** full-height on phones with dynamic browser bars (`100dvh`), and no native video play buttons.
+- Tested on phone sizes in portrait and landscape, and with autoplay blocked.
+
 ## 2026-11-24 — Movie intro on the plain homepage
 
 - The movie intro now plays when the site is opened at **rivalarcade.vercel.app**, with no `?intro=1` needed. It plays once per visit (a new tab or a fresh open); a reload in the same tab doesn't replay it, and Skip still works.

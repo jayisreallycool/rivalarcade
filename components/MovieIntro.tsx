@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { RivalArcadeMark } from "@/components/brand/RivalArcadeLogo";
 
 /**
  * Cinematic intro ("movie trailer" open) shown over the app:
@@ -15,22 +15,47 @@ import { RivalArcadeMark } from '@/components/brand/RivalArcadeLogo';
  * blocked it. Reduced-motion users get a short logo fade.
  */
 
-const SEEN_KEY = 'ra.intro.seen.v1';
+const SEEN_KEY = "ra.intro.seen.v1";
 const CUTS: { game: string; at: number; title: string; sub: string }[] = [
-  { game: 'gunner-rush', at: 1.6, title: '17 GAMES', sub: 'Pure skill. Same seed for everyone.' },
-  { game: 'street-clash', at: 2.2, title: '1V1 DUELS', sub: 'Real rivals. Live.' },
-  { game: 'neon-dash', at: 1.4, title: 'LIVE CUPS', sub: 'Climb the bracket.' },
-  { game: 'dunk-rush', at: 0.6, title: 'ONE RANK', sub: 'Prove you’re the best.' },
+  {
+    game: "gunner-rush",
+    at: 1.6,
+    title: "17 GAMES",
+    sub: "Pure skill. Same seed for everyone.",
+  },
+  {
+    game: "street-clash",
+    at: 2.2,
+    title: "1V1 DUELS",
+    sub: "Real rivals. Live.",
+  },
+  { game: "neon-dash", at: 1.4, title: "LIVE CUPS", sub: "Climb the bracket." },
+  {
+    game: "dunk-rush",
+    at: 0.6,
+    title: "ONE RANK",
+    sub: "Prove you’re the best.",
+  },
 ];
 const CUT_MS = 1150;
-const T = { flare: 0, cuts: 1500, logo: 1500 + CUTS.length * CUT_MS, title: 1500 + CUTS.length * CUT_MS + 1700, out: 1500 + CUTS.length * CUT_MS + 4300, done: 1500 + CUTS.length * CUT_MS + 5200 };
+const T = {
+  flare: 0,
+  cuts: 1500,
+  logo: 1500 + CUTS.length * CUT_MS,
+  title: 1500 + CUTS.length * CUT_MS + 1700,
+  out: 1500 + CUTS.length * CUT_MS + 4300,
+  done: 1500 + CUTS.length * CUT_MS + 5200,
+};
 
 // ------------------------------------------------------------------------------------- sound
 
 type Sfx = { ctx: AudioContext; master: GainNode };
 function makeSfx(): Sfx | null {
   try {
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AC =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
     const ctx = new AC();
     const master = ctx.createGain();
     master.gain.value = 0.55;
@@ -41,7 +66,11 @@ function makeSfx(): Sfx | null {
   }
 }
 function noise(s: Sfx, secs: number) {
-  const buf = s.ctx.createBuffer(1, Math.ceil(s.ctx.sampleRate * secs), s.ctx.sampleRate);
+  const buf = s.ctx.createBuffer(
+    1,
+    Math.ceil(s.ctx.sampleRate * secs),
+    s.ctx.sampleRate,
+  );
   const d = buf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const src = s.ctx.createBufferSource();
@@ -53,9 +82,12 @@ function boom(s: Sfx, when = 0, big = false) {
   const t = s.ctx.currentTime + when;
   const o = s.ctx.createOscillator();
   const g = s.ctx.createGain();
-  o.type = 'sine';
+  o.type = "sine";
   o.frequency.setValueAtTime(big ? 110 : 90, t);
-  o.frequency.exponentialRampToValueAtTime(big ? 28 : 38, t + (big ? 1.6 : 0.7));
+  o.frequency.exponentialRampToValueAtTime(
+    big ? 28 : 38,
+    t + (big ? 1.6 : 0.7),
+  );
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(big ? 1 : 0.7, t + 0.02);
   g.gain.exponentialRampToValueAtTime(0.0001, t + (big ? 2.4 : 0.9));
@@ -64,7 +96,7 @@ function boom(s: Sfx, when = 0, big = false) {
   o.stop(t + 2.6);
   const n = noise(s, big ? 1.4 : 0.4);
   const f = s.ctx.createBiquadFilter();
-  f.type = 'lowpass';
+  f.type = "lowpass";
   f.frequency.setValueAtTime(big ? 2400 : 1400, t);
   f.frequency.exponentialRampToValueAtTime(120, t + (big ? 1.3 : 0.35));
   const ng = s.ctx.createGain();
@@ -78,7 +110,7 @@ function riser(s: Sfx, secs: number, when = 0) {
   const t = s.ctx.currentTime + when;
   const n = noise(s, secs);
   const f = s.ctx.createBiquadFilter();
-  f.type = 'bandpass';
+  f.type = "bandpass";
   f.Q.value = 4;
   f.frequency.setValueAtTime(300, t);
   f.frequency.exponentialRampToValueAtTime(6000, t + secs);
@@ -90,14 +122,14 @@ function riser(s: Sfx, secs: number, when = 0) {
   n.start(t);
   const o = s.ctx.createOscillator();
   const og = s.ctx.createGain();
-  o.type = 'sawtooth';
+  o.type = "sawtooth";
   o.frequency.setValueAtTime(70, t);
   o.frequency.exponentialRampToValueAtTime(420, t + secs);
   og.gain.setValueAtTime(0.0001, t);
   og.gain.exponentialRampToValueAtTime(0.08, t + secs * 0.9);
   og.gain.exponentialRampToValueAtTime(0.0001, t + secs);
   const lp = s.ctx.createBiquadFilter();
-  lp.type = 'lowpass';
+  lp.type = "lowpass";
   lp.frequency.value = 1800;
   o.connect(lp).connect(og).connect(s.master);
   o.start(t);
@@ -108,7 +140,7 @@ function whoosh(s: Sfx, when = 0, secs = 0.7) {
   const t = s.ctx.currentTime + when;
   const n = noise(s, secs);
   const f = s.ctx.createBiquadFilter();
-  f.type = 'bandpass';
+  f.type = "bandpass";
   f.Q.value = 1.2;
   f.frequency.setValueAtTime(500, t);
   f.frequency.exponentialRampToValueAtTime(3500, t + secs * 0.6);
@@ -126,7 +158,7 @@ function shimmer(s: Sfx, when = 0) {
   for (const [i, hz] of [523.25, 659.25, 783.99, 1046.5].entries()) {
     const o = s.ctx.createOscillator();
     const g = s.ctx.createGain();
-    o.type = 'triangle';
+    o.type = "triangle";
     o.frequency.value = hz;
     g.gain.setValueAtTime(0.0001, t + i * 0.05);
     g.gain.exponentialRampToValueAtTime(0.07, t + i * 0.05 + 0.04);
@@ -149,13 +181,15 @@ function playClip(v: HTMLVideoElement) {
   const p = v.play();
   if (p)
     p.catch(() => {
-      v.addEventListener('canplay', () => void v.play().catch(() => {}), { once: true });
+      v.addEventListener("canplay", () => void v.play().catch(() => {}), {
+        once: true,
+      });
     });
 }
 
 /** Set right before the owner's unlock sends the browser to the homepage. */
-export const PLAY_NEXT_KEY = 'ra.intro.next';
-const SESSION_KEY = 'ra.intro.session';
+export const PLAY_NEXT_KEY = "ra.intro.next";
+const SESSION_KEY = "ra.intro.session";
 
 /**
  * Should the intro play on this visit?
@@ -168,9 +202,13 @@ function wantIntro(): boolean {
   try {
     const u = new URL(window.location.href);
     let forced = false;
-    if (u.searchParams.has('intro')) {
-      u.searchParams.delete('intro');
-      window.history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + u.hash);
+    if (u.searchParams.has("intro")) {
+      u.searchParams.delete("intro");
+      window.history.replaceState(
+        null,
+        "",
+        u.pathname + (u.search ? u.search : "") + u.hash,
+      );
       forced = true;
     }
     if (sessionStorage.getItem(PLAY_NEXT_KEY)) {
@@ -179,7 +217,7 @@ function wantIntro(): boolean {
     }
     if (forced) return true;
     // Automated test builds only play it when asked.
-    if (process.env.NEXT_PUBLIC_RA_TEST_AUTH === '1') return false;
+    if (process.env.NEXT_PUBLIC_RA_TEST_AUTH === "1") return false;
     return !sessionStorage.getItem(SESSION_KEY);
   } catch {
     return false;
@@ -194,8 +232,12 @@ export default function MovieIntro() {
   const lastJump = useRef(0);
   const [ending, setEnding] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [still, setStill] = useState(false);
-  const [orient, setOrient] = useState<'land' | 'port'>('land');
+  // Phones get the reel as an animated WebP image: images animate everywhere (no autoplay
+  // rules, no Low Power Mode pause, no tap needed). Computers get the MP4.
+  const [mobile, setMobile] = useState(false);
+  const [anim, setAnim] = useState<string | null>(null); // blob: URL of the animated reel, set at the first cut
+  const animBlob = useRef<Blob | null>(null);
+  const [orient, setOrient] = useState<"land" | "port">("land");
   const sfx = useRef<Sfx | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const reel = useRef<HTMLVideoElement | null>(null);
@@ -206,14 +248,18 @@ export default function MovieIntro() {
     timers.current.forEach(clearTimeout);
     timers.current = [];
     try {
-      localStorage.setItem(SEEN_KEY, '1');
-      sessionStorage.setItem(SESSION_KEY, '1');
+      localStorage.setItem(SEEN_KEY, "1");
+      sessionStorage.setItem(SESSION_KEY, "1");
     } catch {
       /* private mode */
     }
     setEnding(true);
     setTimeout(() => {
       setOn(false);
+      setAnim((u) => {
+        if (u) URL.revokeObjectURL(u);
+        return null;
+      });
       void sfx.current?.ctx.close().catch(() => {});
       sfx.current = null;
     }, 700);
@@ -223,24 +269,30 @@ export default function MovieIntro() {
     if (!wantIntro()) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- decided once on mount
     setOn(true);
-    setStill(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    setOrient(window.matchMedia('(max-aspect-ratio: 1/1)').matches ? 'port' : 'land');
+    const o = window.matchMedia("(max-aspect-ratio: 1/1)").matches
+      ? "port"
+      : "land";
+    setOrient(o);
+    const phone =
+      window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900;
+    setMobile(phone);
+    if (phone)
+      // download the animated reel during the opening flare (~380 KB portrait)
+      void fetch(`/intro/reel-${o}.webp`)
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => {
+          animBlob.current = b;
+        })
+        .catch(() => {});
   }, []);
 
   // Run the timeline.
   useEffect(() => {
     if (!on || started.current) return;
     started.current = true;
-    document.documentElement.style.overflow = 'hidden';
-    const at = (ms: number, f: () => void) => timers.current.push(setTimeout(f, ms));
-    if (still) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- start of the (short) timeline
-      setNow(T.title);
-      at(2400, finish);
-      return () => {
-        document.documentElement.style.overflow = '';
-      };
-    }
+    document.documentElement.style.overflow = "hidden";
+    const at = (ms: number, f: () => void) =>
+      timers.current.push(setTimeout(f, ms));
     // One pre-cut reel (all four gameplay cuts in a single ~4.7 s file), so a phone only has to
     // load and decode ONE video. Phones (iOS especially) won't buffer video before playback, so
     // start it muted right away, then park it on frame 0 until the cuts begin. If the phone
@@ -248,9 +300,9 @@ export default function MovieIntro() {
     const v = reel.current;
     if (v) {
       v.muted = true;
-      v.setAttribute('muted', '');
-      v.setAttribute('playsinline', '');
-      v.setAttribute('webkit-playsinline', '');
+      v.setAttribute("muted", "");
+      v.setAttribute("playsinline", "");
+      v.setAttribute("webkit-playsinline", "");
       const p = v.play();
       if (p)
         p.then(() => {
@@ -266,10 +318,10 @@ export default function MovieIntro() {
     }
     sfx.current = makeSfx();
     const s = sfx.current;
-     
-    setMuted(!s || s.ctx.state !== 'running');
+
+    setMuted(!s || s.ctx.state !== "running");
     const play = (f: (s: Sfx) => void) => {
-      if (s && s.ctx.state === 'running') f(s);
+      if (s && s.ctx.state === "running") f(s);
     };
     const cue = (ms: number) => at(ms, () => setNow(ms));
     cue(T.flare);
@@ -278,10 +330,12 @@ export default function MovieIntro() {
       const ms = T.cuts + i * CUT_MS;
       if (i === 0)
         at(ms - 40, () => {
-          const v = reel.current;
-          if (!v) return;
           reelGo.current = true;
           reelT0.current = performance.now();
+          // phones: a fresh blob URL makes the animated image start on its first frame right now
+          if (animBlob.current) setAnim(URL.createObjectURL(animBlob.current));
+          const v = reel.current;
+          if (!v) return;
           try {
             v.currentTime = 0;
           } catch {
@@ -301,27 +355,31 @@ export default function MovieIntro() {
     cue(T.out);
     at(T.done, finish);
     return () => {
-      document.documentElement.style.overflow = '';
+      document.documentElement.style.overflow = "";
     };
-  }, [on, still, finish]);
+  }, [on, finish]);
 
   useEffect(() => {
-    if (!on) document.documentElement.style.overflow = '';
+    if (!on) document.documentElement.style.overflow = "";
   }, [on]);
 
   const unmute = () => {
     const s = sfx.current;
     if (!s) return;
-    void s.ctx.resume().then(() => setMuted(s.ctx.state !== 'running'));
+    void s.ctx.resume().then(() => setMuted(s.ctx.state !== "running"));
   };
 
   if (!on) return null;
-  const cut = now >= T.cuts && now < T.logo ? Math.min(CUTS.length - 1, Math.floor((now - T.cuts) / CUT_MS)) : -1;
-  const scene = now < 0 ? -1 : now < T.cuts ? 0 : now < T.logo ? 1 : now < T.out ? 2 : 3;
+  const cut =
+    now >= T.cuts && now < T.logo
+      ? Math.min(CUTS.length - 1, Math.floor((now - T.cuts) / CUT_MS))
+      : -1;
+  const scene =
+    now < 0 ? -1 : now < T.cuts ? 0 : now < T.logo ? 1 : now < T.out ? 2 : 3;
   const titled = now >= T.title;
   return (
     <div
-      className={`ra-intro fixed inset-0 z-[10000] bg-black overflow-hidden select-none ${ending ? 'ra-intro-end' : ''} ${scene === 3 ? 'ra-intro-out' : ''}`}
+      className={`ra-intro fixed inset-0 z-[10000] bg-black overflow-hidden select-none ${ending ? "ra-intro-end" : ""} ${scene === 3 ? "ra-intro-out" : ""}`}
       role="dialog"
       aria-label="RivalArcade intro"
       data-testid="movie-intro"
@@ -335,13 +393,19 @@ export default function MovieIntro() {
       {scene === 0 && (
         <div className="absolute inset-0 flex items-center justify-center">
           <div className="ra-flare" />
-          <p className="ra-credit text-[11px] sm:text-sm font-black tracking-[0.6em] text-white/85 pl-[0.6em]">A RIVALARCADE ORIGINAL</p>
+          <p className="ra-credit text-[11px] sm:text-sm font-black tracking-[0.6em] text-white/85 pl-[0.6em]">
+            A RIVALARCADE ORIGINAL
+          </p>
         </div>
       )}
 
       {/* Scene 1: gameplay cuts */}
       {/* (opacity, not visibility: iOS Safari won't start a video it considers hidden) */}
-      <div className="absolute inset-0" style={{ opacity: scene === 1 ? 1 : 0, pointerEvents: 'none' }} aria-hidden={scene !== 1}>
+      <div
+        className="absolute inset-0"
+        style={{ opacity: scene === 1 ? 1 : 0, pointerEvents: "none" }}
+        aria-hidden={scene !== 1}
+      >
         {/* still frame of each cut: shows instantly, and stays as the picture if the phone won't play video */}
         {CUTS.map((c, i) => (
           // eslint-disable-next-line @next/next/no-img-element -- tiny local stills, must be in the DOM up front
@@ -350,52 +414,84 @@ export default function MovieIntro() {
             src={`/intro/cut${i}-${orient}.jpg`}
             alt=""
             decoding="async"
-            className={`absolute inset-0 w-full h-full object-cover ${cut === i ? 'ra-cut' : ''}`}
+            className={`absolute inset-0 w-full h-full object-cover ${cut === i ? "ra-cut" : ""}`}
             style={{ opacity: cut === i ? 1 : 0 }}
           />
         ))}
-        <video
-          ref={reel}
-          src={`/intro/reel-${orient}.mp4`}
-          muted
-          playsInline
-          preload="auto"
-          disablePictureInPicture
-          disableRemotePlayback
-          controls={false}
-          onTimeUpdate={(e) => {
-            // Only show the reel while it matches the cut on screen (slow phone data can make it
-            // start late); otherwise the still frame stays up, and a late reel jumps ahead to catch up.
-            const v = e.currentTarget;
-            if (!reelGo.current || v.paused) return;
-            const want = (performance.now() - reelT0.current) / 1000;
-            const drift = want - v.currentTime;
-            const ok = v.currentTime > 0.04 && Math.abs(drift) < 0.3;
-            if (ok !== live) setLive(ok);
-            const now2 = performance.now();
-            if (drift > 0.5 && want < (v.duration || 4.6) - 0.3 && now2 - lastJump.current > 900) {
-              lastJump.current = now2;
-              try {
-                v.currentTime = want + 0.25;
-              } catch {
-                /* not seekable yet */
+        {anim && (
+          // eslint-disable-next-line @next/next/no-img-element -- animated reel from a blob URL
+          <img
+            src={anim}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover"
+            style={{ opacity: cut >= 0 ? 1 : 0 }}
+            data-testid="intro-anim"
+          />
+        )}
+        {!mobile && (
+          <video
+            ref={reel}
+            src={`/intro/reel-${orient}.mp4`}
+            muted
+            playsInline
+            preload="auto"
+            disablePictureInPicture
+            disableRemotePlayback
+            controls={false}
+            onTimeUpdate={(e) => {
+              // Only show the reel while it matches the cut on screen (slow phone data can make it
+              // start late); otherwise the still frame stays up, and a late reel jumps ahead to catch up.
+              const v = e.currentTarget;
+              if (!reelGo.current || v.paused) return;
+              const want = (performance.now() - reelT0.current) / 1000;
+              const drift = want - v.currentTime;
+              const ok = v.currentTime > 0.04 && Math.abs(drift) < 0.3;
+              if (ok !== live) setLive(ok);
+              const now2 = performance.now();
+              if (
+                drift > 0.5 &&
+                want < (v.duration || 4.6) - 0.3 &&
+                now2 - lastJump.current > 900
+              ) {
+                lastJump.current = now2;
+                try {
+                  v.currentTime = want + 0.25;
+                } catch {
+                  /* not seekable yet */
+                }
               }
-            }
-          }}
-          className="absolute inset-0 w-full h-full object-cover"
-          style={{ opacity: live && cut >= 0 ? 1 : 0, transition: 'opacity .12s' }}
-          data-testid="intro-clip"
-        />
+            }}
+            className="absolute inset-0 w-full h-full object-cover"
+            style={{
+              opacity: live && cut >= 0 ? 1 : 0,
+              transition: "opacity .12s",
+            }}
+            data-testid="intro-clip"
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/40" />
         {cut >= 0 && (
-          <div key={cut} className="absolute inset-x-0 bottom-[22%] sm:bottom-[24%] px-6 text-center">
-            <h2 className="ra-kinetic font-[family-name:var(--font-display)] text-white leading-none text-[16vw] sm:text-[9vw] lg:text-[8rem]" data-testid="intro-title">
+          <div
+            key={cut}
+            className="absolute inset-x-0 bottom-[22%] sm:bottom-[24%] px-6 text-center"
+          >
+            <h2
+              className="ra-kinetic font-[family-name:var(--font-display)] text-white leading-none text-[16vw] sm:text-[9vw] lg:text-[8rem]"
+              data-testid="intro-title"
+            >
               {CUTS[cut].title}
             </h2>
-            <p className="ra-kinetic-sub mt-2 text-sm sm:text-lg font-bold text-white/80">{CUTS[cut].sub}</p>
+            <p className="ra-kinetic-sub mt-2 text-sm sm:text-lg font-bold text-white/80">
+              {CUTS[cut].sub}
+            </p>
           </div>
         )}
-        {cut >= 0 && <div key={`f${cut}`} className="ra-flash absolute inset-0 bg-white pointer-events-none" />}
+        {cut >= 0 && (
+          <div
+            key={`f${cut}`}
+            className="ra-flash absolute inset-0 bg-white pointer-events-none"
+          />
+        )}
       </div>
 
       {/* Scene 2/3: logo slam + title */}
@@ -405,7 +501,17 @@ export default function MovieIntro() {
           <div className="ra-ring absolute left-1/2 top-1/2" />
           <div className="ra-ring ra-ring2 absolute left-1/2 top-1/2" />
           {Array.from({ length: 22 }, (_, i) => (
-            <span key={i} className="ra-spark absolute left-1/2 top-1/2" style={{ ['--a' as string]: `${(i / 22) * 360}deg`, ['--d' as string]: `${120 + ((i * 53) % 140)}px`, animationDelay: `${(i % 5) * 18}ms` } as React.CSSProperties} />
+            <span
+              key={i}
+              className="ra-spark absolute left-1/2 top-1/2"
+              style={
+                {
+                  ["--a" as string]: `${(i / 22) * 360}deg`,
+                  ["--d" as string]: `${120 + ((i * 53) % 140)}px`,
+                  animationDelay: `${(i % 5) * 18}ms`,
+                } as React.CSSProperties
+              }
+            />
           ))}
           <div className="sm:scale-[1.4] lg:scale-[1.6] sm:mb-10 lg:mb-14">
             <div className="ra-logo relative">
@@ -413,11 +519,20 @@ export default function MovieIntro() {
               <div className="ra-sweep absolute inset-0 overflow-hidden rounded-[28%]" />
             </div>
           </div>
-          <div className={`mt-6 flex items-baseline gap-3 font-[family-name:var(--font-display)] text-[13vw] sm:text-7xl lg:text-8xl leading-none ${titled ? '' : 'invisible'}`} data-testid="intro-name">
-            <span className={titled ? 'ra-word-l text-white' : ''}>RIVAL</span>
-            <span className={titled ? 'ra-word-r ra-gold-text' : ''}>ARCADE</span>
+          <div
+            className={`mt-6 flex items-baseline gap-3 font-[family-name:var(--font-display)] text-[13vw] sm:text-7xl lg:text-8xl leading-none ${titled ? "" : "invisible"}`}
+            data-testid="intro-name"
+          >
+            <span className={titled ? "ra-word-l text-white" : ""}>RIVAL</span>
+            <span className={titled ? "ra-word-r ra-gold-text" : ""}>
+              ARCADE
+            </span>
           </div>
-          <p className={`mt-4 text-[11px] sm:text-sm font-black tracking-[0.5em] pl-[0.5em] text-[var(--ra-gold,#e9b949)] ${titled ? 'ra-tag' : 'invisible'}`}>SKILL · NOT · LUCK</p>
+          <p
+            className={`mt-4 text-[11px] sm:text-sm font-black tracking-[0.5em] pl-[0.5em] text-[var(--ra-gold,#e9b949)] ${titled ? "ra-tag" : "invisible"}`}
+          >
+            SKILL · NOT · LUCK
+          </p>
         </div>
       )}
 
@@ -425,11 +540,17 @@ export default function MovieIntro() {
       <div className="ra-bar ra-bar-top absolute inset-x-0 top-0 bg-black" />
       <div className="ra-bar ra-bar-bot absolute inset-x-0 bottom-0 bg-black" />
       <div className="ra-grain absolute inset-[-50%] pointer-events-none" />
-      <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.65) 100%)' }} />
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.65) 100%)",
+        }}
+      />
 
       {/* Controls */}
       <div className="absolute top-[calc(env(safe-area-inset-top)+14px)] right-3 flex gap-2 z-10">
-        {muted && !still && (
+        {muted && (
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -511,7 +632,9 @@ const CSS = `
 @keyframes raTag{from{opacity:0;letter-spacing:1.2em}to{opacity:1;letter-spacing:.5em}}
 
 @media (prefers-reduced-motion: reduce){
-  .ra-intro *{animation-duration:.01ms!important;animation-delay:0s!important}
-  .ra-logo,.ra-word-l,.ra-word-r,.ra-tag{animation:raIntroIn .8s ease-out both!important}
+  /* keep the gameplay and titles; drop the shake, zooms, flashes and grain */
+  .ra-shake,.ra-cut,.ra-grain,.ra-burst{animation:none!important}
+  .ra-flash,.ra-ring,.ra-spark,.ra-flare{display:none!important}
+  .ra-logo,.ra-word-l,.ra-word-r{animation:raIntroIn .8s ease-out both!important}
 }
 `;

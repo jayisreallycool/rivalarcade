@@ -54,7 +54,9 @@ const ok = (c, m) => {
   await p.waitForSelector('[data-testid=movie-intro]', { timeout: 20000 });
   ok(new globalThis.URL(p.url()).pathname === '/' && !p.url().includes('intro='), 'intro plays after unlock, on the plain homepage URL');
   await p.waitForSelector('[data-testid=movie-intro][data-scene="1"]', { timeout: 6000 });
-  await p.waitForFunction(() => [...document.querySelectorAll('[data-testid=intro-clip]')].some((v) => !v.paused && v.currentTime > 0), null, { timeout: 6000 });
+  // phones get the reel as an animated WebP (computers get the MP4)
+  await p.waitForFunction(() => { const i = document.querySelector('[data-testid=intro-anim]'); return !!i && i.complete && i.naturalWidth > 0 && getComputedStyle(i).opacity === '1'; }, null, { timeout: 6000 });
+  ok(!(await p.$('[data-testid=intro-clip]')), 'phone: animated reel playing, no video element needed');
   ok((await p.innerText('[data-testid=intro-title]')).length > 3, 'gameplay cuts with titles');
   const t0 = await p.innerText('[data-testid=intro-title]');
   await p.waitForFunction((t) => document.querySelector('[data-testid=intro-title]')?.textContent !== t, t0, { timeout: 4000 });

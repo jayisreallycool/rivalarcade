@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-24 — Movie intro on phones: animated WebP reel
+
+- **Phones now get the gameplay reel as an animated WebP image** (`public/intro/reel-port.webp` 382 KB at 396×704, `reel-land.webp` 522 KB, 12 fps), not a video. Images animate on every phone with no autoplay rules, no Low Power Mode pause and no tap needed. It downloads during the opening flare and starts on its first frame at the first cut (a fresh blob URL each time). Computers keep the MP4.
+- **Reduce Motion no longer skips the gameplay:** phones with Reduce Motion on get the full intro (clips, titles, logo) minus the shake, zooms, flashes and grain. Before, they only saw a 2-second logo fade.
+- The still frames remain under everything as the last fallback.
+
 ## 2026-11-24 — Movie intro: one pre-cut reel + still frames (reliable on phones)
 
 - **One video instead of four:** the four gameplay cuts are now pre-edited into a single ~4.7 s reel per orientation (`public/intro/reel-port.mp4` 276 KB, `reel-land.mp4` 376 KB; H.264 Main, faststart, a keyframe on every cut). A phone only loads and decodes one small video. It starts (muted, inline) the moment the intro opens and waits on frame 0 until the cuts begin.

@@ -139,19 +139,6 @@ function shimmer(s: Sfx, when = 0) {
 
 // ------------------------------------------------------------------------------------- intro
 
-/** Seek once the clip knows its length (seeking earlier is ignored on iOS Safari). */
-function seekTo(v: HTMLVideoElement, t: number) {
-  const go = () => {
-    try {
-      if (Math.abs(v.currentTime - t) > 0.15) v.currentTime = Math.min(t, Math.max(0, (v.duration || t + 1) - 0.5));
-    } catch {
-      /* not seekable yet */
-    }
-  };
-  if (v.readyState >= 1) go();
-  else v.addEventListener('loadedmetadata', go, { once: true });
-}
-
 /**
  * Start a clip (muted, inline). If the phone refuses (iOS Low Power Mode, data saver), the
  * poster frame stays up with the zoom move, so the cut still reads as a shot; it retries once
@@ -202,13 +189,17 @@ function wantIntro(): boolean {
 export default function MovieIntro() {
   const [on, setOn] = useState(false);
   const [now, setNow] = useState(-1);
+  const reelGo = useRef(false); // the cuts have started (the warm-up must not pause it then)
+  const reelT0 = useRef(0); // performance.now() when the cuts started
+  const lastJump = useRef(0);
   const [ending, setEnding] = useState(false);
   const [muted, setMuted] = useState(false);
   const [still, setStill] = useState(false);
   const [orient, setOrient] = useState<'land' | 'port'>('land');
   const sfx = useRef<Sfx | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const vids = useRef<(HTMLVideoElement | null)[]>([]);
+  const reel = useRef<HTMLVideoElement | null>(null);
+  const [live, setLive] = useState(false); // the reel is actually drawing frames
   const started = useRef(false);
 
   const finish = useCallback(() => {
@@ -250,21 +241,29 @@ export default function MovieIntro() {
         document.documentElement.style.overflow = '';
       };
     }
-    // Phones (iOS especially) ignore preload="auto": load every clip now, park it on its first
-    // frame, and decode one frame so each cut starts instantly instead of flashing black.
-    vids.current.forEach((v, i) => {
-      if (!v) return;
+    // One pre-cut reel (all four gameplay cuts in a single ~4.7 s file), so a phone only has to
+    // load and decode ONE video. Phones (iOS especially) won't buffer video before playback, so
+    // start it muted right away, then park it on frame 0 until the cuts begin. If the phone
+    // refuses video (Low Power Mode, data saver), the still frame of each cut shows instead.
+    const v = reel.current;
+    if (v) {
       v.muted = true;
       v.setAttribute('muted', '');
       v.setAttribute('playsinline', '');
       v.setAttribute('webkit-playsinline', '');
-      try {
-        v.load();
-      } catch {
-        /* ignore */
-      }
-      seekTo(v, CUTS[i].at);
-    });
+      const p = v.play();
+      if (p)
+        p.then(() => {
+          if (!reelGo.current) {
+            v.pause();
+            try {
+              v.currentTime = 0;
+            } catch {
+              /* ignore */
+            }
+          }
+        }).catch(() => {});
+    }
     sfx.current = makeSfx();
     const s = sfx.current;
      
@@ -275,17 +274,21 @@ export default function MovieIntro() {
     const cue = (ms: number) => at(ms, () => setNow(ms));
     cue(T.flare);
     at(T.flare + 250, () => play((x) => whoosh(x, 0, 1.1)));
-    CUTS.forEach((c, i) => {
+    CUTS.forEach((_c, i) => {
       const ms = T.cuts + i * CUT_MS;
-      at(ms - 60, () => {
-        const v = vids.current[i];
-        if (v) {
-          seekTo(v, c.at);
+      if (i === 0)
+        at(ms - 40, () => {
+          const v = reel.current;
+          if (!v) return;
+          reelGo.current = true;
+          reelT0.current = performance.now();
+          try {
+            v.currentTime = 0;
+          } catch {
+            /* ignore */
+          }
           playClip(v);
-        }
-      });
-      // the clip before this one can stop decoding (phones only have a few video decoders)
-      if (i > 0) at(ms + 200, () => vids.current[i - 1]?.pause());
+        });
       cue(ms);
       at(ms, () => play((x) => boom(x)));
     });
@@ -339,27 +342,50 @@ export default function MovieIntro() {
       {/* Scene 1: gameplay cuts */}
       {/* (opacity, not visibility: iOS Safari won't start a video it considers hidden) */}
       <div className="absolute inset-0" style={{ opacity: scene === 1 ? 1 : 0, pointerEvents: 'none' }} aria-hidden={scene !== 1}>
+        {/* still frame of each cut: shows instantly, and stays as the picture if the phone won't play video */}
         {CUTS.map((c, i) => (
-          <video
+          // eslint-disable-next-line @next/next/no-img-element -- tiny local stills, must be in the DOM up front
+          <img
             key={c.game}
-            ref={(el) => {
-              vids.current[i] = el;
-            }}
-            src={`/replays/${c.game}-${orient}.mp4`}
-            poster={`/replays/${c.game}-${orient}.jpg`}
-            muted
-            playsInline
-            autoPlay={false}
-            loop
-            preload="auto"
-            disablePictureInPicture
-            disableRemotePlayback
-            controls={false}
+            src={`/intro/cut${i}-${orient}.jpg`}
+            alt=""
+            decoding="async"
             className={`absolute inset-0 w-full h-full object-cover ${cut === i ? 'ra-cut' : ''}`}
             style={{ opacity: cut === i ? 1 : 0 }}
-            data-testid="intro-clip"
           />
         ))}
+        <video
+          ref={reel}
+          src={`/intro/reel-${orient}.mp4`}
+          muted
+          playsInline
+          preload="auto"
+          disablePictureInPicture
+          disableRemotePlayback
+          controls={false}
+          onTimeUpdate={(e) => {
+            // Only show the reel while it matches the cut on screen (slow phone data can make it
+            // start late); otherwise the still frame stays up, and a late reel jumps ahead to catch up.
+            const v = e.currentTarget;
+            if (!reelGo.current || v.paused) return;
+            const want = (performance.now() - reelT0.current) / 1000;
+            const drift = want - v.currentTime;
+            const ok = v.currentTime > 0.04 && Math.abs(drift) < 0.3;
+            if (ok !== live) setLive(ok);
+            const now2 = performance.now();
+            if (drift > 0.5 && want < (v.duration || 4.6) - 0.3 && now2 - lastJump.current > 900) {
+              lastJump.current = now2;
+              try {
+                v.currentTime = want + 0.25;
+              } catch {
+                /* not seekable yet */
+              }
+            }
+          }}
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ opacity: live && cut >= 0 ? 1 : 0, transition: 'opacity .12s' }}
+          data-testid="intro-clip"
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/40" />
         {cut >= 0 && (
           <div key={cut} className="absolute inset-x-0 bottom-[22%] sm:bottom-[24%] px-6 text-center">

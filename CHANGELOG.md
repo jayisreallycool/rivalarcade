@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-24 — Movie intro: one pre-cut reel + still frames (reliable on phones)
+
+- **One video instead of four:** the four gameplay cuts are now pre-edited into a single ~4.7 s reel per orientation (`public/intro/reel-port.mp4` 276 KB, `reel-land.mp4` 376 KB; H.264 Main, faststart, a keyframe on every cut). A phone only loads and decodes one small video. It starts (muted, inline) the moment the intro opens and waits on frame 0 until the cuts begin.
+- **Still frame under every cut** (`public/intro/cut0-3-{port,land}.jpg`, ~15–40 KB each): each cut shows its gameplay frame instantly with the zoom move. The video only fades in on top once it's really drawing frames and matches the cut on screen.
+- **Slow data:** if the reel starts late it jumps ahead to catch up, and while it's out of step the still frames show, so the footage always matches the title.
+- **Video refused** (Low Power Mode, data saver, blocked): the whole intro still plays with the still frames.
+- Tested on phone sizes: normal, video blocked, and a throttled 3G connection.
+
 ## 2026-11-24 — Movie intro: made for phones
 
 - **Clips load up front:** phones (iPhone especially) ignore "preload", so each gameplay clip is now loaded when the intro opens and parked on its starting frame. Cuts start instantly instead of flashing black.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-24 — Movie intro plays on every load
+
+- The movie intro now plays every time the homepage loads, reloads included, not just once per visit. Skip still ends it straight away.
+
 ## 2026-11-24 — Movie intro on phones: animated WebP reel
 
 - **Phones now get the gameplay reel as an animated WebP image** (`public/intro/reel-port.webp` 382 KB at 396×704, `reel-land.webp` 522 KB, 12 fps), not a video. Images animate on every phone with no autoplay rules, no Low Power Mode pause and no tap needed. It downloads during the opening flare and starts on its first frame at the first cut (a fresh blob URL each time). Computers keep the MP4.

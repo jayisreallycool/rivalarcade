@@ -78,7 +78,7 @@ const ok = (c, m) => {
   await p.reload();
   await p.waitForSelector('[data-testid=auth-gate], [data-testid=lobby]', { timeout: 30000 });
   await p.waitForTimeout(800);
-  ok(!(await p.$('[data-testid=movie-intro]')), 'not shown again on a normal reload');
+  ok(!(await p.$('[data-testid=movie-intro]')), 'test builds only play it when asked (live site plays it on every load)');
   const cookie = (await ctx.cookies()).find((c) => c.name === 'ra_bypass');
   ok(cookie && cookie.httpOnly, 'bypass cookie is HttpOnly');
   ok((await p.request.post(`${URL}/api/rpc`, { data: { fn: 'me', args: {} } })).status() !== 503, 'API open for the owner');

@@ -9,7 +9,7 @@ import { RivalArcadeMark } from "@/components/brand/RivalArcadeLogo";
  *   1  fast cuts of real gameplay replays with big titles (letterboxed, flash cuts)
  *   2  riser → the logo slams in: shockwave, gold light sweep, sparks, camera shake
  *   3  RIVAL / ARCADE title + tagline → zooms through into the app
- * Plays when the site is opened at the homepage (once per visit), right after the admin unlock,
+ * Plays every time the homepage loads (reloads included), right after the admin unlock,
  * or any time at /?intro=1.
  * Skippable. Sound is synthesised (Web Audio), and starts on the first tap if the browser
  * blocked it. Reduced-motion users get a short logo fade.
@@ -189,12 +189,10 @@ function playClip(v: HTMLVideoElement) {
 
 /** Set right before the owner's unlock sends the browser to the homepage. */
 export const PLAY_NEXT_KEY = "ra.intro.next";
-const SESSION_KEY = "ra.intro.session";
 
 /**
  * Should the intro play on this visit?
- *  · every time the site is opened at rivalarcade.vercel.app (once per visit/tab — a reload in
- *    the same tab doesn't replay it)
+ *  · every time the site loads at rivalarcade.vercel.app, reloads included
  *  · right after the owner unlocks the construction screen
  *  · ?intro=1 still forces it (and is tidied out of the address bar)
  */
@@ -218,7 +216,7 @@ function wantIntro(): boolean {
     if (forced) return true;
     // Automated test builds only play it when asked.
     if (process.env.NEXT_PUBLIC_RA_TEST_AUTH === "1") return false;
-    return !sessionStorage.getItem(SESSION_KEY);
+    return true; // every time the site loads (reloads included)
   } catch {
     return false;
   }
@@ -249,7 +247,6 @@ export default function MovieIntro() {
     timers.current = [];
     try {
       localStorage.setItem(SEEN_KEY, "1");
-      sessionStorage.setItem(SESSION_KEY, "1");
     } catch {
       /* private mode */
     }

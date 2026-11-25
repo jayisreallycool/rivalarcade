@@ -70,18 +70,28 @@ const ok = (c, m) => {
   ok(true, 'intro ends by itself');
   await p.waitForSelector('[data-testid=auth-gate], [data-testid=lobby]', { timeout: 30000 });
   ok(true, 'right password opens the real site');
-  await p.goto(`${URL}/?intro=1`);
+  // password on EVERY load: a reload shows the lock again, even for the owner
+  ok(!(await ctx.cookies()).some((c) => c.name === 'ra_pass'), 'one-time page pass used up');
+  await p.reload();
+  await p.waitForSelector('[data-testid=construction]', { timeout: 20000 });
+  ok(true, 'reload shows the lock screen again (password every load)');
+  await p.goto(`${URL}/admin`);
+  await p.waitForSelector('[data-testid=construction]', { timeout: 20000 });
+  ok(true, 'any page, any visit: lock screen first');
+  ok((await p.request.post(`${URL}/api/rpc`, { data: { fn: 'me', args: {} } })).status() !== 503, 'game API still works for the owner while locked pages need the password');
+  // unlock again → intro again → site
+  await p.goto(URL);
+  await p.waitForSelector('[data-testid=construction]');
+  await p.click('text=Admin access').catch(() => {});
+  await p.fill('[data-testid=admin-password]', PASSWORD);
+  await p.keyboard.press('Enter');
   await p.waitForSelector('[data-testid=movie-intro]', { timeout: 20000 });
   await p.click('[data-testid=intro-skip]');
   await p.waitForSelector('[data-testid=movie-intro]', { state: 'detached', timeout: 3000 });
-  ok(true, '/?intro=1 replays it, and Skip works');
-  await p.reload();
   await p.waitForSelector('[data-testid=auth-gate], [data-testid=lobby]', { timeout: 30000 });
-  await p.waitForTimeout(800);
-  ok(!(await p.$('[data-testid=movie-intro]')), 'test builds only play it when asked (live site plays it on every load)');
+  ok(true, 'password again → intro again (Skip works) → site');
   const cookie = (await ctx.cookies()).find((c) => c.name === 'ra_bypass');
   ok(cookie && cookie.httpOnly, 'bypass cookie is HttpOnly');
-  ok((await p.request.post(`${URL}/api/rpc`, { data: { fn: 'me', args: {} } })).status() !== 503, 'API open for the owner');
   // forged cookie doesn't work
   const f = await (await b.newContext()).newPage();
   await f.context().addCookies([{ name: 'ra_bypass', value: `${Date.now() + 1e9}.deadbeef`, url: URL }]);

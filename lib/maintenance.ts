@@ -12,6 +12,14 @@
  */
 export const BYPASS_COOKIE = 'ra_bypass';
 export const BYPASS_DAYS = 30;
+/**
+ * One-time page pass: the owner types the password for EVERY page load. The password sets this
+ * short-lived pass (good for one full page load, then the middleware clears it) next to the bypass
+ * cookie. The bypass alone keeps the game's API and in-app navigation working while the page is
+ * open, but a reload or a new visit shows the construction screen again.
+ */
+export const PASS_COOKIE = 'ra_pass';
+export const PASS_SECONDS = 60;
 const DEFAULT_PASSWORD_SHA256 = '29d807300a961b0cbdb4f22cc5db866a43d20d87b1e17b7f50c91bab25089940';
 
 /** Flip to true (and redeploy) on launch day. Until then the site stays locked in production. */
@@ -55,8 +63,21 @@ async function key() {
   return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
 }
 
-async function sign(exp: number) {
-  return hex(await crypto.subtle.sign('HMAC', await key(), enc.encode(`bypass.${exp}`)));
+async function sign(exp: number, kind = 'bypass') {
+  return hex(await crypto.subtle.sign('HMAC', await key(), enc.encode(`${kind}.${exp}`)));
+}
+
+export async function makePass(now = Date.now()) {
+  const exp = now + PASS_SECONDS * 1000;
+  return `${exp}.${await sign(exp, 'pass')}`;
+}
+
+export async function passOk(token: string | undefined | null, now = Date.now()) {
+  if (!token || token.length > 120) return false;
+  const [e, sig] = token.split('.');
+  const exp = Number(e);
+  if (!Number.isFinite(exp) || exp < now || !sig) return false;
+  return same(sig, await sign(exp, 'pass'));
 }
 
 export async function makeBypass(now = Date.now()) {

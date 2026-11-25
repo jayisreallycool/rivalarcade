@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { BYPASS_COOKIE, bypassOk, maintenanceOn } from './lib/maintenance';
+import { BYPASS_COOKIE, PASS_COOKIE, bypassOk, maintenanceOn, passOk } from './lib/maintenance';
 
 /** API routes players use; closed while the site is under construction (unless unlocked). */
 const PLAYER_API = /^\/api\/(rpc|events|presence|replay|support|announcements|item-image)(\/|$)/;
@@ -17,7 +17,15 @@ export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   // Under construction: everything except /maintenance shows the construction page until the
   // owner unlocks it with the password (cookie). Payments webhook, cron and health stay open.
-  const closed = maintenanceOn() && !(await bypassOk(req.cookies.get(BYPASS_COOKIE)?.value));
+  const on = maintenanceOn();
+  const closed = on && !(await bypassOk(req.cookies.get(BYPASS_COOKIE)?.value));
+  // Pages: the owner needs the password for every full page load (visit or reload). The one-time
+  // pass from the password lets exactly one load through, then it's cleared. In-app navigations
+  // (Next's RSC fetches) only need the bypass, so moving around the open app keeps working.
+  const rsc = req.headers.has('rsc') || req.headers.has('next-router-state-tree') || req.nextUrl.searchParams.has('_rsc');
+  const passTok = req.cookies.get(PASS_COOKIE)?.value;
+  const passed = on && !closed && !rsc && !!passTok && (await passOk(passTok));
+  const pageClosed = closed || (on && !rsc && !passed);
   if (path.startsWith('/api/')) {
     if (closed && PLAYER_API.test(path)) return NextResponse.json({ error: 'maintenance' }, { status: 503, headers: { 'Retry-After': '3600' } });
     return NextResponse.next();
@@ -49,9 +57,10 @@ export async function middleware(req: NextRequest) {
   // The admin console isn't tracked by Google Analytics (header is set here only, never trusted from outside).
   headers.delete('x-ra-admin');
   if (path === '/admin' || path.startsWith('/admin/')) headers.set('x-ra-admin', '1');
-  const showConstruction = closed && path !== '/maintenance';
+  const showConstruction = pageClosed && path !== '/maintenance';
   const res = showConstruction ? NextResponse.rewrite(new URL('/maintenance', req.url), { request: { headers } }) : NextResponse.next({ request: { headers } });
   res.headers.set('Content-Security-Policy', csp);
+  if (passed && !showConstruction) res.cookies.set(PASS_COOKIE, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
   if (showConstruction || path === '/maintenance') {
     res.headers.set('X-Robots-Tag', 'noindex');
     res.headers.set('Cache-Control', 'no-store');

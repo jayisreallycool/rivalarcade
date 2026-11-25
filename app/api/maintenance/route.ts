@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { BYPASS_COOKIE, BYPASS_DAYS, makeBypass, maintenanceOn, passwordOk } from '@/lib/maintenance';
+import { BYPASS_COOKIE, BYPASS_DAYS, PASS_COOKIE, PASS_SECONDS, makeBypass, makePass, maintenanceOn, passwordOk } from '@/lib/maintenance';
 import { clientIp } from '@/lib/server/backend';
 
 export const runtime = 'nodejs';
@@ -25,11 +25,14 @@ export async function POST(req: Request) {
   tries.delete(ip);
   const res = NextResponse.json({ ok: true, maintenance: maintenanceOn() });
   res.cookies.set(BYPASS_COOKIE, await makeBypass(now), { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: BYPASS_DAYS * 86_400 });
+  // good for the next page load only (the middleware clears it): password on every load
+  res.cookies.set(PASS_COOKIE, await makePass(now), { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: PASS_SECONDS });
   return res;
 }
 
 export async function DELETE() {
   const res = NextResponse.json({ ok: true });
   res.cookies.set(BYPASS_COOKIE, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
+  res.cookies.set(PASS_COOKIE, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
   return res;
 }

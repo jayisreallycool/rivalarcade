@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-24 — Lock screen: password on every load
+
+- **The owner now enters the password on every visit and every reload.** Correct password → movie intro → the game. Reload, or come back later, and the construction screen shows again. Before, one password unlocked that browser for 30 days.
+- How it works: the password sets a one-time page pass (`ra_pass`, signed, 60 s) next to the bypass cookie. The middleware lets exactly one full page load through with it and then clears it. The bypass cookie still keeps the game's API and in-app navigation (Lobby → Admin console etc.) working while the page is open; it no longer opens pages on its own.
+- Everyone else still sees only the construction screen. Admin → "Lock this browser" clears both cookies.
+
 ## 2026-11-24 — Movie intro plays on every load
 
 - The movie intro now plays every time the homepage loads, reloads included, not just once per visit. Skip still ends it straight away.

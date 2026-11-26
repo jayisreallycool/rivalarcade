@@ -170,6 +170,68 @@ const ART = 'tests/artifacts';
     await p.screenshot({ path: `${ART}/gun-zone-${st}.png` });
     await close();
   }
+  // 6) phone: multi-touch holds survive (stick + FIRE held together, JUMP and DASH tapped on top)
+  {
+    const mctx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const m = await mctx.newPage();
+    m.on('pageerror', (e) => errors.push(String(e)));
+    await login(m, URL);
+    await m.evaluate(() => {
+      localStorage.setItem('ra.gun.god', '1');
+      localStorage.setItem('ra.gun.auto', '0');
+    });
+    await m.tap('[data-testid=tile-gunner-rush]');
+    await m.tap('[data-testid=mode-practice]');
+    await m.waitForSelector('text=TAP TO PLAY');
+    await m.tap('text=TAP TO PLAY');
+    await m.waitForFunction(() => window.__gr && window.__gr.playing, null, { timeout: 20000 });
+    await m.waitForTimeout(600);
+    const cdp = await mctx.newCDPSession(m);
+    const box = async (sel) => {
+      const r = await m.locator(sel).boundingBox();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    };
+    const fireB = await box('[data-testid=gun-fire]');
+    const jumpB = await box('[data-testid=gun-jump]');
+    const dashB = await box('[data-testid=gun-dash]');
+    const stickP = { x: 90, y: 700 };
+    const T = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q) => ({ x: q.x, y: q.y, id: q.id, radiusX: 8, radiusY: 8, force: 1 })) });
+    const scroll0 = await m.evaluate(() => [window.scrollY, document.scrollingElement.scrollTop]);
+    const st = { ...stickP, id: 1 };
+    const fi = { ...fireB, id: 2 };
+    await T('touchStart', [st]);
+    await T('touchMove', [{ ...st, x: st.x + 40 }]);
+    await T('touchStart', [{ ...st, x: st.x + 40 }, fi]);
+    const x0 = (await m.evaluate(() => window.__gr.p[0]));
+    let firingAll = true;
+    for (let i = 0; i < 12; i++) {
+      // wiggle both held fingers a little, like a real thumb does
+      await T('touchMove', [{ ...st, x: st.x + 40 + (i % 3) * 6, y: st.y + (i % 2) * 5 }, { ...fi, x: fi.x + (i % 2) * 7 }]);
+      if (i === 4) {
+        await T('touchStart', [{ ...st, x: st.x + 40 }, fi, { ...jumpB, id: 3 }]);
+        await T('touchMove', [{ ...st, x: st.x + 40 }, fi]);
+      }
+      if (i === 8) {
+        await T('touchStart', [{ ...st, x: st.x + 40 }, fi, { ...dashB, id: 4 }]);
+        await T('touchMove', [{ ...st, x: st.x + 40 }, fi]);
+      }
+      await m.waitForTimeout(250);
+      const q = await m.evaluate(() => window.__gr.firing);
+      if (!q) console.log('    not firing at step', i);
+      firingAll = firingAll && q;
+    }
+    const g2 = await m.evaluate(() => window.__gr);
+    ok(firingAll, 'FIRE stays held through 3s of thumb wiggle and extra taps');
+    ok(g2.p[0] > x0 + 4, `the stick keeps running while FIRE is held (moved ${(g2.p[0] - x0).toFixed(1)})`);
+    await m.screenshot({ path: `${ART}/gun-touch.png` });
+    await T('touchEnd', []);
+    await m.waitForTimeout(300);
+    const g3 = await m.evaluate(() => window.__gr);
+    ok(!g3.firing, 'lifting every finger releases everything');
+    const scroll1 = await m.evaluate(() => [window.scrollY, document.scrollingElement.scrollTop]);
+    ok(scroll1.join() === scroll0.join(), `the page never scrolls under the game (${scroll0} → ${scroll1})`);
+    await mctx.close();
+  }
   ok(errors.length === 0, 'no page errors ' + errors.join(' | '));
   await b.close();
   console.log('gunner rush e2e passed');

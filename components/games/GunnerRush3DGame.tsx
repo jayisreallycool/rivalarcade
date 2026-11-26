@@ -45,10 +45,10 @@ const ARENA_W = 12;
 const zoneXs = (s: number) => ZONE_AT.map((z) => (s - 1) * STAGE_LEN + z);
 /** points multiplier per road */
 const ROUTE_MULT: Record<Route, number> = { hi: 2, lo: 1 };
-const GRAV = 22;
-const JUMP_V = 10;
-const RUN_V = 3.8;
-const STEP_V = 2.8;
+const GRAV = 26;
+const JUMP_V = 10.9;
+const RUN_V = 4.7;
+const STEP_V = 3.7;
 const BULLET_V = 18;
 const HEARTS = 3;
 const SUIT_MAX = 6;
@@ -275,9 +275,28 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
   const seedRef = useLatest(seed);
   const popups = useRef<PopupApi | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'over'>('ready');
-  const [hud, pushHud] = useThrottledHud({ score: 0, hearts: HEARTS, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, stage: 1, boss: -1, bossMax: 1, bossName: '', suit: 0, missiles: 0, shield: 0, combo: 0, zoneLeft: -1, zoneMax: 1, zoneNo: 0, go: 0, route: '' as '' | Route, warn: '' as '' | 'L' | 'R' | 'LR', rapid: 0, power: 0, speed: 0, mechT: 0, mech: 'vulcan' as MechW });
+  const [hud, pushHud] = useThrottledHud({ score: 0, hearts: HEARTS, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, stage: 1, boss: -1, bossMax: 1, bossName: '', suit: 0, missiles: 0, shield: 0, combo: 0, zoneLeft: -1, zoneMax: 1, zoneNo: 0, go: 0, route: '' as '' | Route, warn: '' as '' | 'L' | 'R' | 'LR', dash: 1, rapid: 0, power: 0, speed: 0, mechT: 0, mech: 'vulcan' as MechW });
   // stick / keys / pad are read separately and combined every frame
-  const input = useRef({ sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false });
+  const input = useRef<GunInput>({ sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false, dash: false });
+  // auto-fire: on by default on touch screens, so you never have to hold FIRE
+  const [autoFire, setAutoFire] = useState(() => {
+    try {
+      const v = localStorage.getItem('ra.gun.auto');
+      if (v) return v === '1';
+      return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+    } catch {
+      return false;
+    }
+  });
+  const autoRef = useLatest(autoFire);
+  const toggleAuto = useCallback(() => {
+    setAutoFire((v) => {
+      try {
+        localStorage.setItem('ra.gun.auto', v ? '0' : '1');
+      } catch {}
+      return !v;
+    });
+  }, []);
   const api = useRef({ start: () => {} });
 
   const startGame = useCallback(() => {
@@ -2404,7 +2423,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       let rng = mulberry32(1);
       let book = new ScoreBook();
       let playing = false;
-      const p = { mech: 'vulcan' as MechW, mechT: 0, rapidT: 0, powerT: 0, speedT: 0, x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0, knifeT: 0 };
+      const p = { dashT: 0, dashCd: 0, dashDx: 0, dashDz: 0, mech: 'vulcan' as MechW, mechT: 0, rapidT: 0, powerT: 0, speedT: 0, x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0, knifeT: 0 };
       let camX = 0;
       let camY = 0;
       let stage = 1;
@@ -2992,7 +3011,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         planTerrain(2);
         buildChunk(1);
         buildChunk(2);
-        Object.assign(p, { mech: 'vulcan', mechT: 0, rapidT: 0, powerT: 0, speedT: 0, x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol', ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0, knifeT: 0 });
+        Object.assign(p, { dashT: 0, dashCd: 0, dashDx: 0, dashDz: 0, mech: 'vulcan', mechT: 0, rapidT: 0, powerT: 0, speedT: 0, x: 0, y: 0, z: 0, vy: 0, face: 1, hearts: HEARTS, inv: 0, bombs: 3, weapon: 'pistol', ammo: 0, cool: 0, mcool: 0, run: 0, moving: false, fireT: 0, ground: true, stepT: 0, suit: 0, missiles: 0, hover: 0, ejectT: 0, shield: 0, spinG: 0, knifeT: 0 });
         camX = halfW * 0.45;
         camY = 0;
         stage = 1;
@@ -3020,7 +3039,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         escortT = 8;
         warnT = 0;
         applyTheme(1, true);
-        input.current = { sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false };
+        input.current = { sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false, dash: false };
         pushHud({ hearts: HEARTS, bombs: 3, weapon: 'pistol', ammo: 0, stage: 1, boss: -1, suit: 0, missiles: 0, shield: 0, zoneLeft: -1, go: 0, route: '', warn: '', rapid: 0, power: 0, speed: 0, mechT: 0 }, true);
       };
 
@@ -3028,13 +3047,14 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const keys = new Set<string>();
       const onKeyDown = (e: KeyboardEvent) => {
         const k = e.key.toLowerCase();
-        if (!['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'j', 'k', 'l', 'e'].includes(k)) return;
+        if (!['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'j', 'k', 'l', 'e', 'shift', 'i'].includes(k)) return;
         e.preventDefault();
         if (e.repeat) return;
         keys.add(k);
         if (k === ' ' || k === 'l') input.current.jump = true;
         if (k === 'k') input.current.bomb = true;
         if (k === 'e') input.current.eject = true;
+        if (k === 'shift' || k === 'i') input.current.dash = true;
       };
       const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
       const onBlur = () => keys.clear();
@@ -3580,7 +3600,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         const kz = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
         const move = THREE.MathUtils.clamp(inp.sx + kx + pad.x, -1, 1);
         const step = THREE.MathUtils.clamp(inp.sz + kz + pad.z, -1, 1);
-        const firing = inp.fire || keys.has('j') || pad.fire;
+        const firing = inp.fire || keys.has('j') || pad.fire || (autoRef.current && playing && !!aimTarget());
         const jumpHeld = inp.jumpHeld || keys.has(' ') || keys.has('l') || pad.jump;
         if (testMode)
           (window as unknown as Record<string, unknown>).__gr = {
@@ -3613,15 +3633,35 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         if (playing) {
           p.moving = move !== 0;
           if (move) p.face = Math.sign(move);
-          const nx = p.x + move * (inSuit ? 3.5 : RUN_V) * (p.speedT > 0 ? 1.4 : 1) * dt;
+          const nx = p.x + move * (inSuit ? 4.3 : RUN_V) * (p.speedT > 0 ? 1.4 : 1) * dt;
           if (gY(nx) <= p.y + (inSuit ? 0.45 : 0.32)) p.x = nx;
           p.z = THREE.MathUtils.clamp(p.z + step * STEP_V * (p.speedT > 0 ? 1.4 : 1) * dt, Z_MIN, Z_MAX);
           p.stepT = step;
           if (inp.jump && p.ground) {
-            p.vy = inSuit ? 11 : JUMP_V;
+            p.vy = inSuit ? 12 : JUMP_V;
             p.ground = false;
             p.hover = inSuit ? 0.9 : 0;
             sound.playJump();
+          }
+          // DASH: a quick burst (any direction you're pushing) with dodge frames, then a short cooldown
+          p.dashCd = Math.max(0, p.dashCd - dt);
+          if (inp.dash && p.dashCd <= 0) {
+            p.dashT = 0.24;
+            p.dashCd = inSuit ? 1.4 : 0.9;
+            p.dashDx = move !== 0 ? Math.sign(move) : step !== 0 ? 0 : p.face;
+            p.dashDz = step !== 0 ? Math.sign(step) : 0;
+            p.inv = Math.max(p.inv, 0.32);
+            sound.playSwish();
+            haptic('light');
+            pushHud({ dash: 0 }, true);
+          }
+          if (p.dashT > 0) {
+            p.dashT -= dt;
+            const dxs = p.x + p.dashDx * 14 * dt;
+            if (gY(dxs) <= p.y + 0.45) p.x = dxs;
+            p.z = THREE.MathUtils.clamp(p.z + p.dashDz * 10 * dt, Z_MIN, Z_MAX);
+            if (Math.random() < dt * 40) particles.emit(tmpV.set(p.x - p.dashDx * 0.3, p.y + 0.8, p.z), inSuit ? 0xbef264 : 0xa78bfa, { count: 2, speed: 0.6, life: 0.25, gravity: 0 });
+            if (p.dashT <= 0) pushHud({ dash: 1 }, true);
           }
           if (inp.eject && inSuit) leaveSuit(true);
           p.ejectT = Math.max(0, p.ejectT - dt);
@@ -3753,6 +3793,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         inp.jump = false;
         inp.bomb = false;
         inp.eject = false;
+        inp.dash = false;
         // gravity, with the suit's hover thrusters when JUMP is held on the way down
         const hovering = inSuit && jumpHeld && p.vy < 0 && p.hover > 0 && !p.ground;
         if (hovering) {
@@ -4403,6 +4444,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         body.position.set(p.x, p.y, p.z);
         const wantRY = (p.face > 0 ? Math.PI / 2 - (inSuit ? 0.15 : 0.3) : -Math.PI / 2 + (inSuit ? 0.15 : 0.3)) + p.stepT * -0.35 * p.face;
         body.rotation.y += (wantRY - body.rotation.y) * Math.min(1, dt * 14);
+        // dash: a low forward lunge
+        body.rotation.z = p.dashT > 0 && !inSuit ? -p.face * 0.5 : body.rotation.z * Math.max(0, 1 - dt * 16);
         me.updateAnimation(t, 'idle', dt);
         const walking = (p.moving || Math.abs(p.stepT) > 0.2) && p.ground;
         if (walking) p.run += dt * (inSuit ? 8 : 12);
@@ -4551,17 +4594,12 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         timers.forEach(clearTimeout);
         for (const k of [...chunks.keys()]) dropChunk(k);
         api.current = { start: () => {} };
-        input.current = { sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false };
+        input.current = { sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false, dash: false };
       };
     },
     [stableAvatar],
   );
 
-  const setStick = useCallback((x: number, z: number) => {
-    input.current.sx = x;
-    input.current.sz = z;
-  }, []);
-  const btn = 'select-none touch-none rounded-full font-black text-white active:scale-90 transition-transform backdrop-blur-[2px] border flex items-center justify-center';
   const inSuit = hud.suit > 0;
   const wCol: Record<Weapon, string> = { pistol: 'text-white/80', H: 'text-orange-300', R: 'text-red-300', F: 'text-amber-300', S: 'text-purple-300', L: 'text-cyan-300', C: 'text-green-300', G: 'text-lime-300' };
 
@@ -4616,12 +4654,13 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       match={match}
       onExit={onExit}
       surface={surface}
-      hint="Stick: run + side-step · hold FIRE · JUMP"
+      hint="Left thumb: move · FIRE (or AUTO) · JUMP · DASH dodges"
       guide={{
         goal: 'Push right through six war zones. At each BATTLE SCREEN the camera locks and units rally in from both sides and the sky until you take them all down, then GO! Pick your road at every fork: the HIGH ROAD across the platforms is harder and pays ×2, the LOW ROAD is safer at ×1. Clear screens fast for a speed bonus, then beat the boss and its backup.',
         controls: [
-          { gesture: 'drag', label: 'Stick ◀ ▶ run · ▲ ▼ side-step' },
-          { gesture: 'tap', label: 'Hold FIRE · JUMP (hold in suit = hover)' },
+          { gesture: 'drag', label: 'Left thumb anywhere: ◀ ▶ run · ▲ ▼ side-step' },
+          { gesture: 'tap', label: 'FIRE (or AUTO ON) · JUMP (hold in a mech = hover)' },
+          { gesture: 'swipe-x', label: 'DASH: a quick dodge, bullets pass through you' },
           { gesture: 'swipe-down', label: 'BOMB · in the suit: MISSILES' },
         ],
         points: [
@@ -4648,7 +4687,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         { icon: <Bot className="w-6 h-6" />, label: 'Jump in the war suit' },
         { icon: <Users className="w-6 h-6" />, label: 'Free hostages' },
       ]}
-      scoring="Side-scrolling run and gun, left to right, using your own avatar. Every mission has three BATTLE SCREENS: the camera locks, a counter shows how many units are coming, and they rally in from the right, flank from the left (red ◀! arrows), drop in by parachute and fly in, until the screen is clear. Then a big GO! arrow sends you on. Clear a screen fast for a speed bonus of up to +10. After screens 1 and 2 the path forks: jump up the on-ramp onto the HIGH ROAD, a chain of platforms with gaps, snipers and brutes, where every point counts double (and the next screen sends more units), or stay on the LOW ROAD at ×1. Fall off the high road and you drop to ×1. Platforms on your path can be jumped up through from below. New enemies: SNIPERS (a red laser sight tracks you, holds still, then fires one fast shot: get off the line) and BRUTES (armoured heavy gunners, 3-round bursts). The boss calls in backup during the fight. MECHS (slugs) are compact and temporary: each has its own main gun (VULCAN, CANNON shells, FLAME, LASER) and about 24 seconds of power (⏱), then it blows up and throws you clear. The M power-up drops a mech next to you (or adds +12s). Timed power-ups last 12 seconds: ⚡ rapid fire, P double damage, » speed boots. New weapons: C enemy chaser (homing bullets) and G grenade launcher. Every enemy bullet casts a red shadow on the ground: read its depth and side-step out of its lane, or jump it. Stick ◀ ▶ runs, ▲ ▼ side-steps into and out of the screen. Hold FIRE: the gun aims up and down by itself but only locks on to enemies in or near your lane (a yellow marker shows the lock), so line up first. Up close, FIRE becomes a knife slash that drops any trooper, riot shields included. JUMP over shots and up cliffs and catwalks; BOMB lobs a grenade. Kills within 3 seconds of each other build a combo, and 5+ is ON FIRE for double points; getting hit breaks it. Every mission ends with a grade from hits taken, accuracy and time (S +6, A +4, B +2). Squads sometimes flank from behind (watch for BEHIND!). A WAR SUIT is parked in every mission: armour, a vulcan cannon, homing missiles (BOMB), a hover jump (hold JUMP) and a stomp that crushes troops. EJECT leaves it parked. Crates and hostages drop weapons: H heavy machine gun, R homing rockets, F flame, S shotgun, L piercing laser, plus bombs, hearts and a shield bubble. Enemies: riflemen, grenadiers, riot shields, rocket troopers (shoot their rockets down), jetpack troopers, drones and tanks. Bosses: Iron Behemoth, Sky Reaper, Frost Titan, Magma Crab. Zones: desert, jungle, snow, volcano, harbor, night city, and each mission is faster and tougher. Every attack still warns first. Three hearts. Enemy 1 · elite 2 · tank +5 · hostage +3 · knife +1 · rocket shot down 1 · boss +10 and up. Keyboard: A/D run, W/S side-step, Space jump, J fire, K bomb, E eject. Gamepad: stick/d-pad, A jump, X/RT fire, B/RB bomb, Y eject. Same war for every player."
+      scoring="Side-scrolling run and gun, left to right, using your own avatar. Every mission has three BATTLE SCREENS: the camera locks, a counter shows how many units are coming, and they rally in from the right, flank from the left (red ◀! arrows), drop in by parachute and fly in, until the screen is clear. Then a big GO! arrow sends you on. Clear a screen fast for a speed bonus of up to +10. After screens 1 and 2 the path forks: jump up the on-ramp onto the HIGH ROAD, a chain of platforms with gaps, snipers and brutes, where every point counts double (and the next screen sends more units), or stay on the LOW ROAD at ×1. Fall off the high road and you drop to ×1. Platforms on your path can be jumped up through from below. New enemies: SNIPERS (a red laser sight tracks you, holds still, then fires one fast shot: get off the line) and BRUTES (armoured heavy gunners, 3-round bursts). The boss calls in backup during the fight. MECHS (slugs) are compact and temporary: each has its own main gun (VULCAN, CANNON shells, FLAME, LASER) and about 24 seconds of power (⏱), then it blows up and throws you clear. The M power-up drops a mech next to you (or adds +12s). Timed power-ups last 12 seconds: ⚡ rapid fire, P double damage, » speed boots. New weapons: C enemy chaser (homing bullets) and G grenade launcher. Every enemy bullet casts a red shadow on the ground: read its depth and side-step out of its lane, or jump it. Stick ◀ ▶ runs, ▲ ▼ side-steps into and out of the screen. Hold FIRE: the gun aims up and down by itself but only locks on to enemies in or near your lane (a yellow marker shows the lock), so line up first. Up close, FIRE becomes a knife slash that drops any trooper, riot shields included. JUMP over shots and up cliffs and catwalks; BOMB lobs a grenade. Kills within 3 seconds of each other build a combo, and 5+ is ON FIRE for double points; getting hit breaks it. Every mission ends with a grade from hits taken, accuracy and time (S +6, A +4, B +2). Squads sometimes flank from behind (watch for BEHIND!). A WAR SUIT is parked in every mission: armour, a vulcan cannon, homing missiles (BOMB), a hover jump (hold JUMP) and a stomp that crushes troops. EJECT leaves it parked. Crates and hostages drop weapons: H heavy machine gun, R homing rockets, F flame, S shotgun, L piercing laser, plus bombs, hearts and a shield bubble. Enemies: riflemen, grenadiers, riot shields, rocket troopers (shoot their rockets down), jetpack troopers, drones and tanks. Bosses: Iron Behemoth, Sky Reaper, Frost Titan, Magma Crab. Zones: desert, jungle, snow, volcano, harbor, night city, and each mission is faster and tougher. Every attack still warns first. Three hearts. Enemy 1 · elite 2 · tank +5 · hostage +3 · knife +1 · rocket shot down 1 · boss +10 and up. Touch: put your left thumb anywhere on the left half and the stick appears under it; the right half has FIRE, JUMP, DASH and BOMB with big hit areas, and AUTO fires at whatever you're locked on to so you don't have to hold FIRE. DASH is a quick burst in the direction you're pushing with a moment where bullets can't hit you. Keyboard: A/D run, W/S side-step, Space jump, J fire, K bomb, Shift dash, E eject. Gamepad: stick/d-pad, A jump, X/RT fire, B/RB bomb, Y eject. Same war for every player."
     >
       {phase === 'playing' && (
         <>
@@ -4730,46 +4769,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
               </div>
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-0 z-30 pointer-events-none pb-[max(env(safe-area-inset-bottom),14px)] px-3 flex items-end justify-between">
-            <MoveStick onChange={setStick} />
-            <div className="pointer-events-auto relative w-[176px] h-[128px]">
-              <HoldBtn
-                aria-label={inSuit ? 'Missiles' : 'Bomb'}
-                data-testid="gun-bomb"
-                className={`${btn} absolute left-0 top-2 w-12 h-12 text-[10px] ${(inSuit ? hud.missiles : hud.bombs) > 0 ? 'bg-emerald-600/45 border-emerald-200/40' : 'bg-white/10 border-white/15 text-white/40'}`}
-                onDown={() => (input.current.bomb = true)}
-                onUp={noop}
-              >
-                {inSuit ? '🚀' : '💣'}
-              </HoldBtn>
-              {inSuit && (
-                <HoldBtn aria-label="Eject" data-testid="gun-eject" className={`${btn} absolute left-14 top-0 w-10 h-10 text-[8px] bg-lime-700/50 border-lime-200/40`} onDown={() => (input.current.eject = true)} onUp={noop}>
-                  EJECT
-                </HoldBtn>
-              )}
-              <HoldBtn
-                aria-label="Jump"
-                data-testid="gun-jump"
-                className={`${btn} absolute left-6 bottom-0 w-[60px] h-[60px] text-[11px] bg-sky-500/40 border-sky-200/40`}
-                onDown={() => {
-                  input.current.jump = true;
-                  input.current.jumpHeld = true;
-                }}
-                onUp={() => (input.current.jumpHeld = false)}
-              >
-                JUMP
-              </HoldBtn>
-              <HoldBtn
-                aria-label="Fire"
-                data-testid="gun-fire"
-                className={`${btn} absolute right-0 bottom-3 w-[84px] h-[84px] text-sm ${inSuit ? 'bg-lime-600/55 border-lime-200/50' : hud.weapon !== 'pistol' ? 'bg-orange-500/60 border-orange-200/50' : 'bg-rose-500/50 border-rose-200/40'}`}
-                onDown={() => (input.current.fire = true)}
-                onUp={() => (input.current.fire = false)}
-              >
-                FIRE
-              </HoldBtn>
-            </div>
-          </div>
+          <TouchControls input={input} inSuit={inSuit} ammo={inSuit ? hud.missiles : hud.bombs} fireCls={inSuit ? 'from-lime-400 to-lime-700' : hud.weapon !== 'pistol' ? 'from-orange-400 to-orange-700' : 'from-rose-400 to-rose-700'} auto={autoFire} onAuto={toggleAuto} dashReady={hud.dash === 1} />
         </>
       )}
     </GameShell>
@@ -4786,85 +4786,256 @@ const GUN_CSS = `
 .gun-warn { animation: gunWarn .3s linear infinite }
 `;
 
-/** Translucent stick: left/right runs (digital), up/down side-steps (analog). */
-function MoveStick({ onChange }: { onChange: (x: number, z: number) => void }) {
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
-  const center = useRef({ x: 0, y: 0 });
-  const R = 36;
-  const update = (cx: number, cy: number) => {
-    let dx = cx - center.current.x;
-    let dy = cy - center.current.y;
-    const len = Math.hypot(dx, dy);
-    if (len > R) {
-      dx = (dx / len) * R;
-      dy = (dy / len) * R;
-    }
-    setKnob({ x: dx, y: dy });
-    const nx = dx / R;
-    const ny = dy / R;
-    onChange(Math.abs(nx) > 0.3 ? Math.sign(nx) : 0, Math.abs(ny) > 0.32 ? THREE.MathUtils.clamp((ny - Math.sign(ny) * 0.2) / 0.8, -1, 1) : 0);
-  };
-  const end = () => {
-    setKnob({ x: 0, y: 0 });
-    onChange(0, 0);
-  };
-  return (
-    <div
-      className="pointer-events-auto relative w-[112px] h-[112px] rounded-full bg-white/[0.06] border border-white/15 backdrop-blur-[2px] touch-none select-none"
-      data-testid="gun-stick"
-      onPointerDown={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        try {
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-        } catch {}
-        const r = e.currentTarget.getBoundingClientRect();
-        center.current = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        update(e.clientX, e.clientY);
-      }}
-      onPointerMove={(e) => {
-        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) update(e.clientX, e.clientY);
-      }}
-      onPointerUp={(e) => {
-        e.stopPropagation();
-        end();
-      }}
-      onPointerCancel={end}
-      onLostPointerCapture={end}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <span className="absolute left-1/2 top-1 -translate-x-1/2 text-[9px] font-black text-white/45">IN</span>
-      <span className="absolute left-1/2 bottom-1 -translate-x-1/2 text-[9px] font-black text-white/45">OUT</span>
-      <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-white/45">◀</span>
-      <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-white/45">▶</span>
-      <div className="absolute w-12 h-12 rounded-full bg-white/20 border border-white/35" style={{ left: 56 - 24 + knob.x, top: 56 - 24 + knob.y }} />
-    </div>
-  );
-}
+type Role = 'stick' | 'fire' | 'jump' | 'bomb' | 'eject' | 'dash' | 'auto';
+type GunInput = { sx: number; sz: number; fire: boolean; jump: boolean; jumpHeld: boolean; bomb: boolean; eject: boolean; dash: boolean };
 
-/** A touch button that reports press and release; keeps its finger while it slides (multi-touch safe). */
-function HoldBtn({ onDown, onUp, children, ...rest }: { onDown: () => void; onUp: () => void; children: React.ReactNode } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onPointerDown' | 'onPointerUp'>) {
+/**
+ * Every touch goes through one layer with native, non-passive touch listeners, so the phone never
+ * turns a held finger into a scroll, zoom, text selection or long-press menu (which is what cancels
+ * a hold on iOS). Each finger keeps the control it landed on until it lifts; anything not listed in
+ * `touches` any more is released, so a control can never stick or drop out mid-hold.
+ *  - left half: a floating stick that appears under your thumb and follows it
+ *  - right half: FIRE / JUMP / DASH / BOMB, with generous hit areas (a miss goes to the nearest)
+ */
+function TouchControls({ input, inSuit, ammo, fireCls, auto, onAuto, dashReady }: { input: React.MutableRefObject<GunInput>; inSuit: boolean; ammo: number; fireCls: string; auto: boolean; onAuto: () => void; dashReady: boolean }) {
+  const root = useRef<HTMLDivElement>(null);
+  const base = useRef<HTMLDivElement>(null);
+  const knob = useRef<HTMLDivElement>(null);
+  const [down, setDown] = useState<Set<Role>>(() => new Set());
+  const live = useLatest({ inSuit, onAuto });
+
+  React.useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const R = 46;
+    const roles = new Map<number | string, Role>();
+    const stick = { id: null as number | string | null, cx: 0, cy: 0 };
+    const sync = () => setDown(new Set(roles.values()));
+    const showStick = (on: boolean) => {
+      if (base.current) base.current.style.opacity = on ? '1' : '0.45';
+    };
+    const parkStick = () => {
+      const r = el.getBoundingClientRect();
+      stick.cx = r.left + 86;
+      stick.cy = r.bottom - 96;
+      place(stick.cx, stick.cy, 0, 0);
+    };
+    const place = (cx: number, cy: number, dx: number, dy: number) => {
+      const r = el.getBoundingClientRect();
+      if (base.current) base.current.style.transform = `translate(${cx - r.left - 56}px, ${cy - r.top - 56}px)`;
+      if (knob.current) knob.current.style.transform = `translate(${dx}px, ${dy}px)`;
+    };
+    const moveStick = (x: number, y: number) => {
+      let dx = x - stick.cx;
+      let dy = y - stick.cy;
+      const len = Math.hypot(dx, dy);
+      if (len > R) {
+        // the base follows a thumb that drifts past the rim: you never slide off the stick
+        stick.cx += (dx / len) * (len - R);
+        stick.cy += (dy / len) * (len - R);
+        dx = (dx / len) * R;
+        dy = (dy / len) * R;
+      }
+      place(stick.cx, stick.cy, dx, dy);
+      const nx = dx / R;
+      const ny = dy / R;
+      input.current.sx = Math.abs(nx) > 0.25 ? Math.sign(nx) : 0;
+      input.current.sz = Math.abs(ny) > 0.3 ? THREE.MathUtils.clamp((ny - Math.sign(ny) * 0.2) / 0.8, -1, 1) : 0;
+    };
+    const press = (role: Role) => {
+      const i = input.current;
+      if (role === 'fire') i.fire = true;
+      else if (role === 'jump') {
+        i.jump = true;
+        i.jumpHeld = true;
+      } else if (role === 'bomb') i.bomb = true;
+      else if (role === 'eject') i.eject = true;
+      else if (role === 'dash') i.dash = true;
+      else if (role === 'auto') live.current.onAuto();
+      haptic('tap');
+    };
+    const release = (role: Role) => {
+      const i = input.current;
+      if (role === 'fire' && ![...roles.values()].includes('fire')) i.fire = false;
+      if (role === 'jump' && ![...roles.values()].includes('jump')) i.jumpHeld = false;
+      if (role === 'stick') {
+        i.sx = 0;
+        i.sz = 0;
+        stick.id = null;
+        parkStick();
+        showStick(false);
+      }
+    };
+    /** which control a finger landing at (x, y) belongs to */
+    const pick = (x: number, y: number): Role => {
+      const r = el.getBoundingClientRect();
+      let best: Role | null = null;
+      let bd = Infinity;
+      for (const b of Array.from(el.querySelectorAll<HTMLElement>('[data-role]'))) {
+        const role = b.dataset.role as Role;
+        const q = b.getBoundingClientRect();
+        const ddx = Math.max(q.left - x, 0, x - q.right);
+        const ddy = Math.max(q.top - y, 0, y - q.bottom);
+        const d = Math.hypot(ddx, ddy);
+        if (d < bd) {
+          bd = d;
+          best = role;
+        }
+      }
+      if (best && bd < 14) return best;
+      if (x < r.left + r.width * 0.48) return 'stick';
+      return best && bd < 48 ? best : 'fire';
+    };
+    const start = (id: number | string, x: number, y: number) => {
+      if (roles.has(id)) return;
+      const role = pick(x, y);
+      if (role === 'stick') {
+        if (stick.id !== null) return; // one stick finger at a time
+        stick.id = id;
+        stick.cx = x;
+        stick.cy = y;
+        showStick(true);
+        moveStick(x, y);
+      }
+      roles.set(id, role);
+      press(role);
+      sync();
+    };
+    const end = (id: number | string) => {
+      const role = roles.get(id);
+      if (!role) return;
+      roles.delete(id);
+      release(role);
+      sync();
+    };
+    const releaseAll = () => {
+      for (const id of [...roles.keys()]) end(id);
+      const i = input.current;
+      i.fire = false;
+      i.jumpHeld = false;
+      i.sx = 0;
+      i.sz = 0;
+    };
+    const onTS = (e: TouchEvent) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) start(t.identifier, t.clientX, t.clientY);
+    };
+    const onTM = (e: TouchEvent) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === stick.id) moveStick(t.clientX, t.clientY);
+    };
+    const onTE = (e: TouchEvent) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) end(t.identifier);
+      // reconcile: anything the browser no longer reports as touching is released
+      const still = new Set(Array.from(e.touches).map((t) => t.identifier));
+      for (const id of [...roles.keys()]) if (typeof id === 'number' && !still.has(id)) end(id);
+    };
+    // mouse / pen (desktop, tests)
+    const onPD = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      e.preventDefault();
+      start('m' + e.pointerId, e.clientX, e.clientY);
+    };
+    const onPM = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (stick.id === 'm' + e.pointerId) moveStick(e.clientX, e.clientY);
+    };
+    const onPU = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      end('m' + e.pointerId);
+    };
+    const onHide = () => {
+      if (document.visibilityState !== 'visible') releaseAll();
+    };
+    const noGesture = (e: Event) => e.preventDefault();
+    const opts = { passive: false } as const;
+    el.addEventListener('touchstart', onTS, opts);
+    el.addEventListener('touchmove', onTM, opts);
+    el.addEventListener('touchend', onTE, opts);
+    el.addEventListener('touchcancel', onTE, opts);
+    el.addEventListener('pointerdown', onPD);
+    window.addEventListener('pointermove', onPM);
+    window.addEventListener('pointerup', onPU);
+    window.addEventListener('blur', releaseAll);
+    window.addEventListener('pagehide', releaseAll);
+    document.addEventListener('visibilitychange', onHide);
+    el.addEventListener('contextmenu', noGesture);
+    document.addEventListener('gesturestart', noGesture, opts);
+    // no rubber-band scrolling or pull-to-refresh under the game while it's on
+    const html = document.documentElement;
+    const prevO = html.style.overscrollBehavior;
+    const prevB = document.body.style.overflow;
+    html.style.overscrollBehavior = 'none';
+    document.body.style.overflow = 'hidden';
+    parkStick();
+    showStick(false);
+    const ro = new ResizeObserver(() => stick.id === null && parkStick());
+    ro.observe(el);
+    return () => {
+      releaseAll();
+      ro.disconnect();
+      el.removeEventListener('touchstart', onTS);
+      el.removeEventListener('touchmove', onTM);
+      el.removeEventListener('touchend', onTE);
+      el.removeEventListener('touchcancel', onTE);
+      el.removeEventListener('pointerdown', onPD);
+      window.removeEventListener('pointermove', onPM);
+      window.removeEventListener('pointerup', onPU);
+      window.removeEventListener('blur', releaseAll);
+      window.removeEventListener('pagehide', releaseAll);
+      document.removeEventListener('visibilitychange', onHide);
+      el.removeEventListener('contextmenu', noGesture);
+      document.removeEventListener('gesturestart', noGesture);
+      html.style.overscrollBehavior = prevO;
+      document.body.style.overflow = prevB;
+    };
+  }, [input, live]);
+
+  const on = (r: Role) => down.has(r);
+  const ring = (r: Role) => (on(r) ? 'scale-90 brightness-125 ring-4 ring-white/70' : 'scale-100');
   return (
-    <button
-      {...rest}
-      onPointerDown={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        try {
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-        } catch {}
-        haptic('tap');
-        onDown();
-      }}
-      onPointerUp={(e) => {
-        e.stopPropagation();
-        onUp();
-      }}
-      onPointerCancel={onUp}
-      onLostPointerCapture={onUp}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {children}
-    </button>
+    <div ref={root} className="absolute inset-x-0 bottom-0 h-[44%] min-h-[220px] z-30 select-none" style={{ touchAction: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }} data-testid="gun-stick">
+      {/* floating stick */}
+      <div ref={base} className="absolute left-0 top-0 w-[112px] h-[112px] rounded-full border-2 border-white/25 bg-black/25 pointer-events-none transition-opacity duration-150" style={{ opacity: 0.45 }}>
+        <span className="absolute left-1/2 top-1 -translate-x-1/2 text-[9px] font-black text-white/50">IN</span>
+        <span className="absolute left-1/2 bottom-1 -translate-x-1/2 text-[9px] font-black text-white/50">OUT</span>
+        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-black text-white/60">◀</span>
+        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-black text-white/60">▶</span>
+        <div className="absolute left-[30px] top-[30px] w-[52px] h-[52px]">
+          <div ref={knob} className="w-full h-full rounded-full bg-gradient-to-b from-white/60 to-white/25 border-2 border-white/70 shadow-[0_0_14px_rgba(255,255,255,0.35)]" />
+        </div>
+      </div>
+      <div className="absolute left-3 bottom-[max(env(safe-area-inset-bottom),8px)] text-[9px] font-bold text-white/35 pointer-events-none">thumb anywhere here to move</div>
+      {/* right-hand cluster */}
+      <div className="absolute right-3 bottom-[max(env(safe-area-inset-bottom),12px)] w-[196px] h-[176px] pointer-events-none">
+        <div
+          data-role="fire"
+          data-testid="gun-fire"
+          className={`absolute right-0 bottom-2 w-[92px] h-[92px] rounded-full bg-gradient-to-b ${fireCls} border-2 border-white/50 shadow-[0_6px_0_rgba(0,0,0,0.35),0_0_22px_rgba(255,255,255,0.15)] flex flex-col items-center justify-center text-white font-black transition-transform duration-75 ${ring('fire')}`}
+        >
+          <span className="text-[15px] leading-none">FIRE</span>
+          <span className="text-[8px] opacity-80">{auto ? 'AUTO ON' : 'HOLD'}</span>
+        </div>
+        <div data-role="jump" data-testid="gun-jump" className={`absolute right-[98px] bottom-0 w-[66px] h-[66px] rounded-full bg-gradient-to-b from-sky-400 to-sky-700 border-2 border-white/50 shadow-[0_5px_0_rgba(0,0,0,0.35)] flex items-center justify-center text-white text-[12px] font-black transition-transform duration-75 ${ring('jump')}`}>
+          JUMP
+        </div>
+        <div data-role="dash" data-testid="gun-dash" className={`absolute right-[70px] bottom-[104px] w-[54px] h-[54px] rounded-full bg-gradient-to-b from-violet-400 to-violet-700 border-2 border-white/50 ${dashReady ? '' : 'opacity-45'} shadow-[0_4px_0_rgba(0,0,0,0.35)] flex items-center justify-center text-white text-[10px] font-black transition-transform duration-75 ${ring('dash')}`}>
+          DASH
+        </div>
+        <div data-role="bomb" data-testid="gun-bomb" className={`absolute right-[132px] bottom-[76px] w-[50px] h-[50px] rounded-full border-2 flex flex-col items-center justify-center text-[15px] font-black transition-transform duration-75 ${ammo > 0 ? 'bg-gradient-to-b from-emerald-400 to-emerald-700 border-white/50 text-white' : 'bg-white/10 border-white/20 text-white/40'} ${ring('bomb')}`}>
+          {inSuit ? '🚀' : '💣'}
+          <span className="text-[9px] leading-none">{ammo}</span>
+        </div>
+        {inSuit && (
+          <div data-role="eject" data-testid="gun-eject" className={`absolute right-[132px] bottom-[134px] w-[42px] h-[34px] rounded-xl bg-lime-700/80 border-2 border-lime-200/60 flex items-center justify-center text-white text-[8px] font-black ${ring('eject')}`}>
+            EJECT
+          </div>
+        )}
+        <div data-role="auto" data-testid="gun-auto" className={`absolute right-0 bottom-[112px] px-2 h-[28px] rounded-full border-2 flex items-center text-[10px] font-black ${auto ? 'bg-amber-400 text-black border-amber-100' : 'bg-black/50 text-white/70 border-white/30'}`}>
+          AUTO {auto ? 'ON' : 'OFF'}
+        </div>
+      </div>
+    </div>
   );
 }

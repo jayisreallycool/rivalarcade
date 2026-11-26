@@ -36,7 +36,15 @@ import { Crosshair, Bot, Users } from 'lucide-react';
  * Terrain, spawns and drops are seeded: every player runs the same war.
  */
 
-const STAGE_LEN = 64;
+const STAGE_LEN = 120;
+/** battle screens per mission (x from the mission start); the camera locks at each one */
+const ZONE_AT = [26, 62, 94];
+/** after which screens the path forks into a HIGH ROAD and a LOW ROAD */
+const FORK_AFTER = [0, 1];
+const ARENA_W = 12;
+const zoneXs = (s: number) => ZONE_AT.map((z) => (s - 1) * STAGE_LEN + z);
+/** points multiplier per road */
+const ROUTE_MULT: Record<Route, number> = { hi: 2, lo: 1 };
 const GRAV = 22;
 const JUMP_V = 10;
 const RUN_V = 3.8;
@@ -85,7 +93,29 @@ interface Ledge {
   y: number;
   base: number;
   stage: number;
+  /** depth band it covers: catwalks sit at the back, decks span the whole path */
+  z0: number;
+  z1: number;
+  /** a full-width platform on the path you run along */
+  deck?: boolean;
+  /** part of a HIGH ROAD chain (fork index) */
+  hi?: number;
+  /** the step up onto a high road */
+  ramp?: number;
 }
+/** A battle screen: the camera locks, units rally in until the quota is cleared. */
+interface Zone {
+  idx: number;
+  lockX: number;
+  state: 'wait' | 'fight' | 'clear';
+  quota: number;
+  left: number;
+  spawned: number;
+  waveT: number;
+  t: number;
+  fork: boolean;
+}
+type Route = 'hi' | 'lo';
 interface Mark {
   x: number;
   z: number;
@@ -123,6 +153,17 @@ interface Foe {
   burst: number;
   marks: Mark[];
   white?: boolean;
+  /** sniper (laser sight, one fast shot) or brute (heavy gunner, 3-round bursts) */
+  vr?: Variant;
+  /** paratrooper canopy while it drops in */
+  para?: THREE.Object3D | null;
+  /** counts toward the battle screen's quota */
+  zone?: boolean;
+  route?: Route;
+  beam?: THREE.Mesh;
+  aimX?: number;
+  aimY?: number;
+  aimZ?: number;
   mesh: THREE.Group;
   parts: Record<string, THREE.Object3D>;
   spin: THREE.Object3D[];
@@ -158,10 +199,14 @@ interface Pickup {
   mesh: THREE.Group;
   t: number;
 }
+type Variant = 'sniper' | 'brute';
 interface Spawn {
   x: number;
   kind: Kind;
   n: number;
+  vr?: Variant;
+  /** only spawns if you're on this road */
+  route?: Route;
   drop?: Drop;
   ledge?: Ledge;
   flank?: boolean;
@@ -212,7 +257,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
   const seedRef = useLatest(seed);
   const popups = useRef<PopupApi | null>(null);
   const [phase, setPhase] = useState<'ready' | 'playing' | 'over'>('ready');
-  const [hud, pushHud] = useThrottledHud({ score: 0, hearts: HEARTS, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, stage: 1, boss: -1, bossMax: 1, bossName: '', suit: 0, missiles: 0, shield: 0, combo: 0 });
+  const [hud, pushHud] = useThrottledHud({ score: 0, hearts: HEARTS, bombs: 3, weapon: 'pistol' as Weapon, ammo: 0, stage: 1, boss: -1, bossMax: 1, bossName: '', suit: 0, missiles: 0, shield: 0, combo: 0, zoneLeft: -1, zoneMax: 1, zoneNo: 0, go: 0, route: '' as '' | Route, warn: '' as '' | 'L' | 'R' | 'LR' });
   // stick / keys / pad are read separately and combined every frame
   const input = useRef({ sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false });
   const api = useRef({ start: () => {} });
@@ -572,6 +617,59 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           roughness: 0.6,
         }),
       );
+      const bruteMat = own(new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.45, metalness: 0.6 }));
+      const sniperCape = own(new THREE.MeshStandardMaterial({ color: 0x3f4f2a, roughness: 1, flatShading: true }));
+      const sniperBeamMat = own(new THREE.MeshBasicMaterial({ color: 0xff1f1f, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const paraMat = own(new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x64748b, emissiveIntensity: 0.6, roughness: 0.8, side: THREE.DoubleSide }));
+      const highDeckMat = own(new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.45, metalness: 0.65, emissive: 0x7c2d12, emissiveIntensity: 0.25 }));
+      const routeHiMat = own(new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xf97316, emissiveIntensity: 2.2 }));
+      const routeGlow = glowMat(0xfb923c);
+      /** A road sign: an arrow, the road's name and what it pays. */
+      const signMat = (title: string, sub: string, col: string, up: boolean) =>
+        own(
+          new THREE.SpriteMaterial({
+            map: canvasTex(
+              256,
+              128,
+              (g) => {
+                g.fillStyle = 'rgba(10,10,14,0.88)';
+                g.strokeStyle = col;
+                g.lineWidth = 6;
+                g.beginPath();
+                g.roundRect(4, 4, 248, 120, 18);
+                g.fill();
+                g.stroke();
+                g.save();
+                g.translate(48, 64);
+                g.rotate(up ? -Math.PI / 4 : 0);
+                g.fillStyle = col;
+                g.beginPath();
+                g.moveTo(-26, -12);
+                g.lineTo(6, -12);
+                g.lineTo(6, -30);
+                g.lineTo(34, 0);
+                g.lineTo(6, 30);
+                g.lineTo(6, 12);
+                g.lineTo(-26, 12);
+                g.closePath();
+                g.fill();
+                g.restore();
+                g.fillStyle = '#ffffff';
+                g.font = '900 34px system-ui';
+                g.textBaseline = 'middle';
+                g.fillText(title, 92, 46);
+                g.fillStyle = col;
+                g.font = '900 24px system-ui';
+                g.fillText(sub, 92, 88);
+              },
+              false,
+            ),
+            transparent: true,
+            depthWrite: false,
+          }),
+        );
+      const signHi = signMat('HIGH ROAD', 'HARD · ×2 PTS', '#fb923c', true);
+      const signLo = signMat('LOW ROAD', 'SAFER · ×1 PTS', '#38bdf8', false);
       const flashStar = own(
         new THREE.SpriteMaterial({
           map: canvasTex(
@@ -770,6 +868,419 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         }),
       );
       const haze = new THREE.Mesh(own(new THREE.PlaneGeometry(420, 22)), hazeMat);
+
+      // ---- painted panoramas: two detailed parallax layers per zone, repainted when the zone changes
+      const BW = 2048;
+      const BH = 400;
+      interface Backdrop {
+        c: HTMLCanvasElement;
+        tex: THREE.CanvasTexture;
+        m: THREE.Mesh;
+        k: number;
+        tile: number;
+      }
+      const mkBackdrop = (z: number, w: number, h: number, y: number, k: number, tile: number): Backdrop => {
+        const c = document.createElement('canvas');
+        c.width = BW;
+        c.height = BH;
+        const tex = own(new THREE.CanvasTexture(c));
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.repeat.set(w / tile, 1);
+        tex.anisotropy = 4;
+        const m = new THREE.Mesh(own(new THREE.PlaneGeometry(w, h)), own(new THREE.MeshBasicMaterial({ map: tex, transparent: true, fog: false, depthWrite: false })));
+        m.position.set(0, y, z);
+        m.renderOrder = -1;
+        m.userData.y = y;
+        scene.add(m);
+        return { c, tex, m, k, tile };
+      };
+      const backFar = mkBackdrop(-60, 300, 36, 13.5, 0.1, 150);
+      const backNear = mkBackdrop(-49, 240, 26, 8.5, 0.2, 120);
+      const mix = (a: number, b: number, t: number) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
+      /** Paint one layer. `near` layers are darker, closer to the fog, with more detail. */
+      const paintBackdrop = (bd: Backdrop, th: Theme, near: boolean, seed: number) => {
+        const g = bd.c.getContext('2d')!;
+        const W = BW;
+        const H = BH;
+        g.clearRect(0, 0, W, H);
+        const r = mulberry32(seed);
+        const P = th.props;
+        const base = near ? mix(th.far, 0x000000, P === 'city' || P === 'volcano' ? 0.35 : 0.15) : mix(th.far, th.fog, 0.5);
+        const lite = near ? mix(th.far, th.fog, 0.25) : mix(th.far, th.fog, 0.68);
+        const dark = near ? mix(th.far, 0x000000, 0.45) : mix(th.far, th.fog, 0.35);
+        // everything is drawn three times (x - W, x, x + W) so the strip tiles with no seam
+        const wrap = (fn: (o: number) => void) => [-W, 0, W].forEach(fn);
+        const poly = (pts: number[], fill: string | CanvasGradient) => {
+          g.fillStyle = fill;
+          g.beginPath();
+          g.moveTo(pts[0], pts[1]);
+          for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+          g.closePath();
+          g.fill();
+        };
+        /** A ridge line across the whole strip (wraps), filled down to the bottom. */
+        const ridge = (y0: number, amp: number, step: number, fill: string | CanvasGradient, jag = 0.5) => {
+          const pts: number[] = [];
+          const n = Math.ceil(W / step);
+          const ys: number[] = [];
+          for (let i = 0; i < n; i++) ys.push(y0 - amp * (0.3 + r() * 0.7) * (r() < jag ? 1 : 0.4));
+          g.fillStyle = fill;
+          g.beginPath();
+          g.moveTo(0, H);
+          for (let i = 0; i <= n; i++) {
+            const x = i * step;
+            const y = ys[i % n];
+            if (i === 0) g.lineTo(0, y);
+            else {
+              const px = (i - 1) * step;
+              const py = ys[(i - 1) % n];
+              g.quadraticCurveTo(px + step / 2, Math.min(py, y) - amp * 0.15 * r(), x, y);
+            }
+          }
+          g.lineTo(W, H);
+          g.closePath();
+          g.fill();
+          void pts;
+        };
+        const vgrad = (top: string, bot: string, y0 = 0, y1 = H) => {
+          const gr = g.createLinearGradient(0, y0, 0, y1);
+          gr.addColorStop(0, top);
+          gr.addColorStop(1, bot);
+          return gr;
+        };
+        const windows = (x: number, y: number, w: number, h: number, on: string[], p = 0.45) => {
+          for (let yy = y + 6; yy < y + h - 4; yy += 9)
+            for (let xx = x + 4; xx < x + w - 4; xx += 7) {
+              if (r() > p) continue;
+              g.fillStyle = on[Math.floor(r() * on.length)];
+              g.fillRect(xx, yy, 3, 4);
+            }
+        };
+        if (P === 'desert') {
+          if (!near) {
+            // mesas and buttes with stratified bands
+            for (let i = 0; i < 9; i++) {
+              const x = r() * W;
+              const w = 120 + r() * 260;
+              const top = 150 + r() * 90;
+              wrap((o) => {
+                poly([o + x, H, o + x + 30, top, o + x + w - 30, top, o + x + w, H], vgrad(lite, base, top, H));
+                g.fillStyle = 'rgba(120,60,30,0.16)';
+                for (let b = top + 18; b < H; b += 16 + r() * 12) g.fillRect(o + x + 10, b, w - 20, 4);
+              });
+            }
+            ridge(330, 40, 160, vgrad(lite, base, 280, H), 0.8);
+          } else {
+            ridge(300, 60, 220, vgrad(base, dark, 240, H), 0.9);
+            for (let i = 0; i < 6; i++) {
+              const x = r() * W;
+              // oil derricks and radio masts on the dunes
+              wrap((o) => {
+                g.strokeStyle = dark;
+                g.lineWidth = 3;
+                const by = 300;
+                g.beginPath();
+                g.moveTo(o + x - 16, by);
+                g.lineTo(o + x, by - 90);
+                g.lineTo(o + x + 16, by);
+                for (let k = 1; k < 5; k++) {
+                  g.moveTo(o + x - 16 + k * 3, by - k * 18);
+                  g.lineTo(o + x + 16 - k * 3, by - k * 18);
+                }
+                g.stroke();
+                g.fillStyle = '#ef4444';
+                g.fillRect(o + x - 2, by - 94, 4, 4);
+              });
+            }
+            for (let i = 0; i < 5; i++) {
+              const x = r() * W;
+              wrap((o) => {
+                // a rock arch
+                g.fillStyle = dark;
+                g.beginPath();
+                g.moveTo(o + x, H);
+                g.quadraticCurveTo(o + x + 10, 250, o + x + 70, 240);
+                g.quadraticCurveTo(o + x + 130, 250, o + x + 140, H);
+                g.lineTo(o + x + 110, H);
+                g.quadraticCurveTo(o + x + 70, 280, o + x + 30, H);
+                g.fill();
+              });
+            }
+          }
+        } else if (P === 'jungle') {
+          if (!near) {
+            ridge(200, 120, 190, vgrad(lite, base, 100, H), 0.9);
+            ridge(260, 70, 150, vgrad(mix(th.far, th.fog, 0.58), base, 180, H), 0.8);
+            // a waterfall in the hills
+            for (let i = 0; i < 2; i++) {
+              const x = r() * W;
+              wrap((o) => {
+                const gr = vgrad('rgba(255,255,255,0.75)', 'rgba(255,255,255,0.15)', 170, 330);
+                g.fillStyle = gr;
+                g.fillRect(o + x, 170, 14, 160);
+                g.fillStyle = 'rgba(255,255,255,0.4)';
+                g.beginPath();
+                g.ellipse(o + x + 7, 330, 34, 8, 0, 0, Math.PI * 2);
+                g.fill();
+              });
+            }
+          } else {
+            // an overgrown temple, then a wall of canopy
+            const tx = r() * W;
+            wrap((o) => {
+              g.fillStyle = dark;
+              for (let k = 0; k < 5; k++) g.fillRect(o + tx + k * 18, 200 + k * 24, 220 - k * 36, 26);
+              g.fillRect(o + tx + 92, 170, 36, 32);
+              g.fillStyle = 'rgba(250,204,21,0.5)';
+              g.fillRect(o + tx + 104, 182, 12, 14);
+            });
+            for (let i = 0; i < 70; i++) {
+              const x = r() * W;
+              const rad = 26 + r() * 40;
+              const y = 250 + r() * 70;
+              wrap((o) => {
+                g.fillStyle = r() < 0.5 ? base : dark;
+                g.beginPath();
+                g.arc(o + x, y, rad, 0, Math.PI * 2);
+                g.fill();
+              });
+            }
+            for (let i = 0; i < 14; i++) {
+              const x = r() * W;
+              const h = 120 + r() * 120;
+              wrap((o) => {
+                g.fillStyle = dark;
+                g.fillRect(o + x - 4, H - h, 8, h);
+                for (let k = 0; k < 6; k++) {
+                  g.beginPath();
+                  g.ellipse(o + x, H - h, 60, 12, (k / 6) * Math.PI + 0.2, 0, Math.PI);
+                  g.fill();
+                }
+              });
+            }
+            g.fillStyle = dark;
+            g.fillRect(0, 330, W, H - 330);
+          }
+        } else if (P === 'snow') {
+          if (!near) {
+            // jagged peaks: lit left faces, shaded right faces, snow caps
+            for (let i = 0; i < 12; i++) {
+              const x = r() * W;
+              const w = 200 + r() * 260;
+              const top = 40 + r() * 120;
+              const px = x + w * (0.35 + r() * 0.3);
+              wrap((o) => {
+                poly([o + x, H, o + px, top, o + x + w, H], vgrad(lite, base, top, H));
+                poly([o + px, top, o + x + w, H, o + px + 20, H], 'rgba(30,41,59,0.22)');
+                poly([o + px, top, o + px - 34, top + 60, o + px - 12, top + 52, o + px + 4, top + 74, o + px + 22, top + 48, o + px + 40, top + 64], '#f8fafc');
+              });
+            }
+          } else {
+            ridge(270, 70, 180, vgrad(base, dark, 200, H), 0.8);
+            for (let i = 0; i < 110; i++) {
+              const x = r() * W;
+              const h = 40 + r() * 50;
+              const y = 290 + r() * 60;
+              wrap((o) => {
+                poly([o + x - h * 0.28, y, o + x, y - h, o + x + h * 0.28, y], dark);
+                poly([o + x - h * 0.1, y - h * 0.62, o + x, y - h, o + x + h * 0.1, y - h * 0.62], 'rgba(248,250,252,0.85)');
+              });
+            }
+            const dx = r() * W;
+            wrap((o) => {
+              // a radar station on the ridge
+              g.fillStyle = mix(0xe2e8f0, th.fog, 0.3);
+              g.beginPath();
+              g.arc(o + dx, 236, 34, Math.PI, 0);
+              g.fill();
+              g.fillStyle = dark;
+              g.fillRect(o + dx - 40, 236, 80, 30);
+              g.fillStyle = '#ef4444';
+              g.fillRect(o + dx - 2, 196, 4, 6);
+            });
+          }
+        } else if (P === 'volcano') {
+          if (!near) {
+            for (let i = 0; i < 3; i++) {
+              const x = i * (W / 3) + r() * 200;
+              const w = 520 + r() * 200;
+              const top = 70 + r() * 50;
+              const cx = x + w / 2;
+              wrap((o) => {
+                poly([o + x, H, o + cx - 50, top, o + cx + 50, top, o + x + w, H], vgrad(base, dark, top, H));
+                // crater glow and lava streaks
+                const cg = g.createRadialGradient(o + cx, top, 0, o + cx, top, 140);
+                cg.addColorStop(0, 'rgba(255,170,60,0.95)');
+                cg.addColorStop(0.3, 'rgba(255,90,20,0.45)');
+                cg.addColorStop(1, 'rgba(255,60,0,0)');
+                g.fillStyle = cg;
+                g.fillRect(o + cx - 140, top - 140, 280, 280);
+                g.strokeStyle = 'rgba(255,120,30,0.85)';
+                g.lineWidth = 4;
+                for (let k = 0; k < 4; k++) {
+                  g.beginPath();
+                  let lx = o + cx + (r() - 0.5) * 60;
+                  let ly = top + 4;
+                  g.moveTo(lx, ly);
+                  while (ly < H) {
+                    lx += (r() - 0.5) * 30 + (lx - (o + cx)) * 0.06;
+                    ly += 20 + r() * 20;
+                    g.lineTo(lx, ly);
+                  }
+                  g.stroke();
+                }
+                // smoke column
+                for (let k = 0; k < 8; k++) {
+                  g.fillStyle = `rgba(40,20,18,${0.35 - k * 0.035})`;
+                  g.beginPath();
+                  g.arc(o + cx + Math.sin(k) * 20 + k * 12, top - 20 - k * 26, 34 + k * 8, 0, Math.PI * 2);
+                  g.fill();
+                }
+              });
+            }
+          } else {
+            ridge(290, 90, 120, vgrad(dark, '#0c0505', 200, H), 1);
+            g.strokeStyle = 'rgba(255,110,20,0.9)';
+            g.lineWidth = 5;
+            for (let i = 0; i < 8; i++) {
+              const x = r() * W;
+              wrap((o) => {
+                g.beginPath();
+                g.moveTo(o + x, 300);
+                g.bezierCurveTo(o + x + 40, 330, o + x - 30, 360, o + x + 20, H);
+                g.stroke();
+              });
+            }
+            const gl = vgrad('rgba(255,90,20,0)', 'rgba(255,90,20,0.55)', 300, H);
+            g.fillStyle = gl;
+            g.fillRect(0, 300, W, H - 300);
+          }
+        } else if (P === 'harbor') {
+          if (!near) {
+            g.fillStyle = vgrad(mix(0x1d6fa3, th.fog, 0.4), mix(0x1d6fa3, th.fog, 0.1), 300, H);
+            g.fillRect(0, 300, W, H - 300);
+            g.fillStyle = 'rgba(255,255,255,0.35)';
+            for (let i = 0; i < 90; i++) g.fillRect(r() * W, 305 + r() * 90, 10 + r() * 30, 2);
+            // islands, a lighthouse, cargo ships on the horizon
+            for (let i = 0; i < 3; i++) {
+              const x = r() * W;
+              wrap((o) => {
+                g.fillStyle = lite;
+                g.beginPath();
+                g.ellipse(o + x, 302, 180, 50, 0, Math.PI, 0);
+                g.fill();
+              });
+            }
+            const lx = r() * W;
+            wrap((o) => {
+              g.fillStyle = '#f8fafc';
+              g.fillRect(o + lx, 200, 18, 102);
+              g.fillStyle = '#ef4444';
+              for (let k = 0; k < 3; k++) g.fillRect(o + lx, 214 + k * 30, 18, 12);
+              const lg = g.createRadialGradient(o + lx + 9, 196, 0, o + lx + 9, 196, 50);
+              lg.addColorStop(0, 'rgba(255,240,180,0.9)');
+              lg.addColorStop(1, 'rgba(255,240,180,0)');
+              g.fillStyle = lg;
+              g.fillRect(o + lx - 50, 146, 120, 100);
+            });
+            for (let i = 0; i < 4; i++) {
+              const x = r() * W;
+              wrap((o) => {
+                g.fillStyle = base;
+                poly([o + x, 290, o + x + 200, 290, o + x + 185, 304, o + x + 12, 304], base);
+                for (let k = 0; k < 6; k++) {
+                  g.fillStyle = ['#c2410c', '#2563eb', '#16a34a', '#eab308'][Math.floor(r() * 4)];
+                  g.fillRect(o + x + 24 + k * 24, 276, 22, 14);
+                }
+                g.fillStyle = base;
+                g.fillRect(o + x + 160, 258, 26, 32);
+              });
+            }
+          } else {
+            // container cranes, stacks and warehouses on the docks
+            g.fillStyle = dark;
+            g.fillRect(0, 330, W, H - 330);
+            for (let i = 0; i < 6; i++) {
+              const x = r() * W;
+              wrap((o) => {
+                g.strokeStyle = mix(0xf97316, th.fog, 0.35);
+                g.lineWidth = 7;
+                g.beginPath();
+                g.moveTo(o + x, 330);
+                g.lineTo(o + x, 150);
+                g.moveTo(o + x + 60, 330);
+                g.lineTo(o + x + 60, 150);
+                g.moveTo(o + x - 80, 150);
+                g.lineTo(o + x + 170, 150);
+                g.moveTo(o + x, 240);
+                g.lineTo(o + x + 60, 240);
+                g.moveTo(o + x, 150);
+                g.lineTo(o + x + 30, 110);
+                g.lineTo(o + x + 60, 150);
+                g.stroke();
+                g.fillStyle = '#ef4444';
+                g.fillRect(o + x + 27, 104, 6, 6);
+              });
+            }
+            for (let i = 0; i < 26; i++) {
+              const x = r() * W;
+              const rows = 1 + Math.floor(r() * 4);
+              wrap((o) => {
+                for (let k = 0; k < rows; k++) {
+                  g.fillStyle = mix([0xc2410c, 0x2563eb, 0x15803d, 0xa16207, 0x64748b][Math.floor(r() * 5)], th.fog, 0.35);
+                  g.fillRect(o + x, 316 - k * 18, 56, 17);
+                }
+              });
+            }
+          }
+        } else {
+          // NIGHT CITY: a dense skyline, lit windows, neon signs, blinking masts
+          const on = near ? ['#fde68a', '#fef3c7', '#67e8f9', '#f0abfc'] : ['rgba(253,230,138,0.8)', 'rgba(103,232,249,0.7)', 'rgba(240,171,252,0.7)'];
+          const count = near ? 34 : 60;
+          for (let i = 0; i < count; i++) {
+            const x = r() * W;
+            const w = near ? 70 + r() * 110 : 40 + r() * 80;
+            const h = near ? 140 + r() * 220 : 120 + r() * 230;
+            const y = H - h;
+            const col = near ? mix(th.far, 0x000000, 0.35 + r() * 0.2) : mix(th.far, th.fog, 0.25 + r() * 0.2);
+            const spire = r() < 0.3;
+            const sign = near && r() < 0.35;
+            const signC = ['#f472b6', '#22d3ee', '#a78bfa', '#facc15'][Math.floor(r() * 4)];
+            const seedW = Math.floor(r() * 1e6);
+            wrap((o) => {
+              g.fillStyle = col;
+              g.fillRect(o + x, y, w, h);
+              if (spire) {
+                g.fillRect(o + x + w / 2 - 3, y - 50, 6, 50);
+                g.fillStyle = '#ef4444';
+                g.fillRect(o + x + w / 2 - 3, y - 56, 6, 6);
+              }
+              const keep = r;
+              const rr = mulberry32(seedW);
+              for (let yy = y + 8; yy < H - 6; yy += near ? 12 : 9)
+                for (let xx = o + x + 5; xx < o + x + w - 5; xx += near ? 10 : 7) {
+                  if (rr() > 0.42) continue;
+                  g.fillStyle = on[Math.floor(rr() * on.length)];
+                  g.fillRect(xx, yy, near ? 5 : 3, near ? 6 : 4);
+                }
+              void keep;
+              if (sign) {
+                g.fillStyle = signC;
+                g.shadowColor = signC;
+                g.shadowBlur = 18;
+                g.fillRect(o + x + 8, y + 24, Math.min(60, w - 16), 16);
+                g.shadowBlur = 0;
+              }
+            });
+          }
+          void windows;
+        }
+        // atmospheric haze toward the ground line so layers sit in the air
+        g.fillStyle = vgrad('rgba(0,0,0,0)', near ? 'rgba(0,0,0,0)' : `${mix(th.fog, th.fog, 0)}55`, 200, H);
+        g.fillRect(0, 0, W, H);
+        bd.tex.needsUpdate = true;
+      };
       scene.add(haze);
       const heavyBulletMat = own(new THREE.MeshBasicMaterial({ color: 0xffa94d }));
       const laserBoltMat = own(new THREE.MeshBasicMaterial({ color: 0xa5f3fc }));
@@ -817,11 +1328,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         }
         return TY[lo] + (TY[hi] - TY[lo]) * ((x - TX[lo]) / (TX[hi] - TX[lo] || 1));
       };
-      const inLedgeZ = (z: number) => z >= LEDGE_Z0 - 0.08 && z <= LEDGE_Z1 + 0.08;
-      /** Where something at (x, y, z) stands: the ground, or a ledge it's at or above. */
+            /** Where something at (x, y, z) stands: the ground, or a ledge it's at or above. */
       const floorAt = (x: number, y: number, z: number) => {
         let f = gY(x);
-        if (inLedgeZ(z)) for (const l of ledges) if (x >= l.x0 && x <= l.x1 && y >= l.y - 0.15 && l.y > f) f = l.y;
+        for (const l of ledges) if (x >= l.x0 && x <= l.x1 && z >= l.z0 - 0.08 && z <= l.z1 + 0.08 && y >= l.y - 0.15 && l.y > f) f = l.y;
         return f;
       };
       const planTerrain = (s: number) => {
@@ -829,6 +1339,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         const start = (s - 1) * STAGE_LEN;
         const end = s * STAGE_LEN;
         const arena = end - 18;
+        const zs = zoneXs(s);
         if (!TX.length) {
           TX.push(-40);
           TY.push(0);
@@ -839,10 +1350,58 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           TX.push(x);
           TY.push(y);
         };
+        const deck = (x0: number, x1: number, y: number, base: number, extra: Partial<Ledge> = {}) => {
+          const l: Ledge = { x0, x1, y, base, stage: s, z0: Z_MIN - 0.15, z1: Z_MAX + 0.15, deck: true, ...extra };
+          ledges.push(l);
+          return l;
+        };
         let x = start + (s === 1 ? 11 : 6);
         push(x, h);
         const R = th.rough;
         while (x < arena - 5) {
+          // a battle screen: flat ground with low decks to fight from
+          const zi = zs.findIndex((zx) => x >= zx - ARENA_W && x < zx + 0.6);
+          if (zi >= 0) {
+            const zx = zs[zi];
+            if (x < zx - ARENA_W + 0.2) x = zx - ARENA_W;
+            push(x, h);
+            deck(zx - 11.2, zx - 8.2, h + 1.9, h);
+            deck(zx - 4.6, zx - 1.4, h + 1.9, h);
+            if (trng() < 0.6) ledges.push({ x0: zx - 8.6, x1: zx - 4.4, y: h + LEDGE_H * 2, base: h, stage: s, z0: LEDGE_Z0, z1: LEDGE_Z1 });
+            x = zx + 0.6;
+            push(x, h);
+            // the fork: an on-ramp up to the HIGH ROAD, or stay on the LOW ROAD
+            if (zi < zs.length - 1 && FORK_AFTER.includes(zi)) {
+              const fe = zs[zi + 1] - ARENA_W - 2;
+              const h0 = h;
+              let mx = h;
+              const fx = x;
+              while (x < fe - 2) {
+                const len = 3 + trng() * 2.5;
+                h = THREE.MathUtils.clamp(h + (trng() - 0.5) * 1.0, h0 - 0.6, h0 + 0.6);
+                x += len;
+                push(x, h);
+                mx = Math.max(mx, h);
+              }
+              mx = Math.max(mx, gY(fx), h);
+              ledges.push({ x0: fx + 0.6, x1: fx + 2.8, y: h0 + 1.8, base: h0, stage: s, z0: Z_MIN - 0.15, z1: Z_MAX + 0.15, deck: true, ramp: zi });
+              let dx = fx + 3.3;
+              let dy = mx + 3.0;
+              let first = true;
+              while (dx < fe - 3) {
+                const len = first ? 4.6 : 3.2 + trng() * 2.8;
+                const x1 = Math.min(fe - 1, dx + len);
+                deck(dx, x1, dy, h0, { hi: zi });
+                const gap = 1.0 + trng() * (0.6 + Math.min(0.5, s * 0.06));
+                dx = x1 + gap;
+                dy = THREE.MathUtils.clamp(dy + (trng() - 0.5) * 1.0, mx + 3.0, mx + 3.7);
+                first = false;
+              }
+              x = Math.max(x, fe);
+              push(x, h);
+            }
+            continue;
+          }
           const r = trng();
           if (r < 0.2 * R && h < 2.4) {
             x += 4 + trng() * 3;
@@ -864,9 +1423,14 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           } else {
             const len = 4.5 + trng() * 5;
             if (len > 5.5 && trng() < th.ledgeP) {
-              const lg: Ledge = { x0: x + 0.8, x1: x + len - 0.8, y: h + LEDGE_H, base: h, stage: s };
-              ledges.push(lg);
-              if (lg.x1 - lg.x0 > 3.2 && trng() < 0.5) ledges.push({ x0: lg.x0 + 0.8, x1: lg.x1 - 0.8, y: lg.y + LEDGE_H, base: lg.y, stage: s });
+              if (trng() < 0.45) {
+                // a platform right on your path: jump up through it, fight from on top
+                deck(x + 0.9, x + Math.min(len - 0.9, 4.6), h + 1.9, h);
+              } else {
+                const lg: Ledge = { x0: x + 0.8, x1: x + len - 0.8, y: h + LEDGE_H, base: h, stage: s, z0: LEDGE_Z0, z1: LEDGE_Z1 };
+                ledges.push(lg);
+                if (lg.x1 - lg.x0 > 3.2 && trng() < 0.5) ledges.push({ x0: lg.x0 + 0.8, x1: lg.x1 - 0.8, y: lg.y + LEDGE_H, base: lg.y, stage: s, z0: LEDGE_Z0, z1: LEDGE_Z1 });
+              }
             }
             x += len;
             push(x, h);
@@ -933,6 +1497,42 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           if (l.stage !== s) continue;
           const len = l.x1 - l.x0;
           const mid = (l.x0 + l.x1) / 2;
+          if (l.deck) {
+            // a deck right on the path: full depth, hazard edge, posts down to the ground
+            const dz = l.z1 - l.z0;
+            const zm = (l.z0 + l.z1) / 2;
+            const hi = l.hi !== undefined;
+            const slab = box(hi ? highDeckMat : tm.ledge, len, 0.26, dz, mid, l.y - 0.13, zm);
+            slab.castShadow = quality.shadows;
+            slab.receiveShadow = quality.shadows;
+            group.add(slab, box(hazardMat, len, 0.1, 0.06, mid, l.y - 0.1, l.z1 + 0.01));
+            group.add(box(hi ? routeHiMat : tm.accent, len, 0.04, 0.04, mid, l.y + 0.01, l.z1 - 0.03), box(hi ? routeHiMat : tm.accent, 0.05, 0.03, dz * 0.96, l.x0 + 0.03, l.y + 0.01, zm), box(hi ? routeHiMat : tm.accent, 0.05, 0.03, dz * 0.96, l.x1 - 0.03, l.y + 0.01, zm));
+            for (const px of [l.x0 + 0.2, l.x1 - 0.2])
+              for (const pz of [l.z0 + 0.25, l.z1 - 0.25]) {
+                const gb = gY(px);
+                const ph = l.y - 0.26 - gb;
+                if (ph > 0.05) group.add(box(tm.post, 0.14, ph, 0.14, px, gb + ph / 2, pz));
+              }
+            if (len > 3.4) {
+              const gb = gY(mid);
+              const ph = l.y - 0.26 - gb;
+              const brace = box(tm.post, 0.07, Math.hypot(len * 0.8, ph), 0.07, mid, gb + ph / 2, l.z0 + 0.25);
+              brace.rotation.z = Math.atan2(len * 0.8, ph);
+              if (ph > 0.3) group.add(brace);
+            }
+            if (hi) for (let k = l.x0 + 0.6; k < l.x1 - 0.3; k += 1.4) group.add(sprite(routeGlow, 0.5, k, l.y - 0.3, l.z1 + 0.05));
+            if (l.ramp !== undefined) {
+              // the fork signs: HIGH ROAD up the ramp, LOW ROAD straight on
+              const sg1 = new THREE.Sprite(signHi);
+              sg1.scale.set(2.2, 1.1, 1);
+              sg1.position.set(l.x0 + 0.4, l.y + 2.0, l.z0 + 0.3);
+              const sg2 = new THREE.Sprite(signLo);
+              sg2.scale.set(1.9, 0.95, 1);
+              sg2.position.set(l.x1 + 2.2, gY(l.x1 + 2.2) + 1.2, Z_MIN - 0.7);
+              group.add(sg1, sg2);
+            }
+            continue;
+          }
           const dz = LEDGE_Z1 - LEDGE_Z0;
           const deck = box(tm.ledge, len, 0.22, dz, mid, l.y - 0.11, LEDGE_ZM);
           deck.castShadow = quality.shadows;
@@ -948,6 +1548,11 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           const br = box(tm.post, 0.06, Math.hypot(len, ph) * 0.98, 0.06, mid, l.base + ph / 2, LEDGE_Z0 + 0.08);
           br.rotation.z = Math.atan2(len, ph) * (s % 2 ? 1 : -1);
           group.add(br);
+        }
+        // battle-screen gates: striped barrier posts that drop when the screen is clear
+        for (const zx of zoneXs(s)) {
+          const gb = gY(zx);
+          group.add(box(hazardMat, 0.3, 2.6, 0.3, zx + 0.2, gb + 1.3, Z_MIN - 0.4), box(hazardMat, 0.3, 2.6, 0.3, zx + 0.2, gb + 1.3, Z_MAX + 0.4));
         }
 
         const r = mulberry32(1000 + s * 7);
@@ -1169,6 +1774,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         sunDiscMat.color.setHex({ desert: 0xfff1c1, jungle: 0xfffbe0, snow: 0xffffff, volcano: 0xff5a1f, harbor: 0xfff7e0, city: 0xdbe4ff }[th.props]);
         sunDisc.scale.setScalar(th.props === 'volcano' ? 24 : th.props === 'city' ? 7 : 14);
         paintSky(th);
+        paintBackdrop(backFar, th, false, 900 + themeIdx(s) * 13);
+        paintBackdrop(backNear, th, true, 1700 + themeIdx(s) * 17);
         tgt.bg.setHex(th.bg);
         tgt.fog.setHex(th.fog);
         tgt.hs.setHex(th.hemiSky);
@@ -1753,6 +2360,19 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       let stage = 1;
       let stageHit = false;
       let spawns: Spawn[] = [];
+      let zones: Zone[] = [];
+      /** the road you're on (null outside a fork stretch); it sets the points multiplier */
+      let route: Route | null = null;
+      let pendingFork = -1;
+      let forkAt = { x: 0, y: 0, end: 0 };
+      let goState = 0;
+      let goUntilX = 0;
+      let lastProgX = 0;
+      let idleT = 0;
+      let waveNo = 0;
+      let escortT = 8;
+      let escortCalled = false;
+      let warnT = 0;
       let bossOn = false;
       let bossDown = false;
       let clock = 0;
@@ -1777,8 +2397,13 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const pd = () => (p.suit > 0 ? 0.5 : 0.32);
       const chest = () => p.y + (p.suit > 0 ? 1.45 : 1.0);
 
-      const points = (parts: Record<string, number>, x: number, y: number, z: number, tone?: 'bonus' | 'gold' | 'jackpot', streak = 0) => {
-        const raw = Object.values(parts).reduce((a, c) => a + c, 0);
+      const curMult = () => (route ? ROUTE_MULT[route] : 1);
+      const points = (parts: Record<string, number>, x: number, y: number, z: number, tone?: 'bonus' | 'gold' | 'jackpot', streak = 0, mult = curMult()) => {
+        let raw = Object.values(parts).reduce((a, c) => a + c, 0);
+        if (mult > 1) {
+          parts = { ...parts, [`High road ×${mult}`]: raw * (mult - 1) };
+          raw *= mult;
+        }
         const a = award(raw, { streak });
         book.record(a, parts);
         const s = engine.toScreen(tmpV.set(x, y, z));
@@ -1824,41 +2449,69 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       const planStage = (s: number) => {
         const start = (s - 1) * STAGE_LEN;
         const out: Spawn[] = [];
+        const zs = zoneXs(s);
         let x = start + (s === 1 ? 8 : 5);
         let sinceHostage = 0;
-        const myLedges = ledges.filter((l) => l.stage === s);
+        const myLedges = ledges.filter((l) => l.stage === s && l.hi === undefined && l.ramp === undefined);
         const used = new Set<Ledge>();
-        const suitX = start + (s === 1 ? 22 : STAGE_LEN * 0.32);
+        const suitX = start + (s === 1 ? 13 : 10);
         out.push({ x: suitX, kind: 'suit', n: 1 });
+        const troopN = (k: Kind, extra = 0) => (k === 'soldier' ? 1 + Math.floor(rng() * Math.min(5, 1.8 + s * 0.7)) + extra : k === 'grenadier' || k === 'drone' ? 1 + (rng() < 0.15 * s ? 1 : 0) : k === 'jet' ? 1 + (s >= 4 && rng() < 0.4 ? 1 : 0) : 1);
+        const variant = (k: Kind): Variant | undefined => (k === 'soldier' && s >= 2 && rng() < 0.1 + s * 0.025 ? 'brute' : undefined);
         while (x < start + STAGE_LEN - 16) {
+          // battle screens fill themselves with waves; skip them here
+          const zx = zs.find((z) => x >= z - ARENA_W && x < z + 1);
+          if (zx !== undefined) {
+            x = zx + 1.5;
+            continue;
+          }
+          const fi = FORK_AFTER.find((zi) => zi < zs.length - 1 && x > zs[zi] && x < zs[zi + 1] - ARENA_W);
+          const route: Route | undefined = fi !== undefined && x > zs[fi] + 4 ? 'lo' : undefined;
           sinceHostage += 1;
-          const lg = myLedges.find((l) => !used.has(l) && x >= l.x0 - 2 && x <= l.x1);
+          const lg = route ? undefined : myLedges.find((l) => !used.has(l) && x >= l.x0 - 2 && x <= l.x1);
           if (Math.abs(x - suitX) < 2.5) {
             x += 3;
             continue;
           }
-          if (lg && rng() < 0.7) {
+          if (lg && rng() < 0.75) {
             used.add(lg);
             const k = rng();
-            if (k < 0.45) out.push({ x: lg.x1 - 0.4, kind: s >= 3 && rng() < 0.4 ? 'rocket' : s >= 2 && rng() < 0.4 ? 'grenadier' : 'soldier', n: 1, ledge: lg });
-            else if (k < 0.75) out.push({ x: (lg.x0 + lg.x1) / 2, kind: 'hostage', n: 1, drop: pickDrop(), ledge: lg });
+            if (k < 0.5) {
+              const sniper = s >= 2 && !lg.deck && rng() < 0.35;
+              out.push({ x: lg.x1 - 0.4, kind: sniper ? 'soldier' : s >= 3 && rng() < 0.4 ? 'rocket' : s >= 2 && rng() < 0.4 ? 'grenadier' : 'soldier', vr: sniper ? 'sniper' : undefined, n: lg.deck && !sniper ? 2 : 1, ledge: lg });
+            } else if (k < 0.75) out.push({ x: (lg.x0 + lg.x1) / 2, kind: 'hostage', n: 1, drop: pickDrop(), ledge: lg });
             else out.push({ x: (lg.x0 + lg.x1) / 2, kind: 'crate', n: 1, drop: pickDrop(), ledge: lg });
-          } else if (sinceHostage >= 4 && rng() < 0.55) {
-            out.push({ x, kind: 'hostage', n: 1, drop: pickDrop() });
+          } else if (sinceHostage >= 4 && rng() < 0.5) {
+            out.push({ x, kind: 'hostage', n: 1, drop: pickDrop(), route });
             sinceHostage = 0;
           } else {
             const k = pickKind(s, x, start);
-            const n = k === 'soldier' ? 1 + Math.floor(rng() * Math.min(5, 1.5 + s * 0.7)) : k === 'grenadier' || k === 'drone' ? 1 + (rng() < 0.12 * s ? 1 : 0) : k === 'jet' ? 1 + (s >= 4 && rng() < 0.4 ? 1 : 0) : 1;
-            out.push({ x, kind: k, n, drop: k === 'crate' ? pickDrop() : undefined, flank: s >= 2 && TROOP.has(k) && k !== 'jet' && rng() < 0.12 + s * 0.02 });
+            const vr = variant(k);
+            out.push({ x, kind: k, n: vr ? 1 : troopN(k), vr, route, drop: k === 'crate' ? pickDrop() : undefined, flank: !route && s >= 2 && TROOP.has(k) && k !== 'jet' && rng() < 0.12 + s * 0.02 });
           }
-          x += 3.2 + rng() * 2.8 - Math.min(1.4, s * 0.15);
+          x += 2.8 + rng() * 2.4 - Math.min(1.3, s * 0.15);
+        }
+        // the HIGH ROAD: every deck is held, the air is busier, and the loot is better
+        for (const l of ledges) {
+          if (l.stage !== s || l.hi === undefined) continue;
+          const len = l.x1 - l.x0;
+          const k = rng();
+          const elite: Kind = s >= 3 && rng() < 0.4 ? 'rocket' : rng() < 0.45 ? 'grenadier' : 'soldier';
+          out.push({ x: l.x1 - 0.5, kind: elite, n: len > 4 ? 2 : 1, ledge: l, route: 'hi' });
+          if (k < 0.35) out.push({ x: l.x0 + len * 0.4, kind: 'soldier', vr: 'sniper', n: 1, ledge: l, route: 'hi' });
+          else if (k < 0.55 && s >= 2) out.push({ x: l.x0 + len * 0.5, kind: 'soldier', vr: 'brute', n: 1, ledge: l, route: 'hi' });
+          else if (k < 0.75) out.push({ x: l.x0 + len * 0.5, kind: 'crate', n: 1, drop: pickDrop(), ledge: l, route: 'hi' });
+          if (rng() < 0.45) out.push({ x: l.x0 + 0.5, kind: s >= 2 && rng() < 0.5 ? 'jet' : 'drone', n: 1, route: 'hi' });
+          if (rng() < 0.25) out.push({ x: l.x0 + len * 0.5, kind: 'hostage', n: 1, drop: pickDrop(), ledge: l, route: 'hi' });
         }
         out.push({ x: start + STAGE_LEN - 2, kind: 'boss', n: 1 });
         out.sort((a, b) => a.x - b.x);
         return out;
       };
+      const planZones = (s: number): Zone[] =>
+        zoneXs(s).map((lockX, idx) => ({ idx, lockX, state: 'wait', quota: 0, left: 0, spawned: 0, waveT: 0, t: 0, fork: FORK_AFTER.includes(idx) && idx < ZONE_AT.length - 1 }));
 
-      const spawn = (kind: Kind, x: number, z: number, opts: { y?: number; drop?: Drop; perch?: Ledge; boss?: BossKind; hp?: number } = {}) => {
+      const spawn = (kind: Kind, x: number, z: number, opts: { y?: number; drop?: Drop; perch?: Ledge; boss?: BossKind; hp?: number; vr?: Variant; para?: boolean; zone?: boolean; route?: Route } = {}) => {
         const { mesh: m, parts, spin } =
           kind === 'suit'
             ? (() => {
@@ -1878,6 +2531,48 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         }
         const y = opts.y ?? (kind === 'drone' ? gY(x) + 2.9 : kind === 'jet' ? gY(x) + 2.6 : gY(x));
         const f: Foe = { kind, boss: opts.boss, x, y, z, vx: 0, vy: 0, hp, maxHp: hp, w: dims[0], h: dims[1], d: dims[2], cool: 0.6 + rng() * 0.9, t: rng() * 10, seen: 0, aim: 0, recoil: 0, face: -1, turn: 0, dead: false, dieT: 0, flash: 0, drop: opts.drop, perch: opts.perch ?? null, mode: 'idle', modeT: 1.4, lane: 0, burst: 0, marks: [], mesh: m, parts, spin };
+        f.zone = opts.zone;
+        f.route = opts.route;
+        if (opts.vr && TROOP.has(kind)) {
+          f.vr = opts.vr;
+          const fp = f.parts;
+          const rifle = fp.rifle;
+          if (opts.vr === 'brute') {
+            // heavy gunner: bigger, armoured, a rotary cannon
+            f.hp = f.maxHp = 6 + stage;
+            f.w = 0.75;
+            f.h = 2.3;
+            f.d = 0.7;
+            m.scale.setScalar(1.35);
+            rifle.add(mesh(cylGeo, metal, 0.16, 0.5, 0.16, -0.2, 0, 0).rotateZ(Math.PI / 2), box(bruteMat, 0.34, 0.2, 0.2, 0.12, 0, 0));
+            for (const [oy, oz] of [[0.045, 0.045], [-0.045, 0.045], [0.045, -0.045], [-0.045, -0.045]]) rifle.add(mesh(cylGeo, metalLight, 0.03, 0.46, 0.03, -0.72, oy, oz).rotateZ(Math.PI / 2));
+            fp.torso.add(box(bruteMat, 0.5, 0.5, 0.62, 0, 0.42, 0), box(bruteMat, 0.26, 0.14, 0.7, 0, 0.72, 0));
+            (fp.muzzle as THREE.Sprite).position.x = -1.0;
+          } else {
+            // sniper: long rifle with a scope, and a laser sight you can see
+            f.hp = f.maxHp = 2;
+            rifle.add(mesh(cylGeo, metal, 0.03, 0.6, 0.03, -0.85, 0.015, 0).rotateZ(Math.PI / 2), mesh(cylGeo, metalLight, 0.05, 0.22, 0.05, 0.0, 0.1, 0).rotateZ(Math.PI / 2), mesh(sphGeo, red, 0.05, 0.05, 0.05, -0.12, 0.1, 0));
+            (fp.muzzle as THREE.Sprite).position.x = -1.16;
+            fp.torso.add(mesh(sphGeo, sniperCape, 0.5, 0.62, 0.5, 0.05, 0.5, 0));
+            const beam = new THREE.Mesh(boxGeo, sniperBeamMat);
+            beam.visible = false;
+            scene.add(beam);
+            f.beam = beam;
+          }
+        }
+        if (opts.para) {
+          // drops in under a canopy: shoot them in the air for a bonus
+          const c = new THREE.Group();
+          c.add(mesh(helmGeo, paraMat, 1.5, 0.75, 1.5, 0, 2.55, 0));
+          for (const [ox, oz] of [[0.6, 0.6], [-0.6, 0.6], [0.6, -0.6], [-0.6, -0.6]]) {
+            const str = box(ropeMat, 0.02, 1.25, 0.02, ox * 0.5, 2.0, oz * 0.5);
+            str.rotation.set(oz * 0.45, 0, -ox * 0.45);
+            c.add(str);
+          }
+          m.add(c);
+          f.para = c;
+          f.y = floorAt(x, 99, z) + 6.5 + rng() * 1.5;
+        }
         if (kind === 'drone') {
           f.shadow = new THREE.Mesh(discGeo, shadowMat);
           f.shadow.rotation.x = -Math.PI / 2;
@@ -1971,6 +2666,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       };
       const removeFoe = (f: Foe) => {
         scene.remove(f.mesh);
+        if (f.beam) scene.remove(f.beam);
         if (f.shadow) scene.remove(f.shadow);
         for (const mk of f.marks) scene.remove(mk.m);
         f.marks = [];
@@ -2007,7 +2703,22 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           return;
         }
         const parts: Record<string, number> = { Enemies: 1 };
-        if (f.kind === 'shield' || f.kind === 'rocket' || f.kind === 'jet') parts.Elites = 1;
+        if (f.kind === 'shield' || f.kind === 'rocket' || f.kind === 'jet' || f.vr) parts.Elites = 1;
+        if (f.vr === 'brute') parts.Brutes = 2;
+        if (f.vr === 'sniper') parts.Snipers = 1;
+        if (f.para) {
+          parts['Air kills'] = 1;
+          f.mesh.remove(f.para);
+          f.para = null;
+        }
+        if (f.beam) f.beam.visible = false;
+        if (f.zone) {
+          const zf = zones.find((q) => q.state === 'fight');
+          if (zf) {
+            zf.left = Math.max(0, zf.left - 1);
+            pushHud({ zoneLeft: zf.left }, true);
+          }
+        }
         if (f.kind === 'tank') parts.Tanks = 5;
         if (f.kind === 'boss') parts.Bosses = 10 + Math.min(10, stage - 1);
         if (how === 'stomp') parts['Suit stomps'] = 1;
@@ -2045,7 +2756,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             // mission grade: no hits, accuracy and speed
             const secs = clock - mStart;
             const acc = mShots ? Math.min(1, mHits / mShots) : 1;
-            const par = 80 + (stage - 1) * 4;
+            const par = 170 + (stage - 1) * 8;
             const gp = (stageHit ? 0 : 2) + (acc >= 0.5 ? 1 : 0) + (acc >= 0.7 ? 1 : 0) + (secs <= par ? 1 : 0) + (secs <= par * 0.7 ? 1 : 0);
             const grade = gp >= 5 ? 'S' : gp >= 4 ? 'A' : gp >= 2 ? 'B' : 'C';
             const bonus = { S: 6, A: 4, B: 2, C: 0 }[grade];
@@ -2071,6 +2782,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             dropChunk(stage - 2);
             ledges = ledges.filter((l) => l.stage >= stage - 1);
             spawns = planStage(stage);
+            zones = planZones(stage);
+            route = null;
+            pendingFork = -1;
+            escortT = 8;
             applyTheme(stage, false);
             pushHud({ stage, boss: -1 }, true);
             popups.current?.banner(`MISSION ${stage} · ${themeOf(stage).name}`, '#fde047');
@@ -2125,6 +2840,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
 
       const hurt = (dmg = 1) => {
         if (p.inv > 0 || !playing) return;
+        if (testMode && localStorage.getItem('ra.gun.god') === '1') return;
         stageHit = true;
         combo = 0;
         comboT = 0;
@@ -2216,9 +2932,18 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         laser.visible = false;
         reticle.visible = false;
         spawns = planStage(1);
+        zones = planZones(1);
+        route = null;
+        pendingFork = -1;
+        goState = 0;
+        lastProgX = 0;
+        idleT = 0;
+        waveNo = 0;
+        escortT = 8;
+        warnT = 0;
         applyTheme(1, true);
         input.current = { sx: 0, sz: 0, fire: false, jump: false, jumpHeld: false, bomb: false, eject: false };
-        pushHud({ hearts: HEARTS, bombs: 3, weapon: 'pistol', ammo: 0, stage: 1, boss: -1, suit: 0, missiles: 0, shield: 0 }, true);
+        pushHud({ hearts: HEARTS, bombs: 3, weapon: 'pistol', ammo: 0, stage: 1, boss: -1, suit: 0, missiles: 0, shield: 0, zoneLeft: -1, go: 0, route: '', warn: '' }, true);
       };
 
       // ---------------- keyboard + gamepad
@@ -2263,6 +2988,25 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       };
 
       reset();
+      if (testMode)
+        (window as unknown as Record<string, unknown>).__grt = {
+          tp: (x: number, y?: number, z?: number) => {
+            p.x = x;
+            p.y = y ?? gY(x);
+            if (z !== undefined) p.z = z;
+            p.vy = 0;
+          },
+          /** shoot every live unit the screen has sent (as if you did) */
+          killZone: () => {
+            for (const f of foes) if (f.zone && !f.dead) killFoe(f);
+          },
+          killAll: () => {
+            for (const f of foes) if (!f.dead && f.kind !== 'hostage' && f.kind !== 'suit' && f.kind !== 'boss') killFoe(f);
+          },
+          spawnSniper: () => spawn('soldier', p.x + Math.min(5, halfW), p.z, { vr: 'sniper' }),
+          spawnPara: () => spawn('soldier', p.x + 2, p.z, { para: true }),
+          spawnBrute: () => spawn('soldier', p.x + 3, p.z, { vr: 'brute' }),
+        };
 
       api.current.start = () => {
         reset();
@@ -2278,6 +3022,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           buildChunk(skip);
           buildChunk(skip + 1);
           spawns = planStage(skip);
+          zones = planZones(skip);
           p.x = (skip - 1) * STAGE_LEN + 2;
           p.y = gY(p.x);
           camX = p.x + halfW * 0.45;
@@ -2287,12 +3032,32 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         }
         if (testMode && localStorage.getItem('ra.gun.boss') === '1') {
           spawns = spawns.filter((s) => s.kind === 'boss');
+          for (const z of zones) z.state = 'clear';
           p.x = stage * STAGE_LEN - halfW - 6;
           p.y = gY(p.x);
           camX = p.x + halfW * 0.35;
           camY = p.y;
         }
         if (testMode && localStorage.getItem('ra.gun.suit') === '1') enterSuit(SUIT_MAX, 24);
+        // test hook: start at a battle screen (index), or at the fork after screen 1
+        const tz = testMode ? localStorage.getItem('ra.gun.zone') : null;
+        if (tz !== null) {
+          const zi = Number(tz);
+          for (const z of zones) if (z.idx < zi) z.state = 'clear';
+          spawns = spawns.filter((sp) => sp.x > zones[zi].lockX || sp.kind === 'boss');
+          p.x = zones[zi].lockX - ARENA_W + 1;
+          p.y = gY(p.x);
+          camX = p.x + halfW * 0.35;
+          camY = p.y;
+          if (localStorage.getItem('ra.gun.fork') === '1') {
+            const z = zones[zi];
+            z.state = 'clear';
+            p.x = z.lockX - 3;
+            p.y = gY(p.x);
+            camX = z.lockX - halfW;
+            beginFork(z);
+          }
+        }
         if (testMode && localStorage.getItem('ra.gun.parade') === '1') {
           spawns = [];
           (['soldier', 'grenadier', 'shield', 'rocket', 'jet'] as Kind[]).forEach((k, i) => {
@@ -2530,6 +3295,201 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         void sc;
       };
 
+      // ---------------- battle screens, the fork in the road, and the boss's backup
+      const zoneAlive = () => {
+        let n = 0;
+        for (const f of foes) if (f.zone && !f.dead) n++;
+        return n;
+      };
+      const setGo = (v: number, untilX = 0) => {
+        if (goState === v) return;
+        goState = v;
+        goUntilX = untilX;
+        pushHud({ go: v }, true);
+      };
+      const warn = (side: 'L' | 'R' | 'LR') => {
+        warnT = 1.6;
+        pushHud({ warn: side }, true);
+      };
+      /** One unit for a battle screen, by mission, screen and road. */
+      const zoneKind = (z: Zone): { kind: Kind; vr?: Variant } => {
+        const w: [Kind | Variant, number][] = [['soldier', 5]];
+        if (stage >= 2 || z.idx >= 1) w.push(['grenadier', 1.4]);
+        if (stage >= 2) w.push(['shield', 1], ['rocket', 1.1]);
+        if ((stage >= 2 && z.idx >= 1) || stage >= 3) w.push(['brute', 0.7 + stage * 0.1]);
+        if (stage >= 2 || z.idx >= 2) w.push(['sniper', 0.8]);
+        if (route === 'hi') w.push(['rocket', 1], ['brute', 0.6]);
+        let r = rng() * w.reduce((a, d) => a + d[1], 0);
+        for (const [k, q] of w) if ((r -= q) <= 0) return k === 'brute' || k === 'sniper' ? { kind: 'soldier', vr: k } : { kind: k as Kind };
+        return { kind: 'soldier' };
+      };
+      const WAVES = ['right', 'para', 'pincer', 'air', 'right', 'heavy', 'para', 'pincer'] as const;
+      const spawnWave = (z: Zone, room: number) => {
+        const pat = z.spawned === 0 ? 'right' : WAVES[(z.idx * 3 + waveNo++) % WAVES.length];
+        const n = Math.max(1, Math.min(room, 2 + Math.floor(rng() * 3) + (stage >= 3 ? 1 : 0) + (route === 'hi' ? 1 : 0)));
+        const lane = () => Z_MIN + 0.2 + rng() * (Z_MAX - Z_MIN - 0.4);
+        const R = camX + halfW + 0.8;
+        const L = camX - halfW - 0.8;
+        const opts = { zone: true, route: route ?? undefined };
+        let made = 0;
+        const add = (f: Foe) => {
+          made++;
+          return f;
+        };
+        if (pat === 'para') {
+          for (let i = 0; i < n; i++) {
+            let x = camX - halfW + 1 + rng() * (halfW * 2 - 2);
+            if (Math.abs(x - p.x) < 1.4) x += x < p.x ? -1.4 : 1.4;
+            const u = zoneKind(z);
+            add(spawn(u.kind === 'shield' ? 'soldier' : u.kind, THREE.MathUtils.clamp(x, camX - halfW + 0.8, camX + halfW - 0.8), lane(), { ...opts, vr: u.vr, para: true }));
+          }
+          popups.current?.pop('▼ PARATROOPERS ▼', ...xy(camX, camY + 4.4, 0), { color: '#fde047', size: 'md' });
+        } else if (pat === 'air') {
+          for (let i = 0; i < n; i++) {
+            const k: Kind = stage >= 2 && i % 2 ? 'jet' : 'drone';
+            add(spawn(k, R + i * 1.4, lane(), opts));
+          }
+          warn('R');
+        } else if (pat === 'heavy' && stage >= 2 && z.idx >= 1) {
+          add(spawn('tank', R + 1.2, THREE.MathUtils.clamp(lane(), -0.8, 0.6), opts));
+          for (let i = 1; i < n; i++) add(spawn('soldier', L - i * 0.9, lane(), { ...opts, vr: i === 1 && stage >= 3 ? 'brute' : undefined }));
+          warn('LR');
+        } else {
+          const both = pat === 'pincer' || pat === 'heavy';
+          for (let i = 0; i < n; i++) {
+            const left = both && i % 2 === 1;
+            const u = zoneKind(z);
+            add(spawn(u.kind, left ? L - Math.floor(i / 2) * 0.9 : R + Math.floor(i / (both ? 2 : 1)) * 0.9, lane(), { ...opts, vr: u.vr }));
+          }
+          warn(both ? 'LR' : 'R');
+          if (both) sound.playBuzzer();
+        }
+        z.spawned += made;
+        z.waveT = Math.max(2.4, 5 - stage * 0.25 - (route === 'hi' ? 0.6 : 0));
+      };
+      const startZone = (z: Zone) => {
+        z.state = 'fight';
+        z.quota = Math.min(32, Math.round((7 + z.idx * 3 + (stage - 1) * 2) * (route === 'hi' ? 1.4 : 1)));
+        z.left = z.quota;
+        z.spawned = 0;
+        z.waveT = 0.6;
+        z.t = 0;
+        setGo(0);
+        popups.current?.banner(`SCREEN ${z.idx + 1} · TAKE DOWN ${z.quota}`, '#f87171');
+        sound.playBuzzer();
+        pushHud({ zoneLeft: z.quota, zoneMax: z.quota, zoneNo: z.idx + 1 }, true);
+      };
+      /** After screen `z`: the on-ramp leads to the HIGH ROAD; walking past it is the LOW ROAD. */
+      const beginFork = (z: Zone) => {
+        const ramp = ledges.find((l) => l.stage === stage && l.ramp === z.idx);
+        const first = ledges.filter((l) => l.stage === stage && l.hi === z.idx).sort((a, b) => a.x0 - b.x0)[0];
+        const next = zones[z.idx + 1];
+        if (!ramp || !first || !next) return false;
+        pendingFork = z.idx;
+        route = null;
+        forkAt = { x: first.x0 + 1.1, y: first.y, end: next.lockX - ARENA_W };
+        setGo(2, forkAt.x);
+        pushHud({ route: '' }, true);
+        return true;
+      };
+      const clearZone = (z: Zone) => {
+        z.state = 'clear';
+        const par = 10 + z.quota * 1.4;
+        const speed = THREE.MathUtils.clamp(Math.round((par - z.t) / 2), 0, 10);
+        const parts: Record<string, number> = { 'Screens cleared': 3 + z.idx };
+        if (speed) parts['Speed bonus'] = speed;
+        points(parts, p.x, p.y + 2.6, p.z, 'gold');
+        popups.current?.banner(`SCREEN CLEAR · ${Math.round(z.t)}s${speed ? ` · SPEED +${speed}` : ''}`, '#86efac');
+        sound.playPowerup();
+        haptic('big');
+        pushHud({ zoneLeft: -1 }, true);
+        route = null;
+        pendingFork = -1;
+        if (!(z.fork && beginFork(z))) {
+          pushHud({ route: '' }, true);
+          setGo(1, z.lockX + 2);
+        }
+      };
+      function tickZones(dt: number, stageEnd: number) {
+        if (warnT > 0) {
+          warnT -= dt;
+          if (warnT <= 0) pushHud({ warn: '' }, true);
+        }
+        // picking a road: on the first HIGH ROAD deck when you pass it, or not
+        if (pendingFork >= 0 && !route && p.x > forkAt.x) {
+          route = p.y > forkAt.y - 0.4 ? 'hi' : 'lo';
+          popups.current?.banner(route === 'hi' ? 'HIGH ROAD · ×2 POINTS · HOLD ON!' : 'LOW ROAD · ×1', route === 'hi' ? '#fb923c' : '#7dd3fc');
+          if (route === 'hi') sound.playPowerup();
+          pushHud({ route }, true);
+          setGo(0);
+        }
+        if (route === 'hi' && pendingFork >= 0 && p.ground && p.y < forkAt.y - 1.4 && p.x < forkAt.end) {
+          route = 'lo';
+          popups.current?.banner('FELL TO THE LOW ROAD · ×1', '#7dd3fc');
+          sound.playBuzzer();
+          pushHud({ route }, true);
+        }
+        if (pendingFork >= 0 && p.x > forkAt.end) pendingFork = -1;
+        // GO arrows: after a clear, or whenever you've stopped with nothing left to shoot
+        if (goState && goUntilX && p.x > goUntilX) setGo(0);
+        const z = zones.find((q) => q.state !== 'clear');
+        const fighting = z?.state === 'fight';
+        if (!fighting && !bossOn && goState === 0) {
+          const threat = foes.some((f) => !f.dead && f.kind !== 'hostage' && f.kind !== 'suit' && f.kind !== 'crate' && f.x < camX + halfW && f.x > camX - halfW);
+          if (p.x > lastProgX + 0.6 || threat) {
+            lastProgX = Math.max(lastProgX, p.x);
+            idleT = 0;
+          } else if ((idleT += dt) > 3.5) setGo(1, p.x + 3);
+        }
+        if (!z || bossOn || p.x > stageEnd) return;
+        if (z.state === 'wait') {
+          if (camX >= z.lockX - halfW - 0.35) startZone(z);
+          return;
+        }
+        z.t += dt;
+        z.waveT -= dt;
+        const alive = zoneAlive();
+        const cap = 3 + Math.min(5, stage) + (route === 'hi' ? 1 : 0);
+        if (z.spawned < z.quota && alive < cap && (z.waveT <= 0 || alive <= 1)) spawnWave(z, Math.min(cap - alive, z.quota - z.spawned));
+        if (z.spawned >= z.quota && alive === 0) clearZone(z);
+        else if (z.t > 120) for (const f of foes) if (f.zone && !f.dead) f.dead = true;
+      }
+      /** The boss calls in backup on a timer: troops, paratroopers, drones and jets. */
+      const tickEscorts = (dt: number) => {
+        if (!bossOn || bossDown || !playing) return;
+        const boss = foes.find((f) => f.kind === 'boss' && !f.dead);
+        if (!boss || boss.seen < 1.5) return;
+        escortT -= dt;
+        if (escortT > 0) return;
+        escortT = Math.max(5, 10 - stage * 0.6);
+        let alive = 0;
+        for (const f of foes) if (!f.dead && f.kind !== 'boss' && f.kind !== 'hostage' && f.kind !== 'suit' && f.kind !== 'crate') alive++;
+        const cap = 2 + Math.min(4, Math.floor(stage / 2) + 1);
+        if (alive >= cap) return;
+        const lane = () => Z_MIN + 0.2 + rng() * (Z_MAX - Z_MIN - 0.4);
+        const k = waveNo++ % 4;
+        const n = Math.min(cap - alive, 2 + (stage >= 3 ? 1 : 0));
+        if (k === 0) {
+          for (let i = 0; i < n; i++) spawn('soldier', camX - halfW - 0.8 - i * 0.9, lane(), { vr: i === 0 && stage >= 3 ? 'brute' : undefined });
+          warn('L');
+          popups.current?.pop('⚠ BACKUP BEHIND!', ...xy(camX - halfW * 0.6, camY + 2.8, 0), { color: '#f87171', size: 'md' });
+        } else if (k === 1) {
+          for (let i = 0; i < n; i++) spawn(i % 2 && stage >= 2 ? 'grenadier' : 'soldier', camX - halfW + 1.2 + rng() * halfW, lane(), { para: true });
+          popups.current?.pop('▼ PARATROOPERS ▼', ...xy(camX, camY + 4.4, 0), { color: '#fde047', size: 'md' });
+        } else if (k === 2) {
+          for (let i = 0; i < Math.min(n, 2); i++) spawn(stage >= 2 && i ? 'jet' : 'drone', camX - halfW - 1 - i * 1.4, lane());
+          warn('L');
+        } else {
+          spawn('soldier', camX - halfW - 0.8, lane(), { vr: stage >= 2 ? 'sniper' : undefined });
+          if (n > 1) spawn('soldier', camX - halfW - 1.8, lane());
+          warn('L');
+        }
+        if (!escortCalled) {
+          escortCalled = true;
+          popups.current?.banner('THE BOSS CALLED BACKUP!', '#f87171');
+        }
+      };
+
       engine.addUpdate((rawDt, t) => {
         const dt = Math.min(rawDt, 1 / 30);
         clock += dt;
@@ -2541,7 +3501,29 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         const step = THREE.MathUtils.clamp(inp.sz + kz + pad.z, -1, 1);
         const firing = inp.fire || keys.has('j') || pad.fire;
         const jumpHeld = inp.jumpHeld || keys.has(' ') || keys.has('l') || pad.jump;
-        if (testMode) (window as unknown as Record<string, unknown>).__gr = { firing, shots: shots.length, foes: foes.map((f) => [f.kind, +f.x.toFixed(1), +f.z.toFixed(1), f.hp]), p: [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)], suit: p.suit, weapon: p.weapon, stage, playing };
+        if (testMode)
+          (window as unknown as Record<string, unknown>).__gr = {
+            firing,
+            shots: shots.length,
+            foes: foes.map((f) => [f.kind, +f.x.toFixed(1), +f.z.toFixed(1), f.hp, f.vr ?? '', f.para ? 1 : 0, f.zone ? 1 : 0, +f.y.toFixed(1)]),
+            p: [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)],
+            ground: p.ground,
+            suit: p.suit,
+            weapon: p.weapon,
+            stage,
+            playing,
+            score: book.score,
+            breakdown: book.breakdown(),
+            zones: zones.map((z) => [z.state, z.left, z.quota, z.lockX]),
+            route,
+            pendingFork,
+            forkAt,
+            go: goState,
+            camX: +camX.toFixed(2),
+            halfW: +halfW.toFixed(2),
+            ramps: ledges.filter((l) => l.ramp !== undefined && l.stage === stage).map((l) => [l.x0, l.x1, l.y]),
+            hiDecks: ledges.filter((l) => l.hi !== undefined && l.stage === stage).map((l) => [+l.x0.toFixed(2), +l.x1.toFixed(2), +l.y.toFixed(2)]),
+          };
         const inSuit = p.suit > 0;
         const lvl = stage - 1;
 
@@ -2708,7 +3690,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         if (p.shield > 0) p.shield -= dt;
         const stageEnd = stage * STAGE_LEN;
         const leftWall = camX - halfW + 0.4;
-        const rightWall = bossOn ? stageEnd - 1 : camX + halfW - 0.4;
+        // a battle screen holds the camera (and you) until every unit it sends is down
+        const zLock = zones.find((z) => z.state !== 'clear');
+        const lockX = zLock && !bossOn ? zLock.lockX : Infinity;
+        const rightWall = bossOn ? stageEnd - 1 : Math.min(camX + halfW - 0.4, lockX - 0.4);
         for (const f of foes) {
           if (f.dead || (f.kind !== 'tank' && f.kind !== 'crate' && !(f.kind === 'boss' && f.boss !== 'heli'))) continue;
           if (Math.abs(p.z - f.z) > f.d / 2 + 0.2) continue;
@@ -2716,7 +3701,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           if (Math.abs(p.x - f.x) < half && p.y < f.y + f.h * 0.8) p.x = f.x + Math.sign(p.x - f.x || -1) * half;
         }
         p.x = THREE.MathUtils.clamp(p.x, leftWall, rightWall);
-        const want = bossOn ? stageEnd - halfW + 3.6 : p.x + halfW * 0.35;
+        const want = bossOn ? stageEnd - halfW + 3.6 : Math.min(p.x + halfW * 0.35, lockX - halfW);
         camX = Math.max(camX, camX + (want - camX) * Math.min(1, dt * 4));
         const wantY = Math.max(gY(camX) * 0.55 + gY(p.x) * 0.45, p.y * 0.75 + gY(p.x) * 0.25 - 0.2) + (bossOn && bossOf(stage) !== 'tank' ? 0.6 : 0);
         camY += (wantY - camY) * Math.min(1, dt * 2.6);
@@ -2726,21 +3711,33 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           sound.playBuzzer();
         }
 
+        if (playing) {
+          tickZones(dt, stageEnd);
+          tickEscorts(dt);
+        }
+
         // ---- spawning as the screen reaches each spot
         while (spawns.length && spawns[0].x < camX + halfW + 1) {
+          // a road's units wait until you've picked your road
+          if (spawns[0].route && pendingFork >= 0 && !route) break;
           const s = spawns.shift()!;
+          if (s.route && route !== s.route) continue;
           const edge = camX + halfW + 0.8;
           const lane = () => Z_MIN + 0.2 + rng() * (Z_MAX - Z_MIN - 0.4);
           if (s.ledge) {
             const l = s.ledge;
-            spawn(s.kind, THREE.MathUtils.clamp(s.x, l.x0 + 0.4, l.x1 - 0.4), LEDGE_ZM, { y: l.y, drop: s.drop, perch: l });
+            for (let i = 0; i < s.n; i++) {
+              const x = THREE.MathUtils.clamp(s.x - i * 1.1, l.x0 + 0.4, l.x1 - 0.4);
+              const z = l.deck ? THREE.MathUtils.clamp(lane(), l.z0 + 0.3, l.z1 - 0.3) : LEDGE_ZM;
+              spawn(s.kind, x, z, { y: l.y, drop: s.drop, perch: l, vr: s.vr, route: s.route });
+            }
           } else if (s.kind === 'suit') spawn('suit', Math.max(s.x, edge - 0.6), 0.1);
           else if (s.flank) {
             // a squad flanks from behind: the warning comes first, they need a beat to walk in
             for (let i = 0; i < s.n; i++) spawn(s.kind, camX - halfW - 0.8 - i * 0.9, lane());
             popups.current?.pop('⚠ BEHIND!', ...xy(camX - halfW * 0.65, camY + 2.6, 0), { color: '#f87171', size: 'md' });
             sound.playBuzzer();
-          } else if (TROOP.has(s.kind) || s.kind === 'drone') for (let i = 0; i < s.n; i++) spawn(s.kind, edge + i * (s.kind === 'drone' ? 1.4 : 0.9), lane());
+          } else if (TROOP.has(s.kind) || s.kind === 'drone') for (let i = 0; i < s.n; i++) spawn(s.kind, edge + i * (s.kind === 'drone' ? 1.4 : 0.9), lane(), { vr: s.vr, route: s.route });
           else if (s.kind === 'tank') spawn('tank', edge + 1.2, THREE.MathUtils.clamp(lane(), -0.8, 0.6));
           else if (s.kind === 'boss') {
             const bk = bossOf(stage);
@@ -2774,11 +3771,42 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           }
           const dx = p.x - f.x;
           const d = Math.abs(dx);
+          if (TROOP.has(f.kind) && f.para) {
+            // paratrooper: drifts down, can't shoot until it lands
+            f.y -= 2.3 * dt;
+            f.x += Math.sin(f.t * 1.3) * 0.25 * dt;
+            f.mesh.rotation.z = Math.sin(f.t * 2) * 0.12;
+            f.face = Math.sign(p.x - f.x) || 1;
+            f.mesh.rotation.y = f.face < 0 ? 0 : Math.PI;
+            f.parts.lL.rotation.z = 0.3;
+            f.parts.lR.rotation.z = -0.2;
+            const fl = floorAt(f.x, f.y + 0.2, f.z);
+            if (f.y <= fl) {
+              f.y = fl;
+              f.mesh.remove(f.para);
+              f.para = null;
+              f.mesh.rotation.z = 0;
+              f.seen = 0.2;
+              f.cool = 0.6 + rng() * 0.6;
+              particles.emit(tmpV.set(f.x, fl + 0.05, f.z), 0xd6c3a0, { count: 6, speed: 1.2, life: 0.35, gravity: 2 });
+              const lg = ledges.find((l) => f.x >= l.x0 && f.x <= l.x1 && Math.abs(l.y - fl) < 0.05 && f.z >= l.z0 - 0.08 && f.z <= l.z1 + 0.08);
+              if (lg) f.perch = lg;
+            }
+            f.mesh.position.set(f.x, f.y, f.z);
+            setWhite(f, f.flash > 0.55);
+            continue;
+          }
           if (TROOP.has(f.kind)) {
             const jet = f.kind === 'jet';
+            const brute = f.vr === 'brute';
+            const sniper = f.vr === 'sniper';
             if (f.perch) {
-              f.vx = 0;
+              // on a platform: walk along it toward you, never off the edge
               f.y = f.perch.y;
+              const stop = sniper ? 99 : f.kind === 'grenadier' || f.kind === 'rocket' ? 3.5 : 2.2;
+              const sp = (brute ? 0.8 : 1.2) + lvl * 0.1;
+              f.vx = f.perch.deck && d > stop && f.aim <= 0 ? Math.sign(dx) * sp : 0;
+              f.x = THREE.MathUtils.clamp(f.x + f.vx * dt, f.perch.x0 + 0.3, f.perch.x1 - 0.3);
             } else if (jet) {
               const side = Math.sign(f.x - p.x) || 1;
               const tx = p.x + side * Math.min(4, halfW * 0.8);
@@ -2787,9 +3815,14 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
               (f.parts.fA as THREE.Sprite).scale.setScalar(0.35 + Math.random() * 0.2);
               (f.parts.fB as THREE.Sprite).scale.setScalar(0.35 + Math.random() * 0.2);
             } else {
-              const stopAt = f.kind === 'shield' ? 0.85 : f.kind === 'rocket' ? Math.min(6.5, halfW * 1.15) : f.kind === 'grenadier' ? Math.min(5, halfW * 0.95) : Math.min(5.5, halfW * 1.05) - (f.t % 7 > 5 ? 2 : 0);
-              const sp = (f.kind === 'shield' ? 1.15 : 1.4) + lvl * 0.15;
+              const stopAt = sniper ? Math.min(8, halfW * 1.45) : brute ? Math.min(4, halfW * 0.8) : f.kind === 'shield' ? 0.85 : f.kind === 'rocket' ? Math.min(6.5, halfW * 1.15) : f.kind === 'grenadier' ? Math.min(5, halfW * 0.95) : Math.min(5.5, halfW * 1.05) - (f.t % 7 > 5 ? 2 : 0);
+              const sp = (brute ? 0.85 : f.kind === 'shield' ? 1.15 : 1.4) + lvl * 0.15;
               f.vx = d > stopAt && f.aim <= 0 ? Math.sign(dx) * sp : 0;
+              // in a locked fight nobody waits off-screen: walk in until you can be shot
+              if ((f.zone || bossOn) && f.aim <= 0) {
+                if (f.x > camX + halfW - 0.7) f.vx = -sp;
+                else if (f.x < camX - halfW + 0.7) f.vx = sp;
+              }
               const nx = f.x + f.vx * dt;
               if (gY(nx) <= f.y + 0.9) f.x = nx;
               f.y += (gY(f.x) - f.y) * Math.min(1, dt * 12);
@@ -2817,7 +3850,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
               f.parts.lR.rotation.z = 0.9;
             }
             const aimP = f.parts.aimP;
-            const tele = (TELE[f.kind] ?? 0.5) * Math.max(0.68, 1 - lvl * 0.05);
+            const tele = (sniper ? 1.15 : brute ? 0.7 : (TELE[f.kind] ?? 0.5)) * Math.max(0.68, 1 - lvl * 0.05);
             if (f.kind === 'grenadier') aimP.rotation.z += ((f.aim > 0 ? -1.4 * (1 - f.aim / tele) : 0) - aimP.rotation.z) * Math.min(1, dt * 10);
             else if (f.kind === 'shield') aimP.rotation.z += ((f.aim > 0 ? 1.2 * (1 - f.aim / tele) : f.recoil > 0 ? -1.4 : 0) - aimP.rotation.z) * Math.min(1, dt * 14);
             else {
@@ -2828,7 +3861,29 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             f.cool -= dt;
             const muzzleS = f.parts.muzzle as THREE.Sprite;
             const inRange =
-              f.kind === 'shield' ? d < 1.15 && Math.abs(p.z - f.z) < 0.65 && Math.abs(p.y - f.y) < 1.3 : f.kind === 'grenadier' ? d < halfW * 1.3 && d > 1.2 : f.kind === 'rocket' ? d < halfW * 1.7 : d < halfW * 1.6;
+              f.kind === 'shield' ? d < 1.15 && Math.abs(p.z - f.z) < 0.65 && Math.abs(p.y - f.y) < 1.3 : f.kind === 'grenadier' ? d < halfW * 1.3 && d > 1.2 : f.kind === 'rocket' ? d < halfW * 1.7 : sniper ? d < halfW * 1.95 : d < halfW * 1.6;
+            const gunY = f.y + (kneel ? 1.08 : 1.36) * (brute ? 1.35 : 1);
+            if (sniper && f.beam) {
+              // laser sight: tracks you, then holds still (brighter) for the last beat before the shot
+              f.beam.visible = f.aim > 0 && playing;
+              if (f.aim > 0) {
+                const lockAt = tele * 0.4;
+                if (f.aim > lockAt) {
+                  f.aimX = p.x;
+                  f.aimY = chest();
+                  f.aimZ = p.z;
+                }
+                const ox = f.x + (Math.sign(dx) || 1) * 1.05;
+                tmpD.set(f.aimX! - ox, f.aimY! - gunY, f.aimZ! - f.z);
+                const L = tmpD.length() + 2;
+                tmpD.normalize();
+                f.beam.quaternion.setFromUnitVectors(X_AXIS, tmpD);
+                f.beam.position.set(ox + (tmpD.x * L) / 2, gunY + (tmpD.y * L) / 2, f.z + (tmpD.z * L) / 2);
+                const locked = f.aim <= lockAt;
+                f.beam.scale.set(L, locked ? 0.055 : 0.025, locked ? 0.055 : 0.025);
+                sniperBeamMat.opacity = locked ? 0.95 : 0.55;
+              }
+            }
             if (f.aim > 0) {
               f.aim -= dt;
               muzzleS.scale.setScalar(0.25 + (1 - f.aim / tele) * 0.5 + Math.sin(f.t * 40) * 0.04);
@@ -2849,13 +3904,30 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
                     fire('emsl', ox, oy, f.z, tmpD.x, tmpD.y, tmpD.z, { life: 5 });
                     shotFired();
                     sound.playThunk(0.9);
+                  } else if (sniper) {
+                    // one fast round at where the laser held: move off the line
+                    const ox = f.x + sgn * 1.05;
+                    tmpD.set(f.aimX! - ox, f.aimY! - gunY, f.aimZ! - f.z).normalize().multiplyScalar(13 + lvl * 0.4);
+                    fire('ebullet', ox, gunY, f.z, tmpD.x, tmpD.y, tmpD.z);
+                    shotFired();
+                    sound.playShot(true);
+                  } else if (brute) {
+                    // three-round burst, each aimed where you are at that moment
+                    aimShot(f.x + sgn * 1.2, gunY, f.z, Math.min(7.2, 5.4 + lvl * 0.3));
+                    for (let k = 1; k < 3; k++)
+                      later(k * 150, () => {
+                        if (!playing || f.dead) return;
+                        aimShot(f.x + (Math.sign(p.x - f.x) || 1) * 1.2, gunY, f.z, Math.min(7.2, 5.4 + lvl * 0.3));
+                        sound.playShot(false);
+                      });
+                    sound.playShot(false);
                   } else {
                     aimShot(f.x + sgn * 0.75, f.y + 1.36, f.z, Math.min(7.8, 5.0 + lvl * 0.35));
                     sound.playShot(false);
                   }
                   f.recoil = 1;
                 }
-                if (f.kind !== 'shield') f.cool = Math.max(1.0, (f.kind === 'rocket' ? 3.0 : 2.2) - lvl * 0.18) * (0.7 + rng() * 0.6);
+                if (f.kind !== 'shield') f.cool = Math.max(1.0, (sniper ? 3.4 : brute ? 2.6 : f.kind === 'rocket' ? 3.0 : 2.2) - lvl * 0.18) * (0.7 + rng() * 0.6);
               }
             } else if (playing && onScreen(f) && f.seen > 0.9 && f.cool <= 0 && inRange) {
               if (f.kind === 'shield' || canFire()) f.aim = tele;
@@ -2895,7 +3967,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
               else f.cool = 0.3;
             }
           } else if (f.kind === 'tank') {
-            if (d > Math.min(6, halfW * 1.1) && f.aim <= 0) {
+            if ((d > Math.min(6, halfW * 1.1) || f.x > camX + halfW - 1.3) && f.aim <= 0) {
               const nx = f.x - (0.7 + lvl * 0.08) * dt;
               if (gY(nx) <= f.y + 0.9) f.x = nx;
               for (const w of f.spin) w.rotation.y += dt * 3;
@@ -3283,6 +4355,11 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         }
         sunDisc.position.set(camX + 16, camY + 17, -66);
         haze.position.set(camX, camY + 2, -23);
+        for (const bd of [backFar, backNear]) {
+          bd.m.position.x = camX;
+          bd.m.position.y = camY * 0.6 + bd.m.userData.y;
+          bd.tex.offset.x = (camX * bd.k) / bd.tile;
+        }
         if (fogCol) hazeMat.color.copy(fogCol);
         tickFx(dt);
       });
@@ -3372,7 +4449,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       surface={surface}
       hint="Stick: run + side-step · hold FIRE · JUMP"
       guide={{
-        goal: 'Fight through six war zones. Side-step in and out of the screen to dodge fire, jump into the WAR SUIT, grab weapons from crates and hostages, and take down the boss at the end of every mission.',
+        goal: 'Push right through six war zones. At each BATTLE SCREEN the camera locks and units rally in from both sides and the sky until you take them all down, then GO! Pick your road at every fork: the HIGH ROAD across the platforms is harder and pays ×2, the LOW ROAD is safer at ×1. Clear screens fast for a speed bonus, then beat the boss and its backup.',
         controls: [
           { gesture: 'drag', label: 'Stick ◀ ▶ run · ▲ ▼ side-step' },
           { gesture: 'tap', label: 'Hold FIRE · JUMP (hold in suit = hover)' },
@@ -3380,6 +4457,11 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         ],
         points: [
           { label: 'Enemy', value: '1' },
+          { label: 'HIGH ROAD (all points)', value: 'x2', tone: 'fire' },
+          { label: 'Screen cleared', value: '+3 and up', tone: 'gold' },
+          { label: 'Fast clear', value: 'up to +10', tone: 'gold' },
+          { label: 'Paratrooper shot in the air', value: '+1', tone: 'bonus' },
+          { label: 'Brute / sniper', value: '4 / 3', tone: 'bonus' },
           { label: 'Shield / rocket / jetpack trooper', value: '2', tone: 'bonus' },
           { label: 'Tank', value: '+5', tone: 'gold' },
           { label: 'Hostage freed', value: '+3', tone: 'bonus' },
@@ -3396,10 +4478,78 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         { icon: <Bot className="w-6 h-6" />, label: 'Jump in the war suit' },
         { icon: <Users className="w-6 h-6" />, label: 'Free hostages' },
       ]}
-      scoring="Side-scrolling run and gun with depth, using your own avatar. Stick ◀ ▶ runs, ▲ ▼ side-steps into and out of the screen. Hold FIRE: the gun aims up and down by itself but only locks on to enemies in or near your lane (a yellow marker shows the lock), so line up first. Up close, FIRE becomes a knife slash that drops any trooper, riot shields included. JUMP over shots and up cliffs and catwalks; BOMB lobs a grenade. Kills within 3 seconds of each other build a combo, and 5+ is ON FIRE for double points; getting hit breaks it. Every mission ends with a grade from hits taken, accuracy and time (S +6, A +4, B +2). Squads sometimes flank from behind (watch for BEHIND!). A WAR SUIT is parked in every mission: armour, a vulcan cannon, homing missiles (BOMB), a hover jump (hold JUMP) and a stomp that crushes troops. EJECT leaves it parked. Crates and hostages drop weapons: H heavy machine gun, R homing rockets, F flame, S shotgun, L piercing laser, plus bombs, hearts and a shield bubble. Enemies: riflemen, grenadiers, riot shields, rocket troopers (shoot their rockets down), jetpack troopers, drones and tanks. Bosses: Iron Behemoth, Sky Reaper, Frost Titan, Magma Crab. Zones: desert, jungle, snow, volcano, harbor, night city, and each mission is faster and tougher. Every attack still warns first. Three hearts. Enemy 1 · elite 2 · tank +5 · hostage +3 · knife +1 · rocket shot down 1 · boss +10 and up. Keyboard: A/D run, W/S side-step, Space jump, J fire, K bomb, E eject. Gamepad: stick/d-pad, A jump, X/RT fire, B/RB bomb, Y eject. Same war for every player."
+      scoring="Side-scrolling run and gun, left to right, using your own avatar. Every mission has three BATTLE SCREENS: the camera locks, a counter shows how many units are coming, and they rally in from the right, flank from the left (red ◀! arrows), drop in by parachute and fly in, until the screen is clear. Then a big GO! arrow sends you on. Clear a screen fast for a speed bonus of up to +10. After screens 1 and 2 the path forks: jump up the on-ramp onto the HIGH ROAD, a chain of platforms with gaps, snipers and brutes, where every point counts double (and the next screen sends more units), or stay on the LOW ROAD at ×1. Fall off the high road and you drop to ×1. Platforms on your path can be jumped up through from below. New enemies: SNIPERS (a red laser sight tracks you, holds still, then fires one fast shot: get off the line) and BRUTES (armoured heavy gunners, 3-round bursts). The boss calls in backup during the fight. Stick ◀ ▶ runs, ▲ ▼ side-steps into and out of the screen. Hold FIRE: the gun aims up and down by itself but only locks on to enemies in or near your lane (a yellow marker shows the lock), so line up first. Up close, FIRE becomes a knife slash that drops any trooper, riot shields included. JUMP over shots and up cliffs and catwalks; BOMB lobs a grenade. Kills within 3 seconds of each other build a combo, and 5+ is ON FIRE for double points; getting hit breaks it. Every mission ends with a grade from hits taken, accuracy and time (S +6, A +4, B +2). Squads sometimes flank from behind (watch for BEHIND!). A WAR SUIT is parked in every mission: armour, a vulcan cannon, homing missiles (BOMB), a hover jump (hold JUMP) and a stomp that crushes troops. EJECT leaves it parked. Crates and hostages drop weapons: H heavy machine gun, R homing rockets, F flame, S shotgun, L piercing laser, plus bombs, hearts and a shield bubble. Enemies: riflemen, grenadiers, riot shields, rocket troopers (shoot their rockets down), jetpack troopers, drones and tanks. Bosses: Iron Behemoth, Sky Reaper, Frost Titan, Magma Crab. Zones: desert, jungle, snow, volcano, harbor, night city, and each mission is faster and tougher. Every attack still warns first. Three hearts. Enemy 1 · elite 2 · tank +5 · hostage +3 · knife +1 · rocket shot down 1 · boss +10 and up. Keyboard: A/D run, W/S side-step, Space jump, J fire, K bomb, E eject. Gamepad: stick/d-pad, A jump, X/RT fire, B/RB bomb, Y eject. Same war for every player."
     >
       {phase === 'playing' && (
         <>
+          <style>{GUN_CSS}</style>
+          {hud.zoneLeft >= 0 && hud.boss <= 0 && (
+            <div className="absolute top-[86px] inset-x-0 z-30 pointer-events-none flex justify-center px-6" data-testid="gun-zone">
+              <div className="w-full max-w-[300px]">
+                <div className="text-center text-[11px] font-black tracking-[0.18em] text-rose-100 drop-shadow">
+                  SCREEN {hud.zoneNo} · <span data-testid="gun-zone-left">{hud.zoneLeft}</span> LEFT
+                </div>
+                <div className="h-2 rounded-full bg-black/50 border border-white/20 overflow-hidden">
+                  <div className="h-full bg-gradient-to-r from-amber-400 to-rose-500 transition-[width] duration-150" style={{ width: `${Math.max(0, Math.min(100, (1 - hud.zoneLeft / Math.max(1, hud.zoneMax)) * 100))}%` }} />
+                </div>
+              </div>
+            </div>
+          )}
+          {hud.route && (
+            <div className="absolute top-[118px] inset-x-0 z-30 pointer-events-none flex justify-center" data-testid="gun-route">
+              <span className={`px-3 py-0.5 rounded-full text-[11px] font-black tracking-wider border ${hud.route === 'hi' ? 'bg-orange-600/80 border-orange-200/60 text-white' : 'bg-sky-700/70 border-sky-200/50 text-white'}`}>
+                {hud.route === 'hi' ? '▲ HIGH ROAD · ×2' : '▶ LOW ROAD · ×1'}
+              </span>
+            </div>
+          )}
+          {hud.go === 1 && (
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 z-30 pointer-events-none flex flex-col items-center gun-go" data-testid="gun-go">
+              <div className="flex items-center">
+                {[0, 1, 2].map((i) => (
+                  <svg key={i} viewBox="0 0 40 60" className="w-9 h-14 -ml-3 drop-shadow-[0_0_10px_rgba(250,204,21,0.9)] gun-chev" style={{ animationDelay: `${i * 0.15}s` }}>
+                    <path d="M6 4 L34 30 L6 56 L6 40 L18 30 L6 20 Z" fill="#facc15" stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+                  </svg>
+                ))}
+              </div>
+              <div className="text-[30px] leading-none font-black italic text-yellow-300 [text-shadow:0_3px_0_#000,0_0_18px_rgba(250,204,21,0.8)]">GO!</div>
+            </div>
+          )}
+          {hud.go === 2 && (
+            <div className="absolute right-2 top-[30%] z-30 pointer-events-none flex flex-col gap-3 items-end" data-testid="gun-fork">
+              <div className="flex items-center gap-2 gun-go">
+                <div className="text-right">
+                  <div className="text-[17px] font-black italic text-orange-300 [text-shadow:0_2px_0_#000]">HIGH ROAD</div>
+                  <div className="text-[10px] font-black text-white/90 [text-shadow:0_1px_0_#000]">HARD · ×2 POINTS · JUMP UP</div>
+                </div>
+                <svg viewBox="0 0 60 60" className="w-14 h-14 drop-shadow-[0_0_12px_rgba(251,146,60,0.95)] gun-chev">
+                  <path d="M10 50 L36 24 L26 14 L54 6 L46 34 L36 24" fill="#fb923c" stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+                </svg>
+              </div>
+              <div className="flex items-center gap-2 gun-go" style={{ animationDelay: '0.4s' }}>
+                <div className="text-right">
+                  <div className="text-[17px] font-black italic text-sky-300 [text-shadow:0_2px_0_#000]">LOW ROAD</div>
+                  <div className="text-[10px] font-black text-white/90 [text-shadow:0_1px_0_#000]">SAFER · ×1 POINTS</div>
+                </div>
+                <svg viewBox="0 0 40 60" className="w-12 h-14 drop-shadow-[0_0_12px_rgba(56,189,248,0.95)] gun-chev" style={{ animationDelay: '0.4s' }}>
+                  <path d="M6 4 L34 30 L6 56 L6 40 L18 30 L6 20 Z" fill="#38bdf8" stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+                </svg>
+              </div>
+            </div>
+          )}
+          {hud.warn && (
+            <>
+              {hud.warn !== 'R' && (
+                <div className="absolute left-1 top-[40%] z-30 pointer-events-none gun-warn" data-testid="gun-warn-l">
+                  <div className="text-[34px] font-black text-rose-500 [text-shadow:0_2px_0_#000,0_0_14px_rgba(244,63,94,0.9)]">◀!</div>
+                </div>
+              )}
+              {hud.warn !== 'L' && (
+                <div className="absolute right-1 top-[40%] z-30 pointer-events-none gun-warn" data-testid="gun-warn-r">
+                  <div className="text-[34px] font-black text-rose-500 [text-shadow:0_2px_0_#000,0_0_14px_rgba(244,63,94,0.9)]">!▶</div>
+                </div>
+              )}
+            </>
+          )}
           {hud.boss > 0 && (
             <div className="absolute top-[86px] inset-x-0 z-30 pointer-events-none flex justify-center px-6" data-testid="gun-boss">
               <div className="w-full max-w-[320px]">
@@ -3457,6 +4607,14 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
 }
 
 const noop = () => {};
+const GUN_CSS = `
+@keyframes gunGo { 0%,100% { transform: translateX(0); opacity: 1 } 50% { transform: translateX(10px); opacity: .75 } }
+@keyframes gunChev { 0%,100% { opacity: .35 } 40% { opacity: 1 } }
+@keyframes gunWarn { 0%,100% { opacity: 1 } 50% { opacity: .2 } }
+.gun-go { animation: gunGo .7s ease-in-out infinite }
+.gun-chev { animation: gunChev .7s ease-in-out infinite }
+.gun-warn { animation: gunWarn .3s linear infinite }
+`;
 
 /** Translucent stick: left/right runs (digital), up/down side-steps (analog). */
 function MoveStick({ onChange }: { onChange: (x: number, z: number) => void }) {

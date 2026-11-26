@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-26 — Street Clash: real announcer voice, TURBO, COMBO MODE, FINISHERS, cinematic camera, full mobile controls
+
+- **Real announcer voice:** 52 recorded clips (`public/sfx/clash/*.mp3`, ~700 KB) replace the robotic browser speech. An energetic, arena-mastered announcer says "ROUND ONE / TWO / THREE…", "FINAL ROUND", "3 · 2 · 1 · FIGHT!", "K.O.!", "PERFECT!", "COMBO MODE!", "FINISH IT!", "OBLITERATED!", the combo ranks and more. Fighters shout their specials ("Dragon… BEAM!", "Energy bomb!"), with player 2's voice pitched lower. The clips are decoded into Web Audio when the fight screen opens, so they play instantly on phones. Big calls cut small ones off, and browser speech is only the fallback.
+- **TURBO speed** (default; HUD toggle, saved per device): the fight runs at 1.42× (NORMAL 1.15×). Walking is quicker and eases in and out (no instant starts/stops), dashes are faster, and jumps are snappier (more gravity, same height).
+- **COMBO MODE:** it starts on its own when a launcher (↓+HP) or a heavy counter-hit lands, or press COMBO for half a meter (Y key · L3/SELECT · COMBO button). For 3.6 s every button chains into every button, repeats included, and specials chain into specials and supers. Presses are **stacked** (up to 8) and fire one after another as each hit lands. The opponent is held and floats in the air, and you're pulled into range. Magenta screen pulse, timer bar and stack counter; "COMBO MODE · N HITS" at the end (+1 point per hit, max +20). The AI uses it too.
+- **FINISHERS:** the match-winning K.O. leaves the loser dazed, with stars ("FINISH IT!"). Within 5 s enter **← → ← + HP** (Dragon Inferno: a pillar of fire, he burns to embers), **↓ ↑ + HK** (Sky Shatter: uppercut into the sky, he bursts like a firework) or **→ → ↓ + LP** (Thunder Crush: three lightning strikes). He shatters into blocks in his own colours (cartoon, no gore), then "OBLITERATED!" (+10). A cut-in caption and camera orbit play on both screens. Otherwise he just falls. The AI finishes you 75% of the time. Ordinary hits on the dazed fighter don't waste the window.
+- **Cinematic fighting:** anime impact frames on supers, K.O.s, finishers and long combo enders. The camera smash-zooms and rolls into heavy, counter and knockdown hits. Speed lines on dashes, power-ups and supers, slow motion on a big combo's last hit, and ki afterimage trails on dashes.
+- **Mobile = desktop:** the touch pad now has COMBO, THROW and quick-special buttons (🔥 fireball, 💣 energy bomb, 🐉 rising dragon, 🌪 whirlwind), plus BEAM/RUSH, DASH and BLOCK/BREAK. New keyboard keys: Y combo mode, N throw. Gamepad: L3/SELECT combo mode, R3 throw. The HUD buttons move to the top bar in landscape so nothing overlaps.
+- Middleware now lets audio files (`mp3/m4a/ogg/wav`) through the lock like images and video.
+
 ## 2026-11-24 — Lock screen: password on every load
 
 - **The owner now enters the password on every visit and every reload.** Correct password → movie intro → the game. Reload, or come back later, and the construction screen shows again. Before, one password unlocked that browser for 30 days.

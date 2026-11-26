@@ -5,7 +5,9 @@ import type { AvatarConfig } from '@/lib/avatar-types';
 export type Btn = 'lp' | 'hp' | 'lk' | 'hk';
 export type Press = Btn | 'throw';
 export type Special = 'fireball' | 'upper' | 'spin' | 'bomb' | 'rocket' | 'slide' | 'teleport' | 'super' | 'beam';
-export type Move = 'lp' | 'hp' | 'lk' | 'hk' | 'clp' | 'chp' | 'clk' | 'chk' | 'jlp' | 'jhp' | 'jlk' | 'jhk' | Special | 'throw' | 'rev';
+/** FINISHERS: performed on a dazed loser after the match-winning K.O. */
+export type Finisher = 'fin1' | 'fin2' | 'fin3';
+export type Move = 'lp' | 'hp' | 'lk' | 'hk' | 'clp' | 'chp' | 'clk' | 'chk' | 'jlp' | 'jhp' | 'jlk' | 'jhk' | Special | Finisher | 'throw' | 'rev';
 
 export interface MoveDef {
   start: number;
@@ -28,6 +30,10 @@ export interface MoveDef {
 }
 
 export const MV: Record<Move, MoveDef> = {
+  // finishers are cinematics (timed in the game); these entries only make them valid moves
+  fin1: { start: 0, active: 0, rec: 3.2, dmg: 0, range: 99, height: 'mid', hitstun: 0, blockstun: 0, push: 0 },
+  fin2: { start: 0, active: 0, rec: 3.2, dmg: 0, range: 99, height: 'mid', hitstun: 0, blockstun: 0, push: 0 },
+  fin3: { start: 0, active: 0, rec: 3.2, dmg: 0, range: 99, height: 'mid', hitstun: 0, blockstun: 0, push: 0 },
   // standing
   lp: { start: 0.04, active: 0.06, rec: 0.11, dmg: 4, range: 1.25, height: 'mid', hitstun: 0.32, blockstun: 0.17, push: 1.3, rank: 0 },
   lk: { start: 0.06, active: 0.07, rec: 0.14, dmg: 5, range: 1.45, height: 'mid', hitstun: 0.34, blockstun: 0.18, push: 1.5, rank: 1 },
@@ -63,6 +69,21 @@ export const MV: Record<Move, MoveDef> = {
 export const NORMALS: Move[] = ['lp', 'lk', 'hp', 'hk', 'clp', 'clk', 'chp', 'chk', 'jlp', 'jlk', 'jhp', 'jhk'];
 export const SPECIALS: Special[] = ['fireball', 'upper', 'spin', 'bomb', 'rocket', 'slide', 'teleport', 'super', 'beam'];
 export const SUPERS = new Set<Move>(['super', 'beam']);
+export const FINISHERS = new Set<Move>(['fin1', 'fin2', 'fin3']);
+
+/**
+ * The finisher a button press makes after its stick combination (only read while the loser is
+ * dazed after the match-winning K.O.). Directions are relative to facing.
+ */
+export const FINISHER_LIST: { id: Finisher; name: string; input: string; seq: number[]; btn: Btn }[] = [
+  { id: 'fin1', name: 'DRAGON INFERNO', input: '← → ← + HP', seq: [4, 6, 4], btn: 'hp' },
+  { id: 'fin2', name: 'SKY SHATTER', input: '↓ ↑ + HK', seq: [2, 8], btn: 'hk' },
+  { id: 'fin3', name: 'THUNDER CRUSH', input: '→ → ↓ + LP', seq: [6, 6, 2], btn: 'lp' },
+];
+export function readFinisher(hist: { n: number; t: number }[], now: number, btn: Btn): Finisher | null {
+  for (const f of FINISHER_LIST) if (btn === f.btn && motionSeen(hist, now, f.seq, 1.2)) return f.id;
+  return null;
+}
 export const isNormal = (m: Move) => MV[m].rank !== undefined;
 
 /** Per-string limits the chain rules read (reset when a new string starts from neutral). */
@@ -72,6 +93,8 @@ export interface ChainState {
   loops: number;
   /** special → special cancels used this string (max 1) */
   sc: number;
+  /** COMBO MODE seconds left (> 0: everything chains into everything) */
+  cm?: number;
 }
 
 /**
@@ -85,7 +108,9 @@ export interface ChainState {
 export function canChain(from: Move, to: Move, cs: ChainState) {
   const a = MV[from];
   const b = MV[to];
-  if (from === 'rev' || from === 'throw' || SUPERS.has(from)) return false;
+  if (from === 'rev' || from === 'throw' || SUPERS.has(from) || FINISHERS.has(from) || FINISHERS.has(to)) return false;
+  // COMBO MODE: any button into any button (repeats too), any special into any special or super
+  if ((cs.cm ?? 0) > 0) return to !== 'throw' && to !== 'rev' && !!a.air === !!b.air;
   if (a.special) return SUPERS.has(to) || (!!b.special && to !== from && cs.sc < 1 && from !== 'bomb');
   if (b.special) return !a.air;
   if (!isNormal(to) || !!a.air !== !!b.air) return false;
@@ -155,7 +180,11 @@ export const COMMANDS: { name: string; input: string; note: string }[] = [
   { name: 'Rocket Fist', input: '← → + HP', note: 'Dashing knockdown' },
   { name: 'Shadow Step', input: '↓ ← + P', note: 'Teleport behind him + strike' },
   { name: 'Slide Kick', input: '↓ → + K', note: 'Low, travels, knockdown' },
-  { name: 'Throw', input: 'LP + LK (close)', note: 'Beats blocking' },
+  { name: 'Throw', input: 'LP + LK (close) · or THROW', note: 'Beats blocking' },
+  { name: 'COMBO MODE', input: 'Launcher / heavy counter-hit · or COMBO (½ meter)', note: 'Every button chains · stack them!' },
+  { name: 'FINISHER: Dragon Inferno', input: '← → ← + HP', note: 'When he’s dazed after the last K.O.' },
+  { name: 'FINISHER: Sky Shatter', input: '↓ ↑ + HK', note: 'When he’s dazed after the last K.O.' },
+  { name: 'FINISHER: Thunder Crush', input: '→ → ↓ + LP', note: 'When he’s dazed after the last K.O.' },
   { name: 'Chains', input: 'LP → LK → HP → HK', note: 'Light to heavy, then a special' },
   { name: 'LOOPS', input: 'HP/HK hit → LP again', note: 'Twice a combo · huge combos' },
   { name: 'SPECIAL CANCEL', input: 'Special → another special', note: 'Once a combo · then super' },

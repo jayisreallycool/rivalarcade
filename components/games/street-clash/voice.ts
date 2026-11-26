@@ -1,249 +1,190 @@
 import { sound } from '@/lib/sound';
 
 /**
- * Street Clash announcer + fighter shouts.
+ * Street Clash announcer + fighter shouts — real recorded voice clips.
  *
- * The voice is the browser's own speech (Web Speech API), tuned low and punchy like an old arcade
- * announcer: "ROUND ONE … THREE, TWO, ONE … FIGHT!", "K.O.!", "PERFECT!", combo calls and special
- * move shouts. Under the big calls a synthesised "arcade sting" (bass thump + noise crack) plays so
- * the moment lands even on devices with no speech voices. Respects the game's mute + SFX volume.
+ * The lines live in /public/sfx/clash/*.mp3: an energetic announcer ("ROUND ONE!", "THREE · TWO ·
+ * ONE · FIGHT!", "K.O.!", "PERFECT!", "COMBO MODE!", "FINISH IT!", combo ranks…) and fighter shouts
+ * ("Dragon… BEAM!", "Energy bomb!"), mastered loud with an arena echo. They're decoded once into
+ * Web Audio buffers when the fight opens, so they play instantly and in sync, phones included.
  *
- * Priority: high lines (round calls, FIGHT, K.O.) cut off whatever is being said; low lines (shouts,
- * combo words) are dropped if something is already playing, so the voice never lags behind the fight.
+ * Two channels: the ANNOUNCER (big calls cut each other off; small calls are skipped while a big
+ * one is talking, so it never lags behind the fight) and the FIGHTERS (shouts; player 2's voice is
+ * pitched a little lower). A bass sting lands under the biggest calls. Respects mute + SFX volume.
+ * If a clip can't load, the browser's speech voice reads that line instead.
  */
 
-type Pri = 'high' | 'low';
+const ANNOUNCER = [
+  'round1', 'round2', 'round3', 'round4', 'round5', 'final', 'tiebreak', 'three', 'two', 'one', 'fight',
+  'ko', 'perfect', 'time', 'draw', 'youwin', 'youlose', 'winner', 'next',
+  'nice', 'great', 'awesome', 'incredible', 'unstoppable', 'legendary', 'godlike', 'double', 'triple', 'streak',
+  'counter', 'parry', 'breaker', 'reversal', 'dizzy', 'wall', 'first', 'combomode', 'finish', 'finisher', 'excellent',
+] as const;
+const SHOUTS = ['beamcharge', 'beamfire', 'rush', 'bomb', 'fireball', 'upper', 'spin', 'rocket', 'teleport', 'slide', 'cmshout', 'finshout'] as const;
+const CLIPS: readonly string[] = [...ANNOUNCER, ...SHOUTS];
+
+/** Big calls cut off whatever the announcer is saying. */
+const BIG = new Set<string>(['round1', 'round2', 'round3', 'round4', 'round5', 'final', 'tiebreak', 'three', 'two', 'one', 'fight', 'ko', 'perfect', 'time', 'draw', 'youwin', 'youlose', 'winner', 'next', 'combomode', 'finish', 'finisher', 'breaker']);
+const STING = new Set<string>(['fight', 'ko', 'finish', 'finisher', 'combomode', 'beamfire', 'final']);
+const SAY: Record<string, string> = { round1: 'Round one', round2: 'Round two', round3: 'Round three', round4: 'Round four', round5: 'Round five', final: 'Final round', tiebreak: 'Tie breaker', ko: 'K.O.', youwin: 'You win', youlose: 'You lose', next: 'Here comes a new challenger', combomode: 'Combo mode', finish: 'Finish it', finisher: 'Obliterated', beamcharge: 'Dragon', beamfire: 'Beam', cmshout: "Let's go", finshout: "It's over" };
+const RANK: Record<string, string> = { 'NICE!': 'nice', 'GREAT!': 'great', 'AWESOME!': 'awesome', 'INCREDIBLE!': 'incredible', 'UNSTOPPABLE!': 'unstoppable', 'LEGENDARY!': 'legendary', 'GODLIKE!!': 'godlike', 'Double combo': 'double', 'Triple combo': 'triple', 'Combo streak': 'streak' };
+const SHOUT_SET = new Set<string>(SHOUTS);
 
 let ctx: AudioContext | null = null;
-let voice: SpeechSynthesisVoice | null = null;
-let picked = false;
-let lastLow = 0;
-
-const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null);
-
-function pickVoice() {
-  const s = synth();
-  if (!s) return;
-  const vs = s.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('en'));
-  if (!vs.length) return;
-  picked = true;
-  // a deep, male-sounding English voice where there is one
-  const pref = [/daniel/i, /google uk english male/i, /\bfred\b/i, /\balex\b/i, /\baaron\b/i, /\barthur\b/i, /\bmale\b/i, /david/i, /guy/i, /ryan/i, /george/i];
-  for (const re of pref) {
-    const v = vs.find((x) => re.test(x.name));
-    if (v) {
-      voice = v;
-      return;
-    }
-  }
-  voice = vs[0];
-}
-if (typeof window !== 'undefined') synth()?.addEventListener?.('voiceschanged', pickVoice);
+let master: GainNode | null = null;
+const buf = new Map<string, AudioBuffer>();
+let loading: Promise<void> | null = null;
+let annSrc: AudioBufferSourceNode | null = null;
+let annBig = false;
+let annEnd = 0;
+let shoutEnd = 0;
 
 function audio() {
   if (ctx || typeof window === 'undefined') return ctx;
   try {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     ctx = new AC();
+    master = ctx.createGain();
+    master.connect(ctx.destination);
   } catch {
     ctx = null;
   }
   return ctx;
 }
 
-/** Bass thump + noise crack under the big calls (pure Web Audio — works with no speech voice). */
+/** Fetch + decode every clip (~700 KB). Safe to call more than once. */
+export function loadVoice() {
+  if (loading) return loading;
+  const c = audio();
+  if (!c) return Promise.resolve();
+  loading = Promise.all(
+    CLIPS.map(async (id) => {
+      try {
+        const r = await fetch(`/sfx/clash/${id}.mp3`);
+        if (!r.ok) return;
+        const ab = await r.arrayBuffer();
+        buf.set(id, await new Promise<AudioBuffer>((res, rej) => c.decodeAudioData(ab, res, rej)));
+      } catch {
+        /* that line falls back to speech */
+      }
+    }),
+  ).then(() => {});
+  return loading;
+}
+
+/** Bass thump under the biggest calls. */
 function sting(power: number) {
   const c = audio();
-  if (!c || !sound.enabled) return;
-  if (c.state === 'suspended') c.resume().catch(() => {});
+  if (!c || !master) return;
   const t = c.currentTime;
-  const vol = 0.5 * sound.volume.sfx * power;
   const o = c.createOscillator();
   const g = c.createGain();
   o.type = 'sawtooth';
-  o.frequency.setValueAtTime(140, t);
-  o.frequency.exponentialRampToValueAtTime(42, t + 0.35);
-  g.gain.setValueAtTime(vol, t);
+  o.frequency.setValueAtTime(130, t);
+  o.frequency.exponentialRampToValueAtTime(40, t + 0.35);
+  g.gain.setValueAtTime(0.4 * power, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
   const lp = c.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.value = 900;
-  o.connect(lp).connect(g).connect(c.destination);
+  lp.frequency.value = 800;
+  o.connect(lp).connect(g).connect(master);
   o.start(t);
   o.stop(t + 0.5);
-  const len = Math.floor(c.sampleRate * 0.25);
-  const buf = c.createBuffer(1, len, c.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
-  const n = c.createBufferSource();
-  n.buffer = buf;
-  const bp = c.createBiquadFilter();
-  bp.type = 'bandpass';
-  bp.frequency.value = 2200;
-  bp.Q.value = 0.8;
-  const ng = c.createGain();
-  ng.gain.value = vol * 0.6;
-  n.connect(bp).connect(ng).connect(c.destination);
-  n.start(t);
 }
 
-function say(text: string, pri: Pri, opts: { pitch?: number; rate?: number; vol?: number } = {}) {
-  const s = synth();
-  if (!s || !sound.enabled || sound.volume.sfx <= 0) return;
-  if (!picked) pickVoice();
-  const now = performance.now();
-  if (pri === 'low') {
-    if (s.speaking || s.pending || now - lastLow < 450) return;
-    lastLow = now;
-  } else s.cancel();
+function speak(text: string, big: boolean) {
+  const s = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
+  if (!s) return;
+  if (big) s.cancel();
+  else if (s.speaking) return;
   try {
     const u = new SpeechSynthesisUtterance(text);
-    if (voice) u.voice = voice;
-    u.lang = voice?.lang ?? 'en-US';
-    u.pitch = opts.pitch ?? 0.35;
-    u.rate = opts.rate ?? 1.0;
-    u.volume = Math.min(1, (opts.vol ?? 1) * sound.volume.sfx);
+    u.pitch = 0.6;
+    u.rate = 1.05;
+    u.volume = Math.min(1, sound.volume.sfx);
     s.speak(u);
   } catch {}
 }
 
-const NUM = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-
-export type VoLine =
-  | 'round1' | 'round2' | 'round3' | 'round4' | 'round5' | 'final' | 'tiebreak'
-  | 'three' | 'two' | 'one' | 'fight'
-  | 'ko' | 'perfect' | 'time' | 'draw' | 'youwin' | 'youlose' | 'winner' | 'next'
-  | 'beamcharge' | 'beamfire' | 'rush' | 'bomb' | 'fireball' | 'upper' | 'spin' | 'rocket' | 'teleport' | 'slide'
-  | 'counter' | 'parry' | 'breaker' | 'reversal' | 'dizzy' | 'wall' | 'first'
-  | `combo:${string}`;
-
-/** Speak one line by id (ids travel in live-fight events, so both screens hear the same call). */
-export function vo(line: VoLine | string) {
-  if (line.startsWith('combo:')) {
-    say(line.slice(6).replace(/!/g, ''), 'low', { pitch: 0.5, rate: 1.05 });
+function play(id: string, opts: { shout?: boolean; rate?: number } = {}) {
+  if (!sound.enabled || sound.volume.sfx <= 0) return;
+  const c = audio();
+  if (!c || !master) return;
+  if (c.state === 'suspended') c.resume().catch(() => {});
+  const b = buf.get(id);
+  const big = BIG.has(id);
+  if (!b) {
+    if (!opts.shout) speak(SAY[id] ?? id, big);
     return;
   }
-  if (line.startsWith('round')) {
-    const n = Number(line.slice(5));
-    say(`Round ${NUM[n] ?? n}`, 'high', { rate: 0.85 });
-    sting(0.7);
-    return;
+  const now = c.currentTime;
+  if (opts.shout) {
+    if (now < shoutEnd - 0.15) return; // don't stack shouts
+  } else if (big) {
+    try {
+      annSrc?.stop();
+    } catch {}
+  } else if (now < annEnd - (annBig ? 0 : 0.2)) return; // something's still being called
+  master.gain.value = Math.min(1.4, sound.volume.sfx * 1.25);
+  const rate = opts.rate ?? 1;
+  const src = c.createBufferSource();
+  src.buffer = b;
+  src.playbackRate.value = rate;
+  src.connect(master);
+  src.start();
+  const end = now + b.duration / rate;
+  if (opts.shout) shoutEnd = end;
+  else {
+    annSrc = src;
+    annBig = big;
+    annEnd = end;
   }
-  switch (line) {
-    case 'final':
-      say('Final round', 'high', { rate: 0.8 });
-      sting(0.8);
-      return;
-    case 'tiebreak':
-      say('Tie breaker', 'high', { rate: 0.85 });
-      sting(0.8);
-      return;
-    case 'three':
-    case 'two':
-    case 'one':
-      say(line, 'high', { rate: 1.1, pitch: 0.4 });
-      return;
-    case 'fight':
-      say('Fight!', 'high', { rate: 1.0, pitch: 0.2 });
-      sting(1);
-      return;
-    case 'ko':
-      say('K. O.', 'high', { rate: 0.6, pitch: 0.2 });
-      sting(1.2);
-      return;
-    case 'perfect':
-      say('Perfect!', 'high', { rate: 0.85, pitch: 0.4 });
-      return;
-    case 'time':
-      say('Time!', 'high', { rate: 0.9 });
-      return;
-    case 'draw':
-      say('Draw game', 'high', { rate: 0.9 });
-      return;
-    case 'youwin':
-      say('You win!', 'high', { rate: 0.9, pitch: 0.35 });
-      return;
-    case 'youlose':
-      say('You lose', 'high', { rate: 0.85, pitch: 0.3 });
-      return;
-    case 'winner':
-      say('Winner!', 'high', { rate: 0.9 });
-      return;
-    case 'next':
-      say('Here comes a new challenger!', 'high', { rate: 1.05, pitch: 0.45 });
-      return;
-    // fighter shouts — higher pitch, quick
-    case 'beamcharge':
-      say('Dragon...', 'high', { rate: 0.55, pitch: 0.9 });
-      return;
-    case 'beamfire':
-      say('BEAM!', 'high', { rate: 0.9, pitch: 1.0, vol: 1 });
-      sting(1.1);
-      return;
-    case 'rush':
-      say('Rush storm!', 'high', { rate: 1.1, pitch: 0.95 });
-      sting(0.9);
-      return;
-    case 'bomb':
-      say('Energy bomb!', 'low', { rate: 1.25, pitch: 1.0 });
-      return;
-    case 'fireball':
-      say('Hah!', 'low', { rate: 1.3, pitch: 1.1 });
-      return;
-    case 'upper':
-      say('Haiyah!', 'low', { rate: 1.3, pitch: 1.1 });
-      return;
-    case 'spin':
-      say('Hyaaa!', 'low', { rate: 1.3, pitch: 1.2 });
-      return;
-    case 'rocket':
-      say('Rocket!', 'low', { rate: 1.3, pitch: 1.0 });
-      return;
-    case 'teleport':
-      say('Behind you', 'low', { rate: 1.3, pitch: 0.8 });
-      return;
-    case 'slide':
-      say('Hut!', 'low', { rate: 1.3, pitch: 1.1 });
-      return;
-    case 'counter':
-      say('Counter!', 'low', { pitch: 0.45 });
-      return;
-    case 'parry':
-      say('Parry!', 'low', { pitch: 0.5 });
-      return;
-    case 'breaker':
-      say('Breaker!', 'high', { pitch: 0.4 });
-      return;
-    case 'reversal':
-      say('Reversal!', 'low', { pitch: 0.45 });
-      return;
-    case 'dizzy':
-      say('Dizzy!', 'low', { pitch: 0.6 });
-      return;
-    case 'wall':
-      say('Wall bounce!', 'low', { pitch: 0.5, rate: 1.1 });
-      return;
-    case 'first':
-      say('First attack', 'low', { pitch: 0.45 });
-      return;
-  }
+  if (STING.has(id)) sting(id === 'ko' || id === 'finisher' ? 1.2 : 0.9);
 }
 
-/** Call from a tap (start button): iOS only lets speech and audio start inside a user gesture. */
-export function primeVoice() {
-  const s = synth();
-  if (s && sound.enabled) {
-    if (!picked) pickVoice();
-    try {
-      const u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0;
-      s.speak(u);
-    } catch {}
+/**
+ * Play one line by id (ids travel in live-fight events, so both screens hear the same call).
+ * Fighter shouts can name the fighter: `shout:1:bomb` is player 2's voice.
+ */
+export function vo(line: string) {
+  if (line.startsWith('combo:')) {
+    const id = RANK[line.slice(6)];
+    if (id) play(id);
+    return;
   }
+  if (/^round\d/.test(line)) {
+    play(`round${Math.max(1, Math.min(5, Number(line.slice(5)) || 1))}`);
+    return;
+  }
+  let who = 0;
+  let id = line;
+  if (line.startsWith('shout:')) {
+    const [, w, x] = line.split(':');
+    who = Number(w) || 0;
+    id = x;
+  }
+  if (SHOUT_SET.has(id)) play(id, { shout: true, rate: who === 1 ? 0.9 : 1.03 });
+  else play(id);
+}
+
+/** Call from a tap (start button): phones only start audio inside a user gesture. */
+export function primeVoice() {
   const c = audio();
   if (c?.state === 'suspended') c.resume().catch(() => {});
+  if (c && master) {
+    // a silent blip unlocks iOS audio for the rest of the session
+    const s = c.createBufferSource();
+    s.buffer = c.createBuffer(1, 1, 22050);
+    s.connect(master);
+    s.start();
+  }
+  void loadVoice();
 }
 
 export function stopVoice() {
-  synth()?.cancel();
+  try {
+    annSrc?.stop();
+  } catch {}
+  annEnd = shoutEnd = 0;
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
 }

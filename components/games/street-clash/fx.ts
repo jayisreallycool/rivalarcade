@@ -28,6 +28,12 @@ const WORDS: Record<SfxKind, { jp: string[]; emoji: string }> = {
 };
 
 const CSS = `
+.ra-imp{position:absolute;inset:0;z-index:6;backdrop-filter:invert(1) grayscale(1) contrast(6) brightness(1.2);-webkit-backdrop-filter:invert(1) grayscale(1) contrast(6) brightness(1.2);animation:ra-imp var(--ms) steps(1) forwards}
+@keyframes ra-imp{0%{backdrop-filter:invert(1) grayscale(1) contrast(6) brightness(1.2)}50%{backdrop-filter:grayscale(1) contrast(7) brightness(.9)}100%{backdrop-filter:none;opacity:0}}
+.ra-impf{position:absolute;inset:0;z-index:5;background:radial-gradient(circle,#fff 0%,#fff8 35%,transparent 75%);mix-blend-mode:screen;animation:ra-impf .4s ease-out forwards}
+@keyframes ra-impf{from{transform:scale(.8)}to{opacity:0;transform:scale(1.3)}}
+.ra-spd{position:absolute;inset:-25%;z-index:1;background:repeating-conic-gradient(from 0deg at 50% 50%,#fff0 0deg 2.2deg,#ffffff38 2.2deg 2.8deg,#fff0 2.8deg 6deg);mask:radial-gradient(circle,transparent 34%,#000 70%);-webkit-mask:radial-gradient(circle,transparent 34%,#000 70%);animation:ra-spd .55s ease-out forwards}
+@keyframes ra-spd{0%{transform:scale(1.35) rotate(0)}100%{transform:scale(1) rotate(4deg);opacity:0}}
 .ra-ann{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);text-align:center;white-space:nowrap;font-family:'Lilita One','Arial Black',system-ui,sans-serif;font-style:italic;line-height:.9;animation:ra-ann var(--dur) cubic-bezier(.2,.9,.25,1) forwards;will-change:transform,opacity;z-index:3}
 .ra-ann .t{display:block;font-size:var(--fs);letter-spacing:2px;background:var(--fill);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:calc(var(--fs)*.055) #120612;paint-order:stroke fill;filter:drop-shadow(0 calc(var(--fs)*.06) 0 #000) drop-shadow(0 0 18px var(--glow))}
 .ra-ann .s{display:block;margin-top:6px;font-size:calc(var(--fs)*.24);color:#fff;-webkit-text-stroke:1px #000;text-shadow:2px 2px 0 #000;letter-spacing:4px}
@@ -116,6 +122,10 @@ export interface SfxLayer {
   cutIn(name: string, jp: string, side: 0 | 1, who: string, color?: string): void;
   /** Old-school VS splash between fighters. */
   versus(a: string, b: string, sub: string): void;
+  /** Anime IMPACT FRAME: a split-second of inverted, high-contrast black & white, then a flash. */
+  impact(power: number): void;
+  /** Speed lines rushing in from the screen edges (dashes, power-ups, beams). */
+  speed(power: number): void;
   clear(): void;
 }
 
@@ -203,6 +213,25 @@ export function createSfxLayer(host: HTMLElement): SfxLayer {
       wrap.append(speed, el);
       layer.appendChild(wrap);
       setTimeout(() => wrap.remove(), 1300);
+    },
+    impact(power) {
+      const inv = document.createElement('div');
+      inv.className = 'ra-imp';
+      inv.style.setProperty('--ms', `${Math.round(60 + power * 50)}ms`);
+      const fl = document.createElement('div');
+      fl.className = 'ra-impf';
+      fl.style.opacity = String(0.35 + power * 0.45);
+      layer.append(inv, fl);
+      setTimeout(() => inv.remove(), 140 + power * 60);
+      setTimeout(() => fl.remove(), 420);
+    },
+    speed(power) {
+      for (const el of layer.querySelectorAll('.ra-spd')) el.remove();
+      const el = document.createElement('div');
+      el.className = 'ra-spd';
+      el.style.opacity = String(Math.min(1, 0.4 + power * 0.6));
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 560);
     },
     versus(a, b, sub) {
       const el = document.createElement('div');

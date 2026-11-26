@@ -12,10 +12,10 @@ import { mulberry32, randomSeed } from '@/lib/rng';
 import { award, popStyle, ScoreBook } from '@/lib/scoring';
 import GameShell, { MatchExtrasContext, PopupApi, useSwipe } from './GameShell';
 import { Hand, Flame, Zap, Swords } from 'lucide-react';
-import { MV, SUPERS, canChain, comboRank, normalFor, numpad, readSpecial, COMMANDS, FOES, STYLES, foeName, type Btn, type Move, type Press, type Special, type Style } from './street-clash/moves';
+import { MV, SUPERS, FINISHERS, FINISHER_LIST, canChain, comboRank, normalFor, numpad, readFinisher, readSpecial, COMMANDS, FOES, STYLES, foeName, type Btn, type Finisher, type Move, type Press, type Special, type Style } from './street-clash/moves';
 import { buildStages, STAGE_POOL, STAGE_IDS, STAGE_NAMES, type StageId } from './street-clash/stages';
 import { createSfxLayer, type AnnTone, type SfxKind, type SfxLayer } from './street-clash/fx';
-import { primeVoice, stopVoice, vo } from './street-clash/voice';
+import { loadVoice, primeVoice, stopVoice, vo } from './street-clash/voice';
 import { VersusLink, type LinkState } from './street-clash/net';
 
 /**
@@ -40,8 +40,13 @@ import { VersusLink, type LinkState } from './street-clash/net';
 const HALF = 4.6;
 const MAX_SEP = 3.2;
 const ROUND_S = 35;
-const GRAV = 28;
-const GAME_SPEED = 1.15; // a touch faster than real time — snappier fights
+const GRAV = 33; // snappier jumps: same height, less float
+// TURBO: the whole fight runs faster than real time (toggle in the HUD; saved per device)
+const SPEEDS = { normal: 1.15, turbo: 1.42 } as const;
+type SpeedMode = keyof typeof SPEEDS;
+const CM_S = 3.6; // COMBO MODE length (fight seconds)
+const CM_COST = 50; // meter for the COMBO button
+const FIN_WINDOW = 5; // s the winner has to enter a finisher on the dazed loser
 /** Every normal steps forward into the strike (metres covered by the end of the active frames). */
 const LUNGE: Partial<Record<Move, number>> = { lp: 0.22, lk: 0.3, hp: 0.45, hk: 0.55, clp: 0.12, clk: 0.25, chp: 0.3, chk: 0.4, rev: 0.6, throw: 0.15 };
 const KICKS = new Set<Move>(['lk', 'hk', 'clk', 'chk', 'jlk', 'jhk']);
@@ -59,11 +64,13 @@ const RUSH_HITS = [0.08, 0.2, 0.32, 0.44, 0.56, 0.68];
 const RUSH_FINAL = 0.9;
 const MATCH_WIN = 100;
 
-type St = 'intro' | 'stand' | 'crouch' | 'air' | 'dash' | 'attack' | 'hitstun' | 'blockstun' | 'down' | 'rise' | 'throwing' | 'thrown' | 'rush' | 'rushed' | 'ko' | 'win' | 'dizzy';
-const STS: St[] = ['intro', 'stand', 'crouch', 'air', 'dash', 'attack', 'hitstun', 'blockstun', 'down', 'rise', 'throwing', 'thrown', 'rush', 'rushed', 'ko', 'win', 'dizzy'];
+type St = 'intro' | 'stand' | 'crouch' | 'air' | 'dash' | 'attack' | 'hitstun' | 'blockstun' | 'down' | 'rise' | 'throwing' | 'thrown' | 'rush' | 'rushed' | 'ko' | 'win' | 'dizzy' | 'trance' | 'gone';
+const STS: St[] = ['intro', 'stand', 'crouch', 'air', 'dash', 'attack', 'hitstun', 'blockstun', 'down', 'rise', 'throwing', 'thrown', 'rush', 'rushed', 'ko', 'win', 'dizzy', 'trance', 'gone'];
 const MOVES = Object.keys(MV) as Move[];
 const PRESSES: (Press | null)[] = [null, 'lp', 'hp', 'lk', 'hk', 'throw'];
-const SPS: (Special | null)[] = [null, 'fireball', 'upper', 'spin', 'bomb', 'rocket', 'slide', 'teleport', 'super', 'beam'];
+/** What a control's `sp` can carry: a special, the COMBO MODE button, or a finisher. */
+type CtrlSp = Special | 'cmode' | Finisher;
+const SPS: (CtrlSp | null)[] = [null, 'fireball', 'upper', 'spin', 'bomb', 'rocket', 'slide', 'teleport', 'super', 'beam', 'cmode', 'fin1', 'fin2', 'fin3'];
 const POSE_KEYS = ['na', 'ni', 'fa', 'fi', 'nl', 'fl', 'tor', 'lean', 'drop', 'nlz', 'flz', 'tw', 'hd', 'ns', 'fs'] as const;
 
 interface Ctrl {
@@ -72,7 +79,7 @@ interface Ctrl {
   guard: boolean;
   press: Press | null;
   n: number; // id of the press (each button press is used once)
-  sp: Special | null;
+  sp: CtrlSp | null;
   motion: boolean;
   bk: boolean; // BLOCK tapped (breaker)
   bkN: number;
@@ -180,6 +187,14 @@ interface Fighter {
   stars: THREE.Group;
   streakM: THREE.Mesh;
   streakMat: THREE.MeshBasicMaterial;
+  /** COMBO MODE seconds left */
+  cm: number;
+  /** button stack: presses queued during COMBO MODE, fired as each hit connects */
+  cmQ: Btn[];
+  cmN: number;
+  cmHits: number;
+  /** walk velocity (eases in and out — no instant starts/stops) */
+  wv: number;
 }
 interface Ball {
   id: number;
@@ -213,7 +228,10 @@ type Ev =
   | ['cut', number, string, string, string]
   | ['vs', string, string, string]
   | ['hs', number, number, number, number]
-  | ['boom', number, number, number];
+  | ['boom', number, number, number]
+  | ['fin', number, number, number] // finisher cinematic: kind 1-3, winner idx, loser idx
+  | ['cm', number, number] // COMBO MODE: fighter idx, on (1) / off (0)
+  | ['cin', number, number, number]; // cinematic: 0 impact (smash zoom + impact frame) / 1 speed lines · x · power 0..1
 
 type CamMode = 'dynamic' | 'free' | 'classic';
 const CAM_MODES: CamMode[] = ['dynamic', 'free', 'classic'];
@@ -248,6 +266,13 @@ const INITIAL_HUD = {
   st0: 0, // combo streak (combos in a row)
   st1: 0,
   ko0: false, // low health (KO badge flashes)
+  cmOn: false, // my COMBO MODE is on
+  cmLeft: 0, // 0..1
+  cmQ: 0, // buttons stacked
+  foeCm: false,
+  meter: 0,
+  fin: false, // the loser is dazed and it's my finisher to do
+  doomed: false, // I'm the dazed one
 };
 
 export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match, onExit }: GameProps) {
@@ -277,7 +302,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
     n: 0,
     lpT: -9,
     lkT: -9,
-    sp: null as Special | null,
+    sp: null as CtrlSp | null,
     spT: -9,
     bkT: -9,
     bkN: 0,
@@ -290,6 +315,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
     dirs: [] as { x: number; y: number; t: number }[],
     // camera: 'dynamic' (3D swings), 'free' (drag to orbit 360°), 'classic' (flat side view)
     cam: 'dynamic' as CamMode,
+    speed: 'turbo' as SpeedMode,
     yaw: 0,
     pitch: 0.06,
     dragYaw: 0,
@@ -308,6 +334,21 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       return 'dynamic';
     }
   });
+  const [speedMode, setSpeedMode] = useState<SpeedMode>(() => {
+    try {
+      return localStorage.getItem('ra.clash.speed') === 'normal' ? 'normal' : 'turbo';
+    } catch {
+      return 'turbo';
+    }
+  });
+  const toggleSpeed = useCallback(() => {
+    const next: SpeedMode = input.current.speed === 'turbo' ? 'normal' : 'turbo';
+    input.current.speed = next;
+    setSpeedMode(next);
+    try {
+      localStorage.setItem('ra.clash.speed', next);
+    } catch {}
+  }, []);
   const [ctlScale, setCtlScale] = useState(() => (typeof window === 'undefined' ? 1 : THREE.MathUtils.clamp(Math.min(window.innerWidth, window.innerHeight) / (window.innerWidth > window.innerHeight ? 440 : 390), 0.8, 1.45)));
   useEffect(() => {
     // controls scale with the screen: small phones, big phones, tablets, desktop, landscape
@@ -595,6 +636,115 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       const starGeo = engine.own(new THREE.OctahedronGeometry(0.07, 0));
       const starMat = engine.own(new THREE.MeshBasicMaterial({ color: 0xfde047, toneMapped: false }));
       const birdMat = engine.own(new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+      // ---- finisher effects: shatter cubes (instanced), a fire pillar, a lightning bolt
+      const SHARDS = 90;
+      const shardGeo = engine.own(new THREE.BoxGeometry(0.13, 0.13, 0.13));
+      const shardMat = engine.own(new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.1, emissive: 0x220a00, emissiveIntensity: 0.6 }));
+      const shards = new THREE.InstancedMesh(shardGeo, shardMat, SHARDS);
+      shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      shards.frustumCulled = false;
+      shards.count = 0;
+      scene.add(shards);
+      const shd = Array.from({ length: SHARDS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), life: 0 }));
+      const shM = new THREE.Matrix4();
+      const shQ = new THREE.Quaternion();
+      const shS = new THREE.Vector3();
+      const shC = new THREE.Color();
+      let shardT = 0;
+      /** The loser breaks apart into blocks in his own colours (cartoon, no gore). */
+      const spawnShatter = (f: Fighter, burn: number) => {
+        const cols = f.mats.map((x) => x.m.color);
+        for (let i = 0; i < SHARDS; i++) {
+          const s2 = shd[i];
+          s2.p.set(f.x + (Math.random() - 0.5) * 0.7, f.y + 0.2 + Math.random() * 2.1, (Math.random() - 0.5) * 0.5);
+          const up = f.y > 1.5 ? 0 : 3;
+          s2.v.set((Math.random() - 0.5) * 7, up + Math.random() * 6, (Math.random() - 0.5) * 5);
+          s2.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+          s2.w.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+          s2.life = 2.4 + Math.random() * 0.8;
+          shC.copy(cols[i % Math.max(1, cols.length)] ?? shC.set(0xffffff));
+          if (burn > 0) shC.lerp(new THREE.Color(burn === 1 ? 0x1c1917 : 0xe0f2fe), 0.35 + Math.random() * 0.4);
+          shards.setColorAt(i, shC);
+        }
+        if (shards.instanceColor) shards.instanceColor.needsUpdate = true;
+        shards.count = SHARDS;
+        shardT = 3.4;
+      };
+      const stepShards = (dt: number) => {
+        if (shardT <= 0) return;
+        shardT -= dt;
+        for (let i = 0; i < SHARDS; i++) {
+          const s2 = shd[i];
+          s2.life -= dt;
+          s2.v.y -= 18 * dt;
+          s2.p.addScaledVector(s2.v, dt);
+          if (s2.p.y < 0.07) {
+            s2.p.y = 0.07;
+            s2.v.y *= -0.35;
+            s2.v.x *= 0.7;
+            s2.v.z *= 0.7;
+            s2.w.multiplyScalar(0.8);
+          }
+          s2.r.x += s2.w.x * dt;
+          s2.r.y += s2.w.y * dt;
+          s2.r.z += s2.w.z * dt;
+          shQ.setFromEuler(s2.r);
+          shS.setScalar(Math.max(0, Math.min(1, s2.life)));
+          shM.compose(s2.p, shQ, shS);
+          shards.setMatrixAt(i, shM);
+        }
+        shards.instanceMatrix.needsUpdate = true;
+        if (shardT <= 0) shards.count = 0;
+      };
+      const pillarGeo = engine.own(new THREE.CylinderGeometry(1, 1.3, 1, 24, 1, true));
+      pillarGeo.translate(0, 0.5, 0);
+      const pillar = new THREE.Group();
+      const pillarOuter = new THREE.Mesh(pillarGeo, engine.own(new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+      const pillarInner = new THREE.Mesh(pillarGeo, engine.own(new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+      pillar.add(pillarOuter, pillarInner);
+      pillar.visible = false;
+      scene.add(pillar);
+      const boltMat = engine.own(new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const boltGeo = engine.own(new THREE.BoxGeometry(0.09, 1, 0.09));
+      boltGeo.translate(0, 0.5, 0);
+      const bolt = new THREE.Group();
+      const boltSegs = Array.from({ length: 9 }, () => {
+        const m = new THREE.Mesh(boltGeo, boltMat);
+        bolt.add(m);
+        return m;
+      });
+      const boltGlow = new THREE.Sprite(glowMat(0x93c5fd));
+      boltGlow.scale.setScalar(3);
+      bolt.add(boltGlow);
+      bolt.visible = false;
+      scene.add(bolt);
+      const bA = new THREE.Vector3();
+      const bB = new THREE.Vector3();
+      /** A jagged bolt from the sky down to (x, y). */
+      const drawBolt = (x: number, y: number) => {
+        bolt.visible = true;
+        let px = x + (Math.random() - 0.5) * 1.5;
+        let py = 11;
+        for (let i = 0; i < boltSegs.length; i++) {
+          const k = (i + 1) / boltSegs.length;
+          const nx = i === boltSegs.length - 1 ? x : x + (Math.random() - 0.5) * 1.2 * (1 - k);
+          const ny = 11 - (11 - y) * k;
+          bA.set(px, py, 0.4);
+          bB.set(nx, ny, 0.4);
+          const seg = boltSegs[i];
+          seg.position.copy(bB);
+          dirV2.subVectors(bA, bB);
+          const len = dirV2.length();
+          seg.quaternion.setFromUnitVectors(upV2, dirV2.divideScalar(len || 1));
+          seg.scale.set(1.4 - k * 0.6, len, 1.4 - k * 0.6);
+          px = nx;
+          py = ny;
+        }
+        boltGlow.position.set(x, y, 0.5);
+      };
+      const upV2 = new THREE.Vector3(0, 1, 0);
+      const dirV2 = new THREE.Vector3();
+
       const explosion = (x: number, y: number, color: number) => {
         particles.emit(pv.set(x, y, 0.3), color, { count: 46, speed: 7, life: 0.6, gravity: 2 });
         particles.emit(pv.set(x, y, 0.3), 0xffffff, { count: 18, speed: 9, life: 0.35, gravity: 0 });
@@ -715,6 +865,28 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           case 'boom':
             explosion(e[1], e[2], e[3]);
             break;
+          case 'fin': {
+            const nm = FINISHER_LIST[e[1] - 1]?.name ?? 'FINISHER';
+            sfx?.cutIn(nm, e[1] === 1 ? '龍炎' : e[1] === 2 ? '天砕' : '雷撃', e[2] as 0 | 1, F[e[2]]?.name ?? '', '#b91c1c');
+            if (isHost) {
+              focus = F[e[3]] ?? null;
+              focusT = 2.8;
+            }
+            break;
+          }
+          case 'cm':
+            if (e[2]) fire(['ring', F[e[1]].x, 1.3, 0xe879f9, 8]);
+            break;
+          case 'cin':
+            if (e[1] === 0) {
+              // SMASH: the camera lunges at the hit and rolls; big ones get an anime impact frame
+              camPunch = Math.max(camPunch, e[3]);
+              camPunchX = e[2];
+              camRoll = (Math.random() < 0.5 ? -1 : 1) * 0.07 * e[3];
+              if (e[3] >= 0.6) sfx?.impact(e[3]);
+              if (e[3] >= 0.45) sfx?.speed(e[3] * 0.7);
+            } else sfx?.speed(e[3]);
+            break;
         }
       };
       const fire = (e: Ev) => {
@@ -808,6 +980,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           hitT: 0, hits: 0, motion: false, stun: 0, lowHit: false, invul: 0, guard: false, crouchHold: false, combo: 0, comboBy: null, dashDir: 0, airUsed: 0, jabs: 0, juggle: 0, parryAt: -9,
           prevToward: false, usedN: -1, usedBk: -1, spinA: 0, justStarted: false, roundDamage: 0, tx: 0, ty: 0, jumps: 0, airDash: 0, prevUp: false, usedDash: -1, squash: 0, flash: 0, swooshed: false, prevSt: 'intro', mats, blob, holder, inst, pose: { ...STANCE[style].p }, wind, aura,
           style, walkPh: 0, lastX: 0, loops: 0, sc: 0, streak: 0, streakT: -99, rankHit: 0, stunG: 0, stunCool: 0, dizzyT: 0, wallB: 0, beamTick: 0, beamHits: 0, hands, beam, beamCore, beamOuter, beamTip, beamRoot, orb, stars, streakM, streakMat,
+          cm: 0, cmQ: [], cmN: -1, cmHits: 0, wv: 0,
         };
       };
       const foeConfigFor = (i: number): AvatarConfig => ({ ...stableAvatar, eyewearId: 'none', backId: 'none', trailId: 'none', expression: 'fierce', ...FOES[i % FOES.length].cfg }) as AvatarConfig;
@@ -853,14 +1026,23 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       let rushN = 0;
       let lastStage: StageId | null = null;
       let firstDone = false; // FIRST ATTACK awarded this round
+      // FINISHER window: after the match-winning K.O. the loser stands dazed and the winner can
+      // enter a finisher combination; if not, he just falls
+      let finWin: Fighter | null = null;
+      let finT = 0;
+      let testFin = false;
       let camYaw = 0;
       let camPitch = 0.066;
       let camMid = 0;
       let camDist = 6;
+      let camPunch = 0; // smash-zoom (decays)
+      let camPunchX = 0;
+      let camRoll = 0;
       let cine: { t: number; dur: number; from: number; sweep: number } | null = null;
       try {
         const saved = localStorage.getItem('ra.clash.cam') as CamMode | null;
         if (saved && CAM_MODES.includes(saved)) input.current.cam = saved;
+        if (localStorage.getItem('ra.clash.speed') === 'normal') input.current.speed = 'normal';
       } catch {}
       let finished = false;
       const balls: Ball[] = [];
@@ -905,6 +1087,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         if (by) {
           by.loops = 0;
           by.sc = 0;
+          if (by.cm > 0) endComboMode(by); // the combo dropped: COMBO MODE ends with it
         }
         if (by && n >= 3) {
           // MULTI-COMBOS: combos landed one after another (without getting hit) build a streak
@@ -946,6 +1129,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         f.t = 0;
         f.connected = false;
         f.fired = false;
+        f.wv = 0;
+        if (c.n) f.cmN = c.n; // the press that started this move isn't stacked again
         f.launched = false;
         f.hits = 0;
         f.hitT = 0;
@@ -968,12 +1153,13 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           fire(['flash', 0.7]);
           // the cut-in: a band sweeps across the screen with the super's name, then vanishes
           fire(['cut', f.idx, beam ? 'DRAGON BEAM' : 'RUSH STORM', beam ? '龍撃波' : '乱舞', f.name]);
-          fire(['vo', beam ? 'beamcharge' : 'rush']);
+          fire(['cin', 1, f.x, 1]);
+          fire(['vo', `shout:${f.idx}:${beam ? 'beamcharge' : 'rush'}`]);
           fire(['hap', f.idx, 'big']);
         } else if (MV[mv].rank !== undefined || mv === 'throw' || mv === 'rocket' || mv === 'rev') snd('whiff');
         else if (mv === 'spin' || mv === 'slide') snd('swish');
         if (MV[mv].special && !SUPERS.has(mv)) {
-          fire(['vo', mv]);
+          fire(['vo', `shout:${f.idx}:${mv}`]);
           if (f.motion) fire(['sfx', f.x, 2.75, 'special', `${SPECIAL_NAME[mv] ?? ''} ${MOTION_LABEL[mv] ?? ''}`.trim(), '技!']);
         }
       };
@@ -982,6 +1168,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       const wanted = (f: Fighter, c: Ctrl, airborne: boolean): Move | null => {
         const o = other(f);
         if (c.n && c.n === f.usedN) return null;
+        if (c.sp === 'cmode' || (c.sp && FINISHERS.has(c.sp))) return null; // handled in step()
         if (c.sp === 'super' || c.sp === 'beam') return f.meter >= 100 && !airborne ? c.sp : null;
         if (c.sp && !airborne) {
           if ((c.sp === 'fireball' || c.sp === 'bomb') && balls.some((b) => b.alive && b.owner === f)) return null;
@@ -1004,7 +1191,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         if (b.shell) scene.remove(b.shell);
       };
       type Act = Move | 'jumpin';
-      const ai = { think: 0.5, plan: [] as { a: Act; str: number }[], guardT: 0, guardLow: false, sawAtk: false, sawJump: false, sawBall: false, moveX: 0, n: 1, broke: false, sawBeam: false, blockBeam: false };
+      const ai = { think: 0.5, plan: [] as { a: Act; str: number }[], guardT: 0, guardLow: false, sawAtk: false, sawJump: false, sawBall: false, moveX: 0, n: 1, broke: false, sawBeam: false, blockBeam: false, finTried: false };
 
       const placeFighters = () => {
         for (const [f, x] of [
@@ -1013,7 +1200,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         ] as const) {
           Object.assign(f, { x, y: 0, tx: x, ty: 0, vx: 0, vy: 0, face: x < 0 ? 1 : -1, hp: 100, trail: 100, trailT: 0, st: 'intro', t: 0, move: null, stun: 0, invul: 0, combo: 0, comboBy: null, roundDamage: 0, airUsed: 0, juggle: 0 });
           f.holder.rotation.set(0, f.face > 0 ? Math.PI / 2 - 0.3 : -Math.PI / 2 + 0.3, 0);
-          Object.assign(f, { stunG: 0, stunCool: 0, dizzyT: 0, wallB: 0, loops: 0, sc: 0, rankHit: 0, streak: 0, streakT: -99, lastX: x });
+          Object.assign(f, { stunG: 0, stunCool: 0, dizzyT: 0, wallB: 0, loops: 0, sc: 0, rankHit: 0, streak: 0, streakT: -99, lastX: x, cm: 0, cmHits: 0, wv: 0 });
+          f.cmQ.length = 0;
           f.aura.visible = false;
           f.wind.visible = false;
           f.beam.visible = false;
@@ -1021,6 +1209,13 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           f.stars.visible = false;
         }
         firstDone = false;
+        finWin = null;
+        finT = 0;
+        // automated tests: one round from the match, foe nearly out (to reach a finisher quickly)
+        if (testFin) {
+          F[0].wins = Math.max(F[0].wins, 1);
+          F[1].hp = 4;
+        }
         for (const b of balls) killBall(b);
         balls.length = 0;
         Object.assign(ai, { think: 0.5, plan: [], guardT: 0, sawAtk: false, sawJump: false, sawBall: false, moveX: 0, broke: false });
@@ -1199,7 +1394,86 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         };
       };
 
+      /** COMBO MODE: everything chains into everything for a few seconds (button stacking). */
+      const startComboMode = (f: Fighter) => {
+        f.cm = CM_S;
+        f.cmQ.length = 0;
+        f.cmHits = 0;
+        f.aura.visible = true;
+        hitStop = Math.max(hitStop, 0.14);
+        fire(['cm', f.idx, 1]);
+        fire(['ann', 'COMBO MODE', 'rank', 'STACK YOUR BUTTONS!']);
+        fire(['cin', 1, f.x, 1]);
+        fire(['vo', 'combomode']);
+        fire(['vo', `shout:${f.idx}:cmshout`]);
+        fire(['flash', 0.45]);
+        fire(['ring', f.x, 1.3, 0xe879f9, 9]);
+        fire(['hap', f.idx, 'big']);
+        snd('power');
+        cheer = Math.max(cheer, 1.5);
+      };
+      const endComboMode = (f: Fighter) => {
+        if (f.cm <= 0 && !f.cmQ.length) return;
+        f.cm = 0;
+        f.cmQ.length = 0;
+        if (!(f.st === 'attack' && f.move && SUPERS.has(f.move))) f.aura.visible = false;
+        fire(['cm', f.idx, 0]);
+        if (f.cmHits >= 3) {
+          fire(['sfx', f.x, 3, 'combo', `COMBO MODE · ${f.cmHits} HITS`, 'コンボ!']);
+          points(f.idx, { 'Combo mode hits': Math.min(20, f.cmHits) }, f.x, 2.8, 'bonus');
+          if (f.cmHits >= 8) fire(['vo', 'excellent']);
+        }
+        f.cmHits = 0;
+      };
+      /** A finisher: the winner's cinematic on the dazed loser (timeline in runMove, visuals in draw). */
+      const startFinisher = (f: Fighter, kind: Finisher) => {
+        const o = other(f);
+        f.st = 'attack';
+        f.move = kind;
+        f.t = 0;
+        f.fired = false;
+        f.vx = 0;
+        f.invul = 99;
+        f.face = facingTo(f, o);
+        finT = 99;
+        endComboMode(f);
+        fire(['fin', Number(kind.slice(3)), f.idx, o.idx]);
+        fire(['vo', `shout:${f.idx}:finshout`]);
+        fire(['flash', 0.6]);
+        snd('power');
+      };
       const ko = (att: Fighter, def: Fighter) => {
+        // the match-winning K.O.: the loser is left dazed — FINISH IT!
+        const deciding = att.wins >= 1 || tiebreak;
+        if (deciding && !finWin && def.st !== 'trance') {
+          endCombo(def);
+          endComboMode(att);
+          def.st = 'trance';
+          def.t = 0;
+          def.vx = 0;
+          def.vy = 0;
+          def.y = 0;
+          def.hp = 0;
+          def.move = null;
+          finWin = att;
+          finT = FIN_WINDOW;
+          slowT = 0.9;
+          timeScale = 0.35;
+          focus = def;
+          focusT = 1.2;
+          fire(['flash', 0.9]);
+          fire(['kick', 0.8]);
+          snd('boom', 1);
+          fire(['ann', 'FINISH IT!', 'ko', 'ENTER A FINISHER']);
+          fire(['cin', 0, def.x, 1]);
+          fire(['vo', 'finish']);
+          cheer = 2.5;
+          return;
+        }
+        koFall(att, def);
+      };
+      const koFall = (att: Fighter, def: Fighter) => {
+        finWin = null;
         def.st = 'ko';
         def.t = 0;
         def.vy = Math.max(def.vy, 6);
@@ -1218,12 +1492,18 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         cheer = 2.5;
         fire(['ann', 'K.O.', 'ko']);
         fire(['vo', 'ko']);
+        fire(['cin', 0, def.x, 1]);
         roundOver(att, true);
       };
 
       // ================= combat =================
       const land = (att: Fighter, def: Fighter, mv: Move, opts: { dmg?: number; final?: boolean; projectile?: boolean } = {}) => {
         const m = MV[mv];
+        // (while he's dazed, ordinary hits just spark: a missed combination doesn't cost the finisher)
+        if (def.st === 'trance' || def.st === 'gone') {
+          spark(def.x, 1.4, 0xfde047, 10, 3);
+          return;
+        }
         const dx = def.x - att.x;
         const facingAtt = Math.sign(-dx) === def.face || Math.abs(dx) < 0.25;
         const fx = def.x - att.face * 0.25;
@@ -1289,7 +1569,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         def.streak = 0; // getting hit breaks your own combo streak
         // supers keep most of their damage however long the combo (they're what the meter is for)
         const baseScale = COMBO_SCALE[Math.min(def.combo - 1, COMBO_SCALE.length - 1)];
-        const scale = SUPERS.has(mv) ? Math.max(0.75, baseScale) : baseScale;
+        const scale = SUPERS.has(mv) ? Math.max(0.75, baseScale) : att.cm > 0 ? Math.max(0.42, baseScale) : baseScale;
         const strMul = m.special && att.str ? 1.25 : 1;
         const dmg = (opts.dmg ?? m.dmg) * scale * (counter ? 1.2 : 1) * aiMul * strMul;
         def.hp = Math.max(0, def.hp - dmg);
@@ -1339,12 +1619,30 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           if (atWall) att.vx = -att.face * m.push * 0.8;
           else def.vx = att.face * m.push;
         }
+        // COMBO MODE: he's held in place (longer stun, little push, floats in the air) while you stack hits
+        if (att.cm > 0) {
+          att.cmHits += 1;
+          if (def.st === 'hitstun') def.stun = Math.max(def.stun, 0.55);
+          def.vx *= 0.3;
+          if (!grounded(def) || def.st === 'down') {
+            def.juggle = Math.max(def.juggle, 2);
+            def.vy = Math.max(def.vy, 3.4);
+          }
+          spark(fx, fy, 0xe879f9, 10, 4);
+        }
         // ---------- effects
         const big = !!m.heavy || !!m.kd || !!opts.final || !!m.launch;
         def.squash = big ? 1 : 0.6;
         def.flash = big ? 0.12 : 0.07;
         const col = mv === 'super' ? 0xc4b5fd : mv === 'beam' ? (att.idx === 0 ? 0x93c5fd : 0xf9a8d4) : mv === 'fireball' ? (att.idx === 0 ? 0x7dd3fc : 0xfdba74) : mv === 'upper' || mv === 'rocket' || mv === 'bomb' ? 0xfb923c : big ? 0xfbbf24 : 0xfde68a;
         fire(['hs', fx, fy, col, big ? 1.7 : 1.05]);
+        // cinematic: heavy, counter, launcher and knock-down hits smash the camera in; supers + long combo enders get an impact frame
+        const smash = opts.final ? 1 : (m.kd || m.launch) && def.combo >= 6 ? 0.85 : counter && big ? 0.7 : m.kd || m.launch ? 0.5 : big ? 0.3 : 0;
+        if (smash && !(mv === 'beam' && !opts.final)) fire(['cin', 0, fx, smash]);
+        if ((m.kd || opts.final) && def.combo >= 6 && isHost) {
+          slowT = 0.45; // slow-motion on a big combo's last hit
+          timeScale = 0.3;
+        }
         spark(fx, fy, col, big ? 28 : 14, big ? 5 : 3.2);
         spark(fx, fy, 0xffffff, big ? 10 : 5, big ? 7 : 4.5);
         fire(['ring', fx, fy, col, big ? 6 : 4]);
@@ -1386,6 +1684,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           ko(att, def);
           return;
         }
+        // COMBO MODE kicks in on its own when a launcher or a heavy counter-hit lands
+        if (att.cm <= 0 && fighting && !opts.projectile && (mv === 'chp' || (counter && (m.rank ?? 0) >= 2))) startComboMode(att);
         // DIZZY: too much damage too fast — he's seeing stars (any hit wakes him; mash to recover)
         if (!wasDizzy && def.stunG >= DIZZY_AT && def.st === 'hitstun' && grounded(def)) {
           endCombo(def);
@@ -1517,6 +1817,38 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         f.justStarted = false;
         f.stunCool -= dt;
         if (f.stunCool <= 0) f.stunG = Math.max(0, f.stunG - 16 * dt);
+        if (f.st === 'trance' || f.st === 'gone') {
+          // dazed loser (or what's left of him): no control
+          f.vx = 0;
+          if (f.st === 'gone') return;
+          f.vy -= GRAV * dt;
+          f.y = Math.max(0, f.y + f.vy * dt);
+          if (f.y <= 0) f.vy = 0;
+          return;
+        }
+        // COMBO MODE: count down, and stack every new button press to fire as each hit lands
+        if (f.cm > 0) {
+          f.cm -= dt;
+          if (c.press && c.press !== 'throw' && c.n && c.n !== f.cmN) {
+            f.cmN = c.n;
+            if (f.cmQ.length < 8) f.cmQ.push(c.press);
+          }
+          if (f.cm <= 0) endComboMode(f);
+        }
+        // COMBO button (half a meter)
+        if (c.sp === 'cmode' && c.n && c.n !== f.usedN) {
+          f.usedN = c.n;
+          if (f.cm <= 0 && f.meter >= CM_COST && fighting && f.st !== 'hitstun' && f.st !== 'down' && f.st !== 'ko') {
+            f.meter -= CM_COST;
+            startComboMode(f);
+          }
+        }
+        // FINISHER: the combination entered on the dazed loser
+        if (c.sp && FINISHERS.has(c.sp as Move) && finWin === f && c.n !== f.usedN && grounded(f) && f.st !== 'attack') {
+          f.usedN = c.n;
+          startFinisher(f, c.sp as Finisher);
+          return;
+        }
         f.crouchHold = c.y < 0;
         const tw = facingTo(f, o);
         f.guard = c.guard || (c.x !== 0 && c.x === -tw);
@@ -1534,8 +1866,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             f.move = null;
             f.jumps = 2;
             f.airUsed = 0;
-            f.vy = 8.4;
-            f.vx = c.x * 3.2;
+            f.vy = 9.3;
+            f.vx = c.x * 3.8;
             snd('jump');
             fire(['ring', f.x, f.y + 0.1, 0xffffff, 3]);
             fire(['puff', f.x, f.y + 0.1, 0xe2e8f0]);
@@ -1628,12 +1960,13 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             }
             break;
           case 'dash':
-            f.x += f.dashDir * (f.dashDir === f.face ? 8.5 : 6.5) * dt;
+            f.x += f.dashDir * (f.dashDir === f.face ? 10.5 : 8) * dt;
             if (!grounded(f)) {
               gravity = f.t > 0.18;
               if (f.t > 0.18) f.st = 'air';
             } else if (f.t > 0.18) f.st = 'stand';
-            if (Math.random() < 0.7) particles.emit(pv.set(f.x - f.dashDir * 0.4, f.y + 1.0, 0.1), 0xffffff, { count: 1, speed: 0.4, life: 0.18, gravity: 0 });
+            // afterimage trail: a streak of ki down the body
+            for (const hy of [0.5, 1.2, 1.9]) particles.emit(pv.set(f.x - f.dashDir * 0.35, f.y + hy, 0.1), f.idx === 0 ? 0x93c5fd : 0xfda4af, { count: 1, speed: 0.3, life: 0.22, gravity: 0 });
             break;
           case 'throwing': {
             gravity = false;
@@ -1676,8 +2009,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             if (c.y > 0) {
               f.st = 'air';
               f.t = 0;
-              f.vy = 9.6;
-              f.vx = c.x * 3.3;
+              f.vy = 10.4;
+              f.vx = c.x * 3.9;
               f.y = 0.01;
               f.airUsed = 0;
               f.jumps = 1;
@@ -1689,12 +2022,17 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             if (f.dashDir) {
               f.st = 'dash';
               f.t = 0;
+              if (f.dashDir === f.face) fire(['cin', 1, f.x, 0.5]);
               fire(['dust', f.x, 8]);
               snd('swish');
               break;
             }
             f.st = c.y < 0 ? 'crouch' : 'stand';
-            if (f.st === 'stand' && !c.guard && c.x) f.x += c.x * (c.x === f.face ? 3.3 : 2.6) * dt;
+            // walking eases in and out (no instant starts and stops) and is quicker than before
+            const wantV = f.st === 'stand' && !c.guard && c.x ? c.x * (c.x === f.face ? 4.4 : 3.4) : 0;
+            f.wv += (wantV - f.wv) * Math.min(1, dt * (wantV ? 16 : 22));
+            if (Math.abs(f.wv) < 0.03) f.wv = 0;
+            f.x += f.wv * dt;
             break;
           }
         }
@@ -1732,11 +2070,82 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         }
       };
 
+      /**
+       * Finisher timeline (host). The visuals are drawn from the winner's move + time on both
+       * screens; the loser's last moment is his state turning to 'gone' (he shatters).
+       *  fin1 DRAGON INFERNO: a pillar of fire, he burns to embers
+       *  fin2 SKY SHATTER: dash in, uppercut him into the sky, he bursts like a firework
+       *  fin3 THUNDER CRUSH: lightning strikes him again and again, he shatters into pieces
+       */
+      const runFinisher = (f: Fighter, o: Fighter, kind: Finisher, t: number, dt: number) => {
+        const goneAt = kind === 'fin1' ? 1.9 : kind === 'fin2' ? 1.8 : 1.7;
+        if (kind === 'fin2') {
+          const tx = o.x - f.face * 0.85;
+          if (t < 0.45) f.x += (tx - f.x) * Math.min(1, dt * 12);
+          if (t > 0.55 && o.st === 'trance') {
+            o.st = 'thrown';
+            o.vx = 0;
+          }
+          if (o.st === 'thrown') {
+            const u = t - 0.55;
+            o.y = u * u * 9 + u * 6;
+            o.x += f.face * 0.4 * dt;
+          }
+          if (t > 0.5 && t < 0.62) fire(['kick', 0.4]);
+        }
+        if ((kind === 'fin1' && t > 0.5 && t < 0.56) || (kind === 'fin3' && ((t > 0.55 && t < 0.6) || (t > 0.95 && t < 1.0) || (t > 1.35 && t < 1.4)))) {
+          fire(['kick', 0.7]);
+          fire(['flash', kind === 'fin3' ? 0.9 : 0.5]);
+          snd(kind === 'fin3' ? 'laser' : 'boom', 1);
+        }
+        if (t >= goneAt && o.st !== 'gone') {
+          o.st = 'gone';
+          o.vy = 0;
+          fire(['cin', 0, o.x, 1]);
+          fire(['boom', o.x, Math.max(1, o.y + 1), kind === 'fin1' ? 0xf97316 : kind === 'fin2' ? 0xfde047 : 0x93c5fd]);
+          fire(['kick', 1]);
+          snd('boom', 1);
+          cheer = 3;
+        }
+        if (t >= goneAt + 0.7 && !f.fired) {
+          f.fired = true;
+          const nm = FINISHER_LIST.find((x) => x.id === kind)?.name ?? 'FINISHER';
+          fire(['ann', 'OBLITERATED!', 'ko', nm]);
+          fire(['vo', 'finisher']);
+          fire(['sfx', o.x, 2.6, 'super', nm, '必殺!!']);
+          points(f.idx, { Finishers: 10 }, o.x, 2.8, 'jackpot');
+          finWin = null;
+          f.invul = 0;
+          roundOver(f, true);
+        }
+        if (t >= goneAt + 1.3) {
+          f.st = 'win';
+          f.t = 0;
+          f.move = null;
+        }
+        return kind !== 'fin2' || t > 0.9;
+      };
+
       /** Runs the current move; returns whether gravity applies. */
       const runMove = (f: Fighter, o: Fighter, c: Ctrl, dt: number) => {
         const mv = f.move!;
         const m = MV[mv];
         const t = f.t;
+        if (FINISHERS.has(mv)) return runFinisher(f, o, mv as Finisher, t, dt);
+        // COMBO MODE: fire the stacked buttons one after another as each hit lands (or once a whiff ends)
+        if (f.cm > 0) {
+          if (grounded(f) && Math.abs(o.x - f.x) > 1.15 && Math.sign(o.x - f.x) === f.face) f.x += f.face * 5 * dt; // stay in range
+          if (f.cmQ.length && !SUPERS.has(mv) && (f.connected ? t >= m.start : t >= m.start + m.active)) {
+            const air = !grounded(f);
+            const nm = normalFor(f.cmQ[0], c.y < 0, air);
+            if (!!MV[nm].air === air) {
+              f.cmQ.shift();
+              start(f, nm, c);
+              return true;
+            }
+            f.cmQ.shift();
+          }
+        }
         // cancels: a move that connected (hit or block) goes straight into the next one
         const next = wanted(f, c, !grounded(f));
         if (next && f.connected && canChain(mv, next, f) && t >= m.start) {
@@ -1747,7 +2156,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         if (mv === 'chp' && f.connected && c.y > 0 && t >= m.start + 0.04) {
           f.st = 'air';
           f.t = 0;
-          f.vy = 12.4;
+          f.vy = 13.6;
           f.vx = f.face * 1.8;
           f.y = 0.01;
           f.airUsed = 0;
@@ -1878,7 +2287,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
               f.fired = true;
               f.beamTick = 0;
               f.beamHits = 0;
-              fire(['vo', 'beamfire']);
+              fire(['vo', `shout:${f.idx}:beamfire`]);
+              fire(['cin', 0, f.x + f.face * 2, 0.75]);
               snd('laser');
               snd('boom', 1);
               fire(['flash', 0.9]);
@@ -2005,6 +2415,37 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       const aiCtrl = (f: Fighter, dt: number): Ctrl => {
         const c: Ctrl = { ...NO_CTRL };
         if (!fighting || f.st === 'ko' || f.st === 'win') return c;
+        if (f.st === 'trance' || f.st === 'gone') return c;
+        // he won the match: usually finishes you off
+        if (finWin === f && F[0].st === 'trance') {
+          if (F[0].t > 0.9 && !ai.finTried) {
+            ai.finTried = true;
+            if (rng() < 0.75) {
+              ai.n += 1;
+              c.n = ai.n;
+              c.press = 'hp';
+              c.sp = (['fin1', 'fin2', 'fin3'] as const)[Math.floor(rng() * 3)];
+            }
+          }
+          return c;
+        }
+        ai.finTried = false;
+        // COMBO MODE: mash buttons into the stack
+        if (f.cm > 0 && f.st === 'attack') {
+          if (rng() < dt * (9 + Math.min(level, 10))) {
+            ai.n += 1;
+            c.n = ai.n;
+            c.press = (['lp', 'lk', 'hp', 'hk'] as const)[Math.floor(rng() * 4)];
+          }
+          return c;
+        }
+        // tougher fighters spend half a meter on COMBO MODE once a hit lands
+        if (f.cm <= 0 && f.meter >= 70 && level >= 3 && f.st === 'attack' && f.connected && rng() < dt * 1.5) {
+          ai.n += 1;
+          c.n = ai.n;
+          c.sp = 'cmode';
+          return c;
+        }
         if (f.st === 'dizzy') {
           // tougher fighters mash out of it faster
           if (rng() < dt * (4 + Math.min(level, 10))) {
@@ -2215,7 +2656,12 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         const c: Ctrl = { x, y, guard, press: fresh ? inp.press : null, n: fresh ? inp.n : 0, sp: null, motion: false, bk: clock - inp.bkT < BUF, bkN: inp.bkN, dash: clock - inp.dashT < BUF, dashN: inp.dashN };
         // LP + LK together = throw
         if (c.press && (c.press === 'lp' || c.press === 'lk') && Math.abs(inp.lpT - inp.lkT) < 0.09) c.press = 'throw';
-        if (clock - inp.spT < BUF && inp.sp) {
+        // FINISHER: the combination, while the beaten fighter stands dazed
+        const finBtn = c.press && c.press !== 'throw' && other(self).st === 'trance' && self.st !== 'trance' ? readFinisher(hist, clock, c.press) : null;
+        if (finBtn) {
+          c.sp = finBtn;
+          c.motion = true;
+        } else if (clock - inp.spT < BUF && inp.sp) {
           c.sp = inp.sp;
           c.n = inp.n;
           c.press = c.press ?? 'hp';
@@ -2237,6 +2683,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         r3(f.x), r3(f.y), r3(f.vx), r3(f.vy), f.face, r3(f.hp), r3(f.trail), Math.round(f.meter), f.wins, STS.indexOf(f.st), f.move ? MOVES.indexOf(f.move) : -1, r3(f.t), f.launched ? 1 : 0, r3(f.stun), f.lowHit ? 1 : 0,
         f.guard ? 1 : 0, f.crouchHold ? 1 : 0, r3(f.invul), f.aura.visible ? 1 : 0, f.dashDir, f.str, f.combo, f.comboBy ? f.comboBy.idx : -1, f.juggle, f.connected ? 1 : 0,
         clock - f.streakT < STREAK_GAP ? f.streak : 0,
+        r3(f.cm),
       ];
       const unpackF = (f: Fighter, a: number[]) => {
         f.tx = a[0];
@@ -2264,6 +2711,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         f.comboBy = a[22] >= 0 ? F[a[22]] : null;
         f.juggle = a[23];
         f.connected = !!a[24];
+        f.cm = a[26] ?? 0;
         if ((a[25] ?? 0) !== (clock - f.streakT < STREAK_GAP ? f.streak : 0)) {
           f.streak = a[25] ?? 0;
           f.streakT = f.streak ? clock : -99;
@@ -2396,7 +2844,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         f.wind.visible = false;
         f.beam.visible = false;
         f.orb.visible = false;
-        f.stars.visible = f.st === 'dizzy';
+        f.stars.visible = f.st === 'dizzy' || f.st === 'trance';
         // walking speed from how far he moved this frame
         const walkV = dt > 0 ? (f.x - f.lastX) / dt : 0;
         f.lastX = f.x;
@@ -2513,6 +2961,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             rate = 30;
             break;
           }
+          case 'trance':
           case 'dizzy': {
             // wobbling on his feet, arms dangling, stars and birds round his head
             const w = Math.sin(f.t * 3.2);
@@ -2922,6 +3371,80 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             }
             break;
         }
+        if (f.st === 'gone') visible = false;
+        // ---- finishers (both screens draw them from the winner's move + time)
+        if (f.st === 'attack' && f.move && FINISHERS.has(f.move)) {
+          const o = other(f);
+          const t2 = f.t;
+          rate = 26;
+          if (f.move === 'fin1') {
+            // DRAGON INFERNO: summon, then drive the fire up through him
+            const up = t2 < 0.5;
+            P.na = P.fa = up ? -3.0 : -1.4;
+            P.ni = P.fi = up ? 0.3 : 0.6;
+            P.tor = up ? -0.2 : 0.45;
+            P.drop = up ? 0.05 : 0.25;
+            P.nl = -0.6;
+            P.fl = 0.6;
+            P.nlz = P.flz = 0.15;
+            if (Math.random() < 0.8) particles.emit(pv.set(f.x, f.y + (up ? 2.6 : 1.3), 0.3), 0xf97316, { count: 2, speed: 1.4, life: 0.3, gravity: -2 });
+            const on = t2 > 0.45 && t2 < 2.5;
+            pillar.visible = on;
+            if (on) {
+              const g = Math.min(1, (t2 - 0.45) / 0.25);
+              const fade = t2 > 2.1 ? Math.max(0, (2.5 - t2) / 0.4) : 1;
+              pillar.position.set(o.x, 0, 0.1);
+              const r = (0.75 + Math.sin(t * 30) * 0.08) * fade;
+              pillarOuter.scale.set(r, 7 * g, r);
+              pillarInner.scale.set(r * 0.55, 7 * g, r * 0.55);
+              pillarOuter.rotation.y = t * 4;
+              (pillarOuter.material as THREE.MeshBasicMaterial).opacity = 0.6 * fade;
+              (pillarInner.material as THREE.MeshBasicMaterial).opacity = 0.85 * fade;
+              if (dt > 0) particles.emit(pv.set(o.x + (Math.random() - 0.5) * 1.2, Math.random() * 3, 0.3), Math.random() < 0.5 ? 0xf97316 : 0xfde047, { count: 3, speed: 2.5, life: 0.6, gravity: -6 });
+              if (o.st !== 'gone') o.flash = 0.05;
+            }
+          } else if (f.move === 'fin2') {
+            // SKY SHATTER: dash in, then the uppercut that sends him into the sky
+            if (t2 < 0.45) {
+              P.tor = 0.55;
+              P.nl = -0.9;
+              P.fl = 0.7;
+              P.lean = 0.15;
+            } else if (t2 < 1.0) {
+              P.fa = -3.05;
+              P.fi = 0.05;
+              P.fs = 1.15;
+              P.na = -0.5;
+              P.nl = -0.9;
+              P.fl = 0.25;
+              P.tw = 0.45;
+              streakArm = farArm(f);
+              streakHand = farHand(f);
+              streakA = 0.8;
+              if (Math.random() < 0.9) particles.emit(pv.set(f.x + f.face * 0.3, f.y + 2.4, 0.3), 0xfde047, { count: 2, speed: 1.5, life: 0.3, gravity: -3 });
+            } else {
+              P.hd = -0.6; // watches him go
+              P.na = -0.4;
+              P.fa = -2.9;
+            }
+            if (o.st === 'thrown' && dt > 0) particles.emit(pv.set(o.x, o.y + 1, 0.3), 0xfde047, { count: 2, speed: 1, life: 0.4, gravity: 0 });
+          } else {
+            // THUNDER CRUSH: call the lightning down on him
+            P.fa = -3.1;
+            P.fi = 0.2;
+            P.na = -1.2;
+            P.tor = -0.1;
+            P.nl = -0.5;
+            P.fl = 0.5;
+            const strike = (t2 > 0.55 && t2 < 0.7) || (t2 > 0.95 && t2 < 1.1) || (t2 > 1.35 && t2 < 1.55);
+            if (strike && o.st !== 'gone') {
+              drawBolt(o.x, 1.2);
+              o.flash = 0.08;
+              if (dt > 0) particles.emit(pv.set(o.x, 1.2, 0.3), 0xbfdbfe, { count: 6, speed: 4, life: 0.25, gravity: 0 });
+            } else bolt.visible = false;
+            if (Math.random() < 0.6) particles.emit(pv.set(f.x - f.face * 0.1, f.y + 2.7, 0.3), 0x93c5fd, { count: 1, speed: 1.2, life: 0.25, gravity: 0 });
+          }
+        }
         // wind-up before the strike (anticipation), then a sharp snap
         if (f.st === 'attack' && m && f.move && MV[f.move].rank !== undefined && f.t < m.start) {
           const wind = Math.sin((f.t / m.start) * Math.PI);
@@ -3037,6 +3560,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         if (process.env.NEXT_PUBLIC_RA_TEST_AUTH === '1') {
           try {
             if (localStorage.getItem('ra.clash.fullMeter')) F[0].meter = 100;
+            testFin = !!localStorage.getItem('ra.clash.finTest');
           } catch {}
         }
         particles.clear();
@@ -3068,7 +3592,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       };
 
       const keyHold: Record<string, 'kl' | 'kr' | 'ku' | 'kd' | 'kblock'> = { a: 'kl', arrowleft: 'kl', d: 'kr', arrowright: 'kr', w: 'ku', arrowup: 'ku', s: 'kd', arrowdown: 'kd', l: 'kblock', ' ': 'kblock' };
-      const keyPress: Record<string, Btn | 'beam' | 'super' | 'dash'> = { u: 'lp', i: 'hp', j: 'lk', k: 'hk', o: 'beam', p: 'super', shift: 'dash', ';': 'dash', h: 'dash' };
+      const keyPress: Record<string, Btn | 'beam' | 'super' | 'dash' | 'cmode' | 'throw'> = { u: 'lp', i: 'hp', j: 'lk', k: 'hk', o: 'beam', p: 'super', y: 'cmode', n: 'throw', shift: 'dash', ';': 'dash', h: 'dash' };
       const onKey = (down: boolean) => (e: KeyboardEvent) => {
         const kk = e.key.toLowerCase();
         const h = keyHold[kk];
@@ -3090,9 +3614,13 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             return;
           }
           inp.n += 1;
-          if (p === 'super' || p === 'beam') {
+          if (p === 'super' || p === 'beam' || p === 'cmode') {
             inp.sp = p;
             inp.spT = clock;
+          } else if (p === 'throw') {
+            // THROW key = LP + LK together
+            inp.press = 'lp';
+            inp.pressT = inp.lpT = inp.lkT = clock;
           } else {
             inp.press = p;
             inp.pressT = clock;
@@ -3109,6 +3637,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
       window.addEventListener('pagehide', bye);
 
       placeFighters();
+      void loadVoice(); // decode the announcer clips while the menu is up
 
       // ================= gamepads (standard mapping) =================
       // left stick / d-pad move · X LP · Y HP · A LK · B HK · LB/LT block · RB dash · RT super
@@ -3159,6 +3688,18 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           inp.dashT = clock;
           inp.dashN += 1;
         }
+        if (edge(10) || edge(8)) {
+          // L3 / SELECT = COMBO MODE (half a meter)
+          inp.n += 1;
+          inp.sp = 'cmode';
+          inp.spT = clock;
+        }
+        if (edge(11)) {
+          // R3 = THROW
+          inp.n += 1;
+          inp.press = 'lp';
+          inp.pressT = inp.lpT = inp.lkT = clock;
+        }
         const blk = b(4) || b(6);
         if (blk && !inp.gblock) {
           inp.bkT = clock;
@@ -3179,7 +3720,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           slowT -= real;
           if (slowT <= 0) timeScale = 1;
         }
-        let dt = real * timeScale * GAME_SPEED;
+        const gameSpeed = SPEEDS[input.current.speed];
+        let dt = real * timeScale * gameSpeed;
         if (hitStop > 0) {
           if (isHost) hitStop -= real;
           dt = 0;
@@ -3265,8 +3807,13 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             }
             for (let i = balls.length - 1; i >= 0; i--) if (!balls[i].alive) balls.splice(i, 1);
 
+            if (fighting && playing && finWin && finT < 90) {
+              // no finisher entered in time: he just falls
+              finT -= real;
+              if (finT <= 0) koFall(finWin, other(finWin));
+            }
             if (fighting && playing) {
-              roundT -= dt / GAME_SPEED;
+              if (!finWin) roundT -= dt / gameSpeed;
               if (roundT <= 0) {
                 roundT = 0;
                 snd('buzzer');
@@ -3339,6 +3886,11 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           if (r.t >= 1) r.m.visible = false;
         }
         impactLight.intensity *= Math.pow(0.0005, real);
+        stepShards(real);
+        if (!F.some((f) => f.st === 'attack' && f.move && FINISHERS.has(f.move))) {
+          pillar.visible = false;
+          bolt.visible = false;
+        }
         for (const h of hitSparks) {
           if (!h.sp.visible) continue;
           h.t += real * 7;
@@ -3368,6 +3920,13 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         // cinematic swings: a full 360° orbit round a super, a half-orbit on a K.O.
         for (const f of F) {
           if (f.st !== f.prevSt) {
+            if (f.st === 'gone') {
+              const w = other(f);
+              spawnShatter(f, w.move === 'fin1' ? 1 : w.move === 'fin3' ? 2 : 0);
+              pillar.visible = false;
+              bolt.visible = false;
+            }
+            if (f.st === 'attack' && f.move && FINISHERS.has(f.move) && inp.cam !== 'classic') cine = { t: 0, dur: 2.6, from: camYaw, sweep: Math.PI * 1.3 * (f.face || 1) };
             if (inp.cam !== 'classic') {
               if (f.st === 'rush') cine = { t: 0, dur: 1.25, from: camYaw, sweep: Math.PI * 2 * f.face };
               else if (f.st === 'ko') cine = { t: 0, dur: 1.9, from: camYaw, sweep: Math.PI * 0.85 * (f.face || 1) };
@@ -3401,9 +3960,16 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         const kk = Math.min(1, real * (fo ? 7 : 5));
         camMid += (mid - camMid) * kk;
         camDist += ((fo ? 4.3 : inp.cam === 'free' ? 6.3 : 6) - camDist) * kk;
+        // cinematic smash-zoom: lunge toward the hit, roll, then ease back out
+        camPunch *= Math.pow(0.004, real);
+        camRoll *= Math.pow(0.01, real);
+        const pk = camPunch * camPunch;
+        const dist = camDist - pk * 2.2;
+        const pMid = camMid + (camPunchX - camMid) * pk * 0.5;
         const cp = Math.cos(camPitch);
-        camera.position.set(camMid + Math.sin(camYaw) * camDist * cp + off.x, 1.2 + Math.sin(camPitch) * camDist + off.y, Math.cos(camYaw) * camDist * cp);
-        camera.lookAt(camMid + off.x * 0.5, 1.2, 0);
+        camera.position.set(pMid + Math.sin(camYaw) * dist * cp + off.x, 1.2 + Math.sin(camPitch) * dist + off.y, Math.cos(camYaw) * dist * cp);
+        camera.lookAt(pMid + off.x * 0.5, 1.2, 0);
+        if (camRoll) camera.rotateZ(camRoll);
         // stick left/right follows the screen when the camera is round the far side
         const cy = Math.cos(camYaw);
         if (cy > 0.2) inp.flip = 1;
@@ -3459,6 +4025,13 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           ko0: Math.min(F[0].hp, F[1].hp) <= 25,
           canBreak: (meF.st === 'hitstun' || juggled(meF)) && meF.combo >= 2 && meF.meter >= 50,
           fighting: fighting && playing,
+          cmOn: meF.cm > 0,
+          cmLeft: Math.max(0, meF.cm / CM_S),
+          cmQ: meF.cmQ.length,
+          foeCm: other(meF).cm > 0,
+          meter: Math.round(meF.meter),
+          fin: other(meF).st === 'trance' && meF.st !== 'trance',
+          doomed: meF.st === 'trance',
         });
         if (isVersus && Math.floor(clock) !== Math.floor(clock - real)) onLiveScoreRef.current?.(isGuest ? guestScore : books[0].score);
       });
@@ -3479,12 +4052,15 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
   );
 
   // ---------------- touch controls
-  const press = useCallback((b: Btn | 'super' | 'beam') => {
+  const press = useCallback((b: PadPress) => {
     const inp = input.current;
     inp.n += 1;
-    if (b === 'super' || b === 'beam') {
+    if (b === 'super' || b === 'beam' || b === 'cmode' || b === 'fireball' || b === 'bomb' || b === 'upper' || b === 'spin') {
       inp.sp = b;
       inp.spT = inp.clock;
+    } else if (b === 'throw') {
+      inp.press = 'lp';
+      inp.pressT = inp.lpT = inp.lkT = inp.clock;
     } else {
       inp.press = b;
       inp.pressT = inp.clock;
@@ -3562,6 +4138,8 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
           { label: 'Each extra combo in a streak', value: '+2', tone: 'fire' },
           { label: 'Parry · breaker · reversal · dizzy', value: '+2', tone: 'bonus' },
           { label: 'First attack of a round', value: '+1', tone: 'bonus' },
+          { label: 'Combo-mode hits', value: '+1 each', tone: 'fire' },
+          { label: 'Finisher', value: '+10', tone: 'gold' },
           { label: 'Super', value: '+5', tone: 'jackpot' },
           { label: 'K.O. round · perfect · tiebreaker', value: '+5 · +3 · +3', tone: 'gold' },
           ...(live ? [{ label: 'Win the match', value: '+100', tone: 'jackpot' as const }] : []),
@@ -3574,13 +4152,45 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
         { icon: <Swords className="w-6 h-6" />, label: 'Tap → = PARRY' },
         { icon: <Zap className="w-6 h-6" />, label: 'BLOCK in a combo = BREAK' },
       ]}
-      scoring={`Arcade-style fighting with your own avatar. ${live ? 'LIVE: a real player, in real time. ' : 'ARCADE: endless opponents, each tougher. '}Stick: walk, jump, crouch, tap →→/←← to dash, hold AWAY to block (crouch-block lows, stand-block jump-ins). LP/HP punch, LK/HK kick — crouching HP is a LAUNCHER (press ↑ to jump after him for an air combo), crouching HK sweeps. COMBOS: chain light to heavy (LP → LK → HP → HK), LOOP a heavy back into a light twice a combo, cancel into a special, SPECIAL CANCEL into a second special, then into a super. Knock him into the wall mid-combo for a WALL BOUNCE; pile on damage fast and he gets DIZZY. Land combos back to back for a COMBO STREAK. Specials: Fireball ↓↘→+P · Energy Bomb ←↓→+P (lobbed blast) · Rising Dragon →↓↘+P · Whirlwind ↓↙←+K · Rocket Fist ←→+HP · Shadow Step ↓←+P (teleport) · Slide ↓→+K. Supers at full meter: DRAGON BEAM ↓↘→↓↘→+P (or BEAM) · RUSH STORM ↓↘→↓↘→+K (or RUSH). Throw: LP+LK close. PARRY: tap → as a hit lands. BREAKER: BLOCK while being comboed (half meter). REVERSAL: → + attack while blocking (quarter meter). Hit 1 · special +2 · motion +1 · N-hit combo +(N−2) · streak +2 per extra combo · parry/breaker/reversal/dizzy +2 · first attack +1 · super +5 · K.O. round +5 · perfect +3 · tiebreaker +3${live ? ' · match win +100' : ''}. Keyboard: WASD, U LP · I HP · J LK · K HK · L/Space block · O beam · P rush.`}
+      scoring={`Arcade-style fighting with your own avatar. ${live ? 'LIVE: a real player, in real time. ' : 'ARCADE: endless opponents, each tougher. '}Stick: walk, jump, crouch, tap →→/←← to dash, hold AWAY to block (crouch-block lows, stand-block jump-ins). LP/HP punch, LK/HK kick — crouching HP is a LAUNCHER (press ↑ to jump after him for an air combo), crouching HK sweeps. COMBOS: chain light to heavy (LP → LK → HP → HK), LOOP a heavy back into a light twice a combo, cancel into a special, SPECIAL CANCEL into a second special, then into a super. COMBO MODE: land a launcher (↓+HP) or a heavy counter-hit — or press COMBO for half a meter — and for a few seconds every button chains into every button: mash and STACK your presses and they fire one after another as each hit lands. Knock him into the wall mid-combo for a WALL BOUNCE; pile on damage fast and he gets DIZZY. Land combos back to back for a COMBO STREAK. FINISHERS: the match-winning K.O. leaves him dazed — enter ← → ← + HP (Dragon Inferno), ↓ ↑ + HK (Sky Shatter) or → → ↓ + LP (Thunder Crush) within 5 seconds. TURBO (default) runs the fight faster; tap it for NORMAL speed. Specials: Fireball ↓↘→+P · Energy Bomb ←↓→+P (lobbed blast) · Rising Dragon →↓↘+P · Whirlwind ↓↙←+K · Rocket Fist ←→+HP · Shadow Step ↓←+P (teleport) · Slide ↓→+K. Supers at full meter: DRAGON BEAM ↓↘→↓↘→+P (or BEAM) · RUSH STORM ↓↘→↓↘→+K (or RUSH). Throw: LP+LK close. PARRY: tap → as a hit lands. BREAKER: BLOCK while being comboed (half meter). REVERSAL: → + attack while blocking (quarter meter). Hit 1 · special +2 · motion +1 · N-hit combo +(N−2) · streak +2 per extra combo · parry/breaker/reversal/dizzy +2 · first attack +1 · combo-mode hits +1 each (max +20) · finisher +10 · super +5 · K.O. round +5 · perfect +3 · tiebreaker +3${live ? ' · match win +100' : ''}. Keyboard: WASD, U LP · I HP · J LK · K HK · L/Space block · O beam · P rush · Y combo mode · N throw · H dash. Phones get the same moves as buttons: quick specials 🔥💣🐉🌪, COMBO, THROW, DASH, BLOCK, BEAM, RUSH.`}
     >
       <div ref={fxHost} className="absolute inset-0 pointer-events-none z-[15]" />
       {phase !== 'ready' && (
         <>
           {cam === 'classic' && <div className="absolute inset-0 z-[14] pointer-events-none opacity-[0.13]" style={{ background: 'repeating-linear-gradient(0deg, #000 0 1px, transparent 1px 3px)' }} aria-hidden />}
           <style>{COMBO_CSS}</style>
+          {/* COMBO MODE: magenta pulse around the screen + timer and button-stack counter */}
+          {(hud.cmOn || hud.foeCm) && <div className="absolute inset-0 z-[14] pointer-events-none rc-cm-vig" style={{ boxShadow: `inset 0 0 90px ${hud.cmOn ? '#d946efaa' : '#ef444466'}` }} aria-hidden />}
+          {hud.cmOn && (
+            <div className="absolute left-1/2 -translate-x-1/2 bottom-[40%] landscape:bottom-[30%] z-20 pointer-events-none text-center" data-testid="clash-cm">
+              <div className="italic font-black text-fuchsia-200 text-[13px] tracking-widest drop-shadow-[2px_2px_0_#000]" style={{ fontFamily: "'Lilita One','Arial Black',system-ui,sans-serif" }}>
+                COMBO MODE · MASH!
+              </div>
+              <div className="mt-1 w-40 h-1.5 bg-black/60 border border-black mx-auto overflow-hidden rounded">
+                <div className="h-full bg-gradient-to-r from-fuchsia-400 to-amber-300" style={{ width: `${hud.cmLeft * 100}%` }} />
+              </div>
+              {hud.cmQ > 0 && <div className="mt-0.5 text-[10px] font-black text-amber-200 drop-shadow-[1px_1px_0_#000]">STACKED ×{hud.cmQ}</div>}
+            </div>
+          )}
+          {hud.fin && (
+            <div className="absolute inset-x-0 top-[30%] landscape:top-[46%] z-20 pointer-events-none flex flex-col items-center" data-testid="clash-finisher-prompt">
+              <div className="italic font-black text-red-400 text-2xl landscape:text-lg drop-shadow-[3px_3px_0_#000] animate-pulse" style={{ fontFamily: "'Lilita One','Arial Black',system-ui,sans-serif", WebkitTextStroke: '1px #000' }}>
+                FINISH IT!
+              </div>
+              <div className="mt-1 rounded-xl bg-black/70 border border-red-500/50 px-3 py-1.5 text-[11px] font-black">
+                {FINISHER_LIST.map((x) => (
+                  <div key={x.id} className="flex justify-between gap-4 text-white">
+                    <span className="text-amber-200">{x.name}</span>
+                    <span>{x.input}</span>
+                  </div>
+                ))}
+                <div className="mt-0.5 text-center text-[9px] text-white/60">stick + button · or just wait</div>
+              </div>
+            </div>
+          )}
+          {hud.doomed && (
+            <div className="absolute inset-x-0 top-[34%] z-20 pointer-events-none text-center italic font-black text-white/80 text-lg drop-shadow-[2px_2px_0_#000]">YOU&apos;RE DAZED…</div>
+          )}
           <div className={`absolute inset-x-0 z-20 pointer-events-none px-2 ${rival ? 'top-[132px]' : 'top-[96px]'}`} data-testid="clash-hud">
             <div className="flex items-center justify-between text-[11px] font-black tracking-wider" style={{ fontFamily: "'Lilita One','Arial Black',system-ui,sans-serif" }}>
               <span className={`flex items-center gap-1 italic ${you === 0 ? 'text-amber-200' : 'text-rose-200'} drop-shadow-[1px_1px_0_#000]`} data-testid="clash-name-0">
@@ -3615,7 +4225,10 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
             {hud.c1 >= 2 && <ComboCounter n={hud.c1} rank={hud.rk1} streak={hud.st1} side="right" />}
             {hud.c1 < 2 && hud.st1 >= 2 && <StreakTag n={hud.st1} side="right" />}
             {phase === 'playing' && (
-              <div className="pointer-events-auto absolute right-2 top-[100px] flex gap-1.5">
+              <div className="pointer-events-auto absolute right-2 top-[100px] landscape:top-[10px] landscape:right-3 flex gap-1.5">
+                <button className={`px-2 h-6 rounded-full border text-[10px] font-black ${speedMode === 'turbo' ? 'bg-amber-500/80 border-amber-200/60 text-black' : 'bg-black/45 border-white/15 text-white/80'}`} onClick={toggleSpeed} data-testid="clash-turbo" aria-label="Game speed">
+                  {speedMode === 'turbo' ? '⚡ TURBO' : 'NORMAL'}
+                </button>
                 <button className="px-2 h-6 rounded-full bg-black/45 border border-white/15 text-[10px] font-black text-white/80" onClick={cycleCam} data-testid="clash-cam-btn" aria-label="Camera mode">
                   {CAM_LABEL[cam]}
                 </button>
@@ -3671,7 +4284,7 @@ export default function StreetClash3DGame({ avatar, onFinish, seed, rival, match
                 <Stick onChange={setStick} />
               </div>
               <div style={{ transform: `scale(${ctlScale})`, transformOrigin: 'bottom right' }}>
-                <AttackPad onPress={press} onBlock={setBlock} onDash={dash} superReady={superReady} canBreak={hud.canBreak} />
+                <AttackPad onPress={press} onBlock={setBlock} onDash={dash} superReady={superReady} canBreak={hud.canBreak} comboReady={hud.meter >= CM_COST} comboOn={hud.cmOn} />
               </div>
             </div>
           )}
@@ -3729,6 +4342,8 @@ const COMBO_CSS = `
 .rc-pop{animation:rc-pop .28s cubic-bezier(.2,.9,.3,1)}
 .rc-rank{animation:rc-rank .32s cubic-bezier(.2,.9,.3,1) forwards}
 .rc-shake{animation:rc-shake .12s linear infinite}
+@keyframes rc-cm{0%,100%{opacity:.55}50%{opacity:1}}
+.rc-cm-vig{animation:rc-cm .5s ease-in-out infinite}
 `;
 const comboTone = (n: number) =>
   n >= 24 ? 'linear-gradient(#fff,#f0abfc 40%,#a855f7 75%,#4c1d95)' : n >= 14 ? 'linear-gradient(#fff,#fecaca 35%,#ef4444 70%,#7f1d1d)' : n >= 7 ? 'linear-gradient(#fff,#fed7aa 35%,#f97316 70%,#9a3412)' : 'linear-gradient(#fff,#fef08a 45%,#f59e0b 80%,#92400e)';
@@ -3844,7 +4459,8 @@ function Stick({ onChange }: { onChange: (x: number, y: number) => void }) {
 }
 
 /** LP / HP / LK / HK in an arcade arc, BLOCK at the thumb's root, SUPER above when ready. */
-function AttackPad({ onPress, onBlock, onDash, superReady, canBreak }: { onPress: (b: Btn | 'super' | 'beam') => void; onBlock: (v: boolean) => void; onDash: () => void; superReady: boolean; canBreak: boolean }) {
+type PadPress = Btn | 'super' | 'beam' | 'cmode' | 'throw' | 'fireball' | 'bomb' | 'upper' | 'spin';
+function AttackPad({ onPress, onBlock, onDash, superReady, canBreak, comboReady, comboOn }: { onPress: (b: PadPress) => void; onBlock: (v: boolean) => void; onDash: () => void; superReady: boolean; canBreak: boolean; comboReady: boolean; comboOn: boolean }) {
   const base = 'absolute select-none touch-none rounded-full font-black text-white flex flex-col items-center justify-center leading-none border backdrop-blur-[2px] active:scale-90 transition-transform';
   const btn = (b: Btn, label: string, sub: string, cls: string, pos: React.CSSProperties) => (
     <Pad key={b} aria-label={label} data-testid={`clash-${b}`} className={`${base} w-[54px] h-[54px] ${cls}`} style={pos} onDown={() => onPress(b)} onUp={noop}>
@@ -3856,14 +4472,43 @@ function AttackPad({ onPress, onBlock, onDash, superReady, canBreak }: { onPress
     <div className="pointer-events-auto relative w-[208px] h-[150px]" data-testid="clash-pad">
       {superReady && (
         <>
-          <Pad aria-label="Dragon Beam super" data-testid="clash-super" className={`${base} right-0 -top-11 w-[104px] h-9 rounded-2xl border-white/30 bg-gradient-to-r from-sky-500/85 to-violet-500/85 text-xs animate-pulse shadow-[0_0_18px_#60a5fa]`} onDown={() => onPress('beam')} onUp={noop}>
+          <Pad aria-label="Dragon Beam super" data-testid="clash-super" className={`${base} right-0 -top-[88px] w-[104px] h-9 rounded-2xl border-white/30 bg-gradient-to-r from-sky-500/85 to-violet-500/85 text-xs animate-pulse shadow-[0_0_18px_#60a5fa]`} onDown={() => onPress('beam')} onUp={noop}>
             🐉 BEAM
           </Pad>
-          <Pad aria-label="Rush Storm super" data-testid="clash-rush" className={`${base} right-[110px] -top-11 w-[88px] h-9 rounded-2xl border-white/30 bg-gradient-to-r from-violet-500/85 to-fuchsia-500/85 text-xs animate-pulse shadow-[0_0_18px_#a78bfa]`} onDown={() => onPress('super')} onUp={noop}>
+          <Pad aria-label="Rush Storm super" data-testid="clash-rush" className={`${base} right-[110px] -top-[88px] w-[88px] h-9 rounded-2xl border-white/30 bg-gradient-to-r from-violet-500/85 to-fuchsia-500/85 text-xs animate-pulse shadow-[0_0_18px_#a78bfa]`} onDown={() => onPress('super')} onUp={noop}>
             ⚡ RUSH
           </Pad>
         </>
       )}
+      {/* top row: COMBO MODE + quick specials (the same moves as the stick motions on a keyboard) */}
+      <div className="absolute left-0 right-0 -top-11 flex items-center justify-between gap-1">
+        <Pad
+          aria-label="Combo mode"
+          data-testid="clash-combo-btn"
+          className={`relative select-none touch-none w-[60px] h-[36px] rounded-xl font-black text-white text-[10px] leading-none flex flex-col items-center justify-center border active:scale-90 transition-transform ${comboOn ? 'bg-fuchsia-500 border-white animate-pulse shadow-[0_0_18px_#e879f9]' : comboReady ? 'bg-fuchsia-600/80 border-fuchsia-200 shadow-[0_0_12px_#e879f9]' : 'bg-white/5 border-white/15 opacity-50'}`}
+          onDown={() => onPress('cmode')}
+          onUp={noop}
+        >
+          <span>COMBO</span>
+          <span className="text-[8px] opacity-80 mt-0.5">{comboOn ? 'MASH!' : '½ bar'}</span>
+        </Pad>
+        {(
+          [
+            ['fireball', '🔥', 'Fireball'],
+            ['bomb', '💣', 'Energy Bomb'],
+            ['upper', '🐉', 'Rising Dragon'],
+            ['spin', '🌪', 'Whirlwind'],
+          ] as const
+        ).map(([k, ic, nm]) => (
+          <Pad key={k} aria-label={nm} data-testid={`clash-sp-${k}`} className="relative select-none touch-none w-[34px] h-[36px] rounded-xl font-black text-white text-sm flex items-center justify-center border border-amber-200/30 bg-amber-500/25 active:scale-90 transition-transform" onDown={() => onPress(k)} onUp={noop}>
+            {ic}
+          </Pad>
+        ))}
+      </div>
+      <Pad aria-label="Throw" data-testid="clash-throw" className={`${base} w-[40px] h-[40px] text-[8px] bg-orange-500/30 border-orange-200/35`} style={{ left: 4, top: 2 }} onDown={() => onPress('throw')} onUp={noop}>
+        <span>THROW</span>
+        <span className="text-[10px] mt-0.5">✊</span>
+      </Pad>
       {btn('hp', 'HP', '👊', 'bg-rose-600/45 border-rose-300/40', { left: 92, top: 4 })}
       {btn('hk', 'HK', '🦶', 'bg-blue-600/45 border-blue-300/40', { left: 152, top: 22 })}
       {btn('lp', 'LP', '👊', 'bg-rose-400/30 border-rose-200/35', { left: 50, top: 62 })}

@@ -74,7 +74,7 @@ export const config = {
   matcher: [
     '/api/:path*',
     {
-      source: '/((?!api/|_next/static|_next/image|__/|favicon|icon-|sw\\.js|manifest|robots\\.txt|sitemap\\.xml|items/|replays/|offline\\.html|.*\\.(?:png|jpg|jpeg|webp|svg|ico|txt|xml|json|webmanifest|mp4|webm)$).*)',
+      source: '/((?!api/|_next/static|_next/image|__/|favicon|icon-|sw\\.js|manifest|robots\\.txt|sitemap\\.xml|items/|replays/|offline\\.html|.*\\.(?:png|jpg|jpeg|webp|svg|ico|txt|xml|json|webmanifest|mp4|webm|mp3|m4a|ogg|wav)$).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

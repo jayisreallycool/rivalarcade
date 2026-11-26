@@ -127,6 +127,33 @@ const ART = 'tests/artifacts';
   ok(true, 'the paratrooper lands and fights');
   await close();
 
+  // 3b) power-ups and a mech drop
+  await open({ 'ra.gun.stage': '1' });
+  await p.waitForTimeout(800);
+  await p.evaluate(() => window.__grt.killAll());
+  for (const k of ['rapid', 'power', 'speed', 'C']) {
+    await p.evaluate((k) => window.__grt.drop(k), k);
+    await p.waitForTimeout(700);
+  }
+  let st = await p.evaluate(() => window.__grt.state());
+  ok(st.rapidT > 8 && st.powerT > 8 && st.speedT > 8, 'rapid fire, double damage and speed boots are timed');
+  ok(st.weapon === 'C', 'enemy chaser weapon picked up');
+  ok(await p.$('[data-testid=gun-rapid]') && await p.$('[data-testid=gun-power]'), 'power-up timers on the HUD');
+  await p.evaluate(() => window.__grt.drop('mech'));
+  await p.waitForTimeout(600);
+  g = await gr();
+  ok(g.foes.some((f) => f[0] === 'suit'), 'M power-up drops a mech next to you');
+  const sx = g.foes.find((f) => f[0] === 'suit')[1];
+  await p.evaluate((x) => window.__grt.tp(x), sx);
+  await p.waitForTimeout(700);
+  st = await p.evaluate(() => window.__grt.state());
+  ok(st.suit > 0 && st.mechT > 20, `in the ${st.mech} mech with ${st.mechT.toFixed(0)}s of power`);
+  await p.keyboard.down('j');
+  await p.waitForTimeout(1500);
+  await p.screenshot({ path: `${ART}/gun-mech.png` });
+  await p.keyboard.up('j');
+  await close();
+
   // 4) boss backup
   await open({ 'ra.gun.boss': '1' });
   await p.keyboard.down('d');

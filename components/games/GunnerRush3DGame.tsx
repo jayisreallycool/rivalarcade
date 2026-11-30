@@ -18,6 +18,13 @@ import { Crosshair, Bot, Users } from 'lucide-react';
  * SIDE-STEP into and out of the screen. Every enemy shot flies straight to where you were, so
  * stepping aside or jumping always dodges it.
  *
+ *  SURVIVAL MODE: the run is endless — missions are WAVES now. Each wave is a full war zone
+ *  that ends with a boss; clearing it pays survival points and unlocks the next wave, which
+ *  hits harder: denser squads, seeded-random compositions and surge packs, shuffled battle
+ *  screen patterns, faster enemy fire and scarcer hearts. The run ends only when you fall.
+ *  The score is pure skill — drops, spawns and wave order all come from the run's seed, so
+ *  every tournament player on the same seed faces the identical war. How long can you last?
+ *
  *  WAR SUIT: one is parked in every mission. Walk into it: armour, a vulcan cannon, homing
  *  missiles (BOMB button), a hover jump (hold JUMP) and a stomp that crushes troops. EJECT leaves
  *  it parked. If its armour runs out it blows up and throws you clear.
@@ -2439,6 +2446,9 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       let lastProgX = 0;
       let idleT = 0;
       let waveNo = 0;
+      /** the current battle screen's shuffled wave-pattern deck (seeded) */
+      let waveDeck: string[] = [];
+      let waveDeckAt = 0;
       let escortT = 8;
       let escortCalled = false;
       let warnT = 0;
@@ -2502,8 +2512,11 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         ['mech', 0.55],
       ];
       const pickDrop = (): Drop => {
-        let r = rng() * DROPS.reduce((a, d) => a + d[1], 0);
-        for (const [d, w] of DROPS) if ((r -= w) <= 0) return d;
+        // SURVIVAL: hearts get scarce from wave 4 onward; weapon drops keep flowing
+        const heartW = stage >= 4 ? 0.2 : 0.6;
+        const wOf = (d: Drop, w: number) => (d === 'heart' ? heartW : w);
+        let r = rng() * DROPS.reduce((a, d) => a + wOf(d[0], d[1]), 0);
+        for (const [d, w] of DROPS) if ((r -= wOf(d, w)) <= 0) return d;
         return 'H';
       };
       const pickKind = (s: number, x: number, start: number): Kind => {
@@ -2511,10 +2524,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           ['soldier', 5],
           ['crate', 1.1],
         ];
-        if (x > start + 8) w.push(['drone', 1.8]);
-        if (x > start + 24) w.push(['jet', 0.9]);
-        if (s >= 2 || x > start + 28) w.push(['grenadier', 1.3]);
-        if (s >= 2) w.push(['shield', 1.1], ['rocket', 1.1]);
+        if (x > start + 4) w.push(['drone', 1.8]);
+        if (x > start + 16) w.push(['jet', 1.0]);
+        if (s >= 2 || x > start + 18) w.push(['grenadier', 1.3]);
+        if (s >= 2 || x > start + 40) w.push(['shield', 1.1], ['rocket', 1.1]);
         if ((s >= 2 && x > start + 14) || (s === 1 && x > start + 34)) w.push(['tank', 0.5 + s * 0.12]);
         if (s >= 3) w.push(['jet', 1.2 + s * 0.05]);
         let r = rng() * w.reduce((a, d) => a + d[1], 0);
@@ -2532,8 +2545,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         const used = new Set<Ledge>();
         const suitX = start + (s === 1 ? 13 : 10);
         out.push({ x: suitX, kind: 'suit', n: 1 });
-        const troopN = (k: Kind, extra = 0) => (k === 'soldier' ? 2 + Math.floor(rng() * Math.min(6, 2.5 + s * 0.8)) + extra : k === 'grenadier' || k === 'drone' ? 1 + (rng() < 0.3 + 0.1 * s ? 1 : 0) + (s >= 3 && rng() < 0.3 ? 1 : 0) : k === 'jet' ? 1 + (rng() < 0.2 + s * 0.1 ? 1 : 0) : k === 'shield' || k === 'rocket' ? 1 + (s >= 3 && rng() < 0.35 ? 1 : 0) : 1);
-        const variant = (k: Kind): Variant | undefined => (k === 'soldier' && s >= 2 && rng() < 0.1 + s * 0.025 ? 'brute' : undefined);
+        const troopN = (k: Kind, extra = 0) => (k === 'soldier' ? 3 + Math.floor(rng() * Math.min(9, 3.5 + s * 1.1)) + extra : k === 'grenadier' || k === 'drone' ? 1 + (rng() < 0.45 + 0.1 * s ? 1 : 0) + (s >= 3 && rng() < 0.45 ? 1 : 0) : k === 'jet' ? 1 + (rng() < 0.35 + s * 0.1 ? 1 : 0) + (s >= 4 && rng() < 0.3 ? 1 : 0) : k === 'shield' || k === 'rocket' ? 1 + (s >= 2 && rng() < 0.3 ? 1 : 0) + (s >= 4 && rng() < 0.35 ? 1 : 0) : 1);
+        const variant = (k: Kind): Variant | undefined => (k === 'soldier' && s >= 2 && rng() < 0.16 + s * 0.03 ? 'brute' : undefined);
         while (x < start + STAGE_LEN - 16) {
           // battle screens fill themselves with waves; skip them here
           const zx = zs.find((z) => x >= z - ARENA_W && x < z + 1);
@@ -2553,7 +2566,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             used.add(lg);
             const k = rng();
             if (k < 0.5) {
-              const sniper = s >= 2 && !lg.deck && rng() < 0.35;
+              const sniper = s >= 2 && !lg.deck && rng() < 0.45;
               out.push({ x: lg.x1 - 0.4, kind: sniper ? 'soldier' : s >= 3 && rng() < 0.4 ? 'rocket' : s >= 2 && rng() < 0.4 ? 'grenadier' : 'soldier', vr: sniper ? 'sniper' : undefined, n: lg.deck && !sniper ? 2 : 1, ledge: lg });
             } else if (k < 0.75) out.push({ x: (lg.x0 + lg.x1) / 2, kind: 'hostage', n: 1, drop: pickDrop(), ledge: lg });
             else out.push({ x: (lg.x0 + lg.x1) / 2, kind: 'crate', n: 1, drop: pickDrop(), ledge: lg });
@@ -2565,7 +2578,19 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             const vr = variant(k);
             out.push({ x, kind: k, n: vr ? 1 : troopN(k), vr, route, drop: k === 'crate' ? pickDrop() : undefined, flank: !route && s >= 2 && TROOP.has(k) && k !== 'jet' && rng() < 0.12 + s * 0.02 });
           }
-          x += 2.3 + rng() * 2.0 - Math.min(1.1, s * 0.13);
+          x += 1.85 + rng() * 1.65 - Math.min(1.35, s * 0.16);
+        }
+        // SURVIVAL SURGES: seeded bonus clusters — a tight pack of one kind at a random
+        // spot outside the battle screens. Same seed, same surges.
+        const surges = (s >= 2 ? 1 : 0) + (rng() < 0.45 ? 1 : 0);
+        for (let i = 0; i < surges; i++) {
+          let sx = start + 16 + rng() * (STAGE_LEN - 44);
+          const zx = zs.find((z) => sx >= z - ARENA_W && sx < z + 2);
+          if (zx !== undefined) sx = zx + 3 + rng() * 4;
+          if (Math.abs(sx - suitX) < 3) sx += 5;
+          let sk = pickKind(s, sx, start);
+          if (!TROOP.has(sk) && sk !== 'drone') sk = 'soldier';
+          out.push({ x: sx, kind: sk, n: 3 + Math.floor(rng() * 3), vr: variant(sk) });
         }
         // the HIGH ROAD: every deck is held, the air is busier, and the loot is better
         for (const l of ledges) {
@@ -2735,7 +2760,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         for (const s of shots) if (!s.mine) n++;
         return n;
       };
-      const canFire = () => playing && foeShotCount() < Math.min(16, 6 + Math.round(stage * 1.5)) && clock - lastFoeShot > Math.max(0.1, 0.2 - stage * 0.015);
+      const canFire = () => playing && foeShotCount() < Math.min(20, 6 + Math.round(stage * 1.5) + Math.floor((stage - 1) / 3)) && clock - lastFoeShot > Math.max(0.1, 0.2 - stage * 0.015);
       const shotFired = () => (lastFoeShot = clock);
       /** A straight shot at where you are right now: move and it misses. */
       const aimShot = (ox: number, oy: number, oz: number, speed: number) => {
@@ -2857,11 +2882,13 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             later(900, () => {
               if (!playing) return;
               popups.current?.banner(`GRADE ${grade} · ${Math.round(acc * 100)}% · ${Math.round(secs)}s${stageHit ? '' : ' · NO HIT'}`, grade === 'S' ? '#f472b6' : grade === 'A' ? '#fde047' : '#e5e7eb');
-              if (bonus) points({ 'Mission grades': bonus }, p.x, p.y + 2.6, p.z, 'bonus');
+              if (bonus) points({ 'Wave grades': bonus }, p.x, p.y + 2.6, p.z, 'bonus');
             });
           }
           later(2300, () => {
             if (!playing) return;
+            // SURVIVAL: clearing a wave pays survival points, scaled with the wave
+            points({ 'Wave survived': 4 + stage }, p.x, p.y + 2.6, p.z, 'bonus');
             stage += 1;
             stageHit = false;
             mShots = 0;
@@ -2882,7 +2909,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
             escortT = 8;
             applyTheme(stage, false);
             pushHud({ stage, boss: -1 }, true);
-            popups.current?.banner(`MISSION ${stage} · ${themeOf(stage).name}`, '#fde047');
+            popups.current?.banner(`WAVE ${stage} · ${themeOf(stage).name}`, '#fde047');
           });
         }
       };
@@ -2977,7 +3004,8 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           laser.visible = false;
           reticle.visible = false;
           sound.playLose();
-          popups.current?.banner(`DOWN IN MISSION ${stage}`, '#f87171');
+          const secs = Math.floor(clock);
+          popups.current?.banner(`SURVIVED TO WAVE ${stage} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, '#f87171');
           setPhase('over');
           later(1600, () => onFinishRef.current(book.score, { maxCombo: stage, breakdown: book.breakdown() }));
         }
@@ -3172,7 +3200,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           p.ammo = WEAPONS[tw as keyof typeof WEAPONS].ammo;
           hudSync();
         }
-        popups.current?.banner(`MISSION ${stage} · ${themeOf(stage).name}`, '#fde047');
+        popups.current?.banner(stage === 1 ? 'SURVIVAL · HOW LONG CAN YOU LAST?' : `WAVE ${stage} · ${themeOf(stage).name}`, '#fde047');
         pushHud({ score: 0 }, true);
       };
 
@@ -3416,18 +3444,28 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         const w: [Kind | Variant, number][] = [['soldier', 5], ['drone', 1.2]];
         if (stage >= 2 || z.idx >= 1) w.push(['jet', 1.1]);
         if (stage >= 2 || z.idx >= 1) w.push(['grenadier', 1.4]);
-        if (stage >= 2) w.push(['shield', 1], ['rocket', 1.1]);
-        if ((stage >= 2 && z.idx >= 1) || stage >= 3) w.push(['brute', 0.7 + stage * 0.1]);
-        if (stage >= 2 || z.idx >= 2) w.push(['sniper', 0.8]);
+        if (stage >= 2 || z.idx >= 2) w.push(['shield', 0.9], ['rocket', 1.0]);
+        if ((stage >= 2 && z.idx >= 1) || stage >= 3) w.push(['brute', 0.9 + stage * 0.14]);
+        if (stage >= 2 || z.idx >= 2) w.push(['sniper', 1.0]);
         if (route === 'hi') w.push(['rocket', 1], ['brute', 0.6]);
         let r = rng() * w.reduce((a, d) => a + d[1], 0);
         for (const [k, q] of w) if ((r -= q) <= 0) return k === 'brute' || k === 'sniper' ? { kind: 'soldier', vr: k } : { kind: k as Kind };
         return { kind: 'soldier' };
       };
       const WAVES = ['right', 'para', 'pincer', 'air', 'right', 'heavy', 'para', 'pincer'] as const;
+      /** SURVIVAL: each battle screen shuffles its wave patterns from the run's seed —
+          same seed, same order, but no fixed rotation to memorise. */
+      const shuffledWaves = (): string[] => {
+        const d: string[] = [...WAVES];
+        for (let i = d.length - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          [d[i], d[j]] = [d[j], d[i]];
+        }
+        return d;
+      };
       const spawnWave = (z: Zone, room: number) => {
-        const pat = z.spawned === 0 ? 'right' : WAVES[(z.idx * 3 + waveNo++) % WAVES.length];
-        const n = Math.max(1, Math.min(room, 3 + Math.floor(rng() * 3) + Math.min(3, Math.floor(stage / 2)) + (route === 'hi' ? 1 : 0)));
+        const pat = z.spawned === 0 ? 'right' : waveDeck.length ? waveDeck[waveDeckAt++ % waveDeck.length] : 'right';
+        const n = Math.max(1, Math.min(room, 4 + Math.floor(rng() * 3) + Math.min(5, Math.floor(stage / 2)) + (route === 'hi' ? 2 : 0)));
         const lane = () => Z_MIN + 0.2 + rng() * (Z_MAX - Z_MIN - 0.4);
         const R = camX + halfW + 0.8;
         const L = camX - halfW - 0.8;
@@ -3466,17 +3504,19 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           if (both) sound.playBuzzer();
         }
         z.spawned += made;
-        z.waveT = Math.max(1.8, 4 - stage * 0.25 - (route === 'hi' ? 0.6 : 0));
+        z.waveT = Math.max(1.4, 3.4 - stage * 0.28 - (route === 'hi' ? 0.6 : 0));
       };
       const startZone = (z: Zone) => {
         z.state = 'fight';
-        z.quota = Math.min(54, Math.round((12 + z.idx * 5 + (stage - 1) * 4) * (route === 'hi' ? 1.4 : 1)));
+        z.quota = Math.min(84, Math.round((18 + z.idx * 7 + (stage - 1) * 6) * (route === 'hi' ? 1.4 : 1)));
         z.left = z.quota;
         z.spawned = 0;
         z.waveT = 0.6;
         z.t = 0;
+        waveDeck = shuffledWaves();
+        waveDeckAt = 0;
         setGo(0);
-        popups.current?.banner(`SCREEN ${z.idx + 1} · TAKE DOWN ${z.quota}`, '#f87171');
+        popups.current?.banner(`WAVE ${stage} · SECTOR ${z.idx + 1} · TAKE DOWN ${z.quota}`, '#f87171');
         sound.playBuzzer();
         pushHud({ zoneLeft: z.quota, zoneMax: z.quota, zoneNo: z.idx + 1 }, true);
       };
@@ -3497,10 +3537,10 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         z.state = 'clear';
         const par = 10 + z.quota * 1.4;
         const speed = THREE.MathUtils.clamp(Math.round((par - z.t) / 2), 0, 10);
-        const parts: Record<string, number> = { 'Screens cleared': 3 + z.idx };
+        const parts: Record<string, number> = { 'Sectors cleared': 3 + z.idx };
         if (speed) parts['Speed bonus'] = speed;
         points(parts, p.x, p.y + 2.6, p.z, 'gold');
-        popups.current?.banner(`SCREEN CLEAR · ${Math.round(z.t)}s${speed ? ` · SPEED +${speed}` : ''}`, '#86efac');
+        popups.current?.banner(`SECTOR CLEAR · ${Math.round(z.t)}s${speed ? ` · SPEED +${speed}` : ''}`, '#86efac');
         sound.playPowerup();
         haptic('big');
         pushHud({ zoneLeft: -1 }, true);
@@ -3550,7 +3590,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
         z.t += dt;
         z.waveT -= dt;
         const alive = zoneAlive();
-        const cap = 5 + Math.min(7, Math.round(stage * 1.5)) + (route === 'hi' ? 2 : 0);
+        const cap = 6 + Math.min(9, Math.round(stage * 1.6)) + (route === 'hi' ? 2 : 0);
         if (z.spawned < z.quota && alive < cap && (z.waveT <= 0 || alive <= 1)) spawnWave(z, Math.min(cap - alive, z.quota - z.spawned));
         if (z.spawned >= z.quota && alive === 0) clearZone(z);
         else if (z.t > 120) for (const f of foes) if (f.zone && !f.dead) f.dead = true;
@@ -4103,7 +4143,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
                   }
                   f.recoil = 1;
                 }
-                if (f.kind !== 'shield') f.cool = Math.max(0.85, (sniper ? 3.2 : brute ? 2.4 : f.kind === 'rocket' ? 2.7 : 1.9) - lvl * 0.18) * (0.7 + rng() * 0.6);
+                if (f.kind !== 'shield') f.cool = Math.max(0.72, (sniper ? 3.2 : brute ? 2.4 : f.kind === 'rocket' ? 2.7 : 1.9) - lvl * 0.26) * (0.7 + rng() * 0.6);
               }
             } else if (playing && onScreen(f) && f.seen > 0.9 && f.cool <= 0 && inRange) {
               if (f.kind === 'shield' || canFire()) f.aim = tele;
@@ -4136,7 +4176,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
                   fire('shell', f.x, f.y - 0.3, f.z, 0, -0.5, 0, { g: 0.45 });
                   shotFired();
                 }
-                f.cool = Math.max(1.1, 2.1 - lvl * 0.15);
+                f.cool = Math.max(0.95, 2.1 - lvl * 0.22);
               }
             } else if (playing && onScreen(f) && f.seen > 0.9 && f.cool <= 0 && d < 1.3 && Math.abs(p.z - f.z) < 0.9) {
               if (canFire()) f.aim = 0.55;
@@ -4615,7 +4655,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
       chips={
         <>
           <span className="px-2 py-0.5 rounded-full bg-black/50 text-amber-200 text-[11px] font-black whitespace-nowrap" data-testid="gun-stage">
-            M{hud.stage}
+            WAVE {hud.stage}
           </span>
           <span className="px-2 py-0.5 rounded-full bg-black/50 text-rose-300 text-[11px] font-black whitespace-nowrap tracking-wider" data-testid="gun-hearts">
             {'♥'.repeat(Math.max(0, hud.hearts))}
@@ -4678,7 +4718,7 @@ export default function GunnerRush3DGame({ avatar, onFinish, seed, rival, match,
           { label: 'Boss', value: '+10 and up', tone: 'jackpot' },
           { label: 'Knife kill (up close)', value: '+1', tone: 'bonus' },
           { label: 'Combo of 5+ kills', value: 'x2', tone: 'fire' },
-          { label: 'Mission grade S / A / B', value: '+6 / +4 / +2', tone: 'gold' },
+          { label: 'Wave grade S / A / B', value: '+6 / +4 / +2', tone: 'gold' },
         ],
         ends: 'Lose all 3 hearts',
       }}

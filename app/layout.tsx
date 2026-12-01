@@ -39,6 +39,7 @@ export const metadata: Metadata = {
     images: [{ url: '/icon-512.png', width: 512, height: 512, alt: 'RivalArcade' }],
   },
   applicationName: 'RivalArcade',
+  verification: { google: 'zGEHQI-uhin2egMbTfyFD6MHNAzXX-kVKPPhzfqet1Y' },
   appleWebApp: { capable: true, title: 'RivalArcade', statusBarStyle: 'black-translucent' },
   icons: { icon: '/icon.svg', apple: '/apple-icon.png' },
   other: { 'mobile-web-app-capable': 'yes' },

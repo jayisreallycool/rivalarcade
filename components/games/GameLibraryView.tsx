@@ -8,7 +8,7 @@ import GameModal, { preloadGame } from './GameModal';
 import QuickMatchCard, { quickMatchLine } from './QuickMatch';
 import { sound } from '@/lib/sound';
 import { ARENA_SIZE, GameId, MatchMode, arenaPrizes, duelPrize } from '@/lib/game-types';
-import { Swords, Users, Target, X, ChevronRight, Lock, Sparkles, DollarSign } from 'lucide-react';
+import { Swords, Users, Target, X, ChevronRight, Lock, Sparkles, DollarSign, Crosshair } from 'lucide-react';
 import { RivalCoin } from '@/components/brand/RivalCoin';
 
 interface GameTile {
@@ -52,6 +52,22 @@ export const TILES: Record<GameId, GameTile> = {
   'cyber-reflex': { id: 'cyber-reflex', title: 'Cyber Reflex', genre: 'Tap & Slash', blurb: 'Hit targets dead-centre, chain perfects, dodge hazards.', from: '#14b8a6', to: '#042f2e', tags: ['action', 'new'] },
 };
 const ORDER: GameId[] = ['street-clash', 'gunner-rush', 'duck-blast', 'strike-bowling', 'penalty-kick', 'dunk-rush', 'fight-night', 'sky-stack', 'slice-storm', 'beat-tiles', 'axe-spin', 'prism-hop', 'canopy-swing', 'brick-blitz', 'neon-dash', 'gem-surge', 'cyber-reflex'];
+
+/**
+ * Standalone HTML5 title (not a native GameId game): Strikezone is a self-contained FPS
+ * that runs its own bot deathmatch and doesn't report scores to the match engine, so its
+ * tile links to its own page (/games/strikezone) instead of opening the match sheet.
+ * Fields mirror GameTile.
+ */
+const STRIKEZONE_TILE: { id: string; title: string; genre: string; blurb: string; from: string; to: string; tags: Category[] } = {
+  id: 'strikezone',
+  title: 'Strikezone',
+  genre: 'FPS Arena',
+  blurb: 'Drop into the Shipment Yard, outgun 6 enemy bots and race to 30 kills.',
+  from: '#b45309',
+  to: '#1c0a0a',
+  tags: ['action', 'new'],
+};
 
 interface ModeCard {
   mode: Exclude<MatchMode, 'tournament' | 'blitz' | 'streak'>;
@@ -198,6 +214,25 @@ export default function GameLibraryView() {
             </button>
           );
         })}
+        {(chip === 'all' || chip === 'action' || chip === 'new') && (
+          <a
+            href="/games/strikezone"
+            className="group relative aspect-[300/430] overflow-hidden rounded-[22px] text-left shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)] ring-1 ring-white/10 active:scale-[0.97] transition-transform"
+            style={{ background: `linear-gradient(160deg, ${STRIKEZONE_TILE.from}, ${STRIKEZONE_TILE.to})` }}
+            data-testid="tile-strikezone"
+            aria-label={`${STRIKEZONE_TILE.title} — ${STRIKEZONE_TILE.genre}`}
+          >
+            {/* Typographic cover for now — this title has no mascot art yet. */}
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center">
+              <Crosshair className="w-14 h-14 text-white/85" />
+              <span className="text-3xl text-white leading-none drop-shadow" style={{ fontFamily: "'Lilita One', system-ui" }}>
+                STRIKEZONE
+              </span>
+              <span className="text-[11px] font-black tracking-widest text-white/70 uppercase">{STRIKEZONE_TILE.genre}</span>
+            </span>
+            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-white text-black text-[10px] font-black">NEW</span>
+          </a>
+        )}
         {chip === 'all' && (
           <div className="relative aspect-[300/430] rounded-[22px] overflow-hidden bg-gradient-to-b from-[#1b1d2a] to-[#0d0e15] ring-1 ring-white/5 flex flex-col items-center justify-center text-center p-4" aria-hidden>
             <Sparkles className="w-8 h-8 text-white/25 mb-2" />

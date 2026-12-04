@@ -63,7 +63,7 @@ const STRIKEZONE_TILE: { id: string; title: string; genre: string; blurb: string
   id: 'strikezone',
   title: 'Strikezone',
   genre: 'FPS Arena',
-  blurb: 'Drop into the Shipment Yard, outgun 6 enemy bots and race to 30 kills.',
+  blurb: 'Drop into the Dockside Yard, outgun 6 enemy bots and race to 30 kills.',
   from: '#b45309',
   to: '#1c0a0a',
   tags: ['action', 'new'],

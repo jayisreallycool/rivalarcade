@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { CoinShopBanner } from '@/components/store/CoinShop';
 import { useUserStore, userStore, usd } from '@/lib/user-store';
 import GameArt from './GameArt';
@@ -215,7 +216,7 @@ export default function GameLibraryView() {
           );
         })}
         {(chip === 'all' || chip === 'action' || chip === 'new') && (
-          <a
+          <Link
             href="/games/strikezone"
             className="group relative aspect-[300/430] overflow-hidden rounded-[22px] text-left shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)] ring-1 ring-white/10 active:scale-[0.97] transition-transform"
             style={{ background: `linear-gradient(160deg, ${STRIKEZONE_TILE.from}, ${STRIKEZONE_TILE.to})` }}
@@ -231,7 +232,7 @@ export default function GameLibraryView() {
               <span className="text-[11px] font-black tracking-widest text-white/70 uppercase">{STRIKEZONE_TILE.genre}</span>
             </span>
             <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-white text-black text-[10px] font-black">NEW</span>
-          </a>
+          </Link>
         )}
         {chip === 'all' && (
           <div className="relative aspect-[300/430] rounded-[22px] overflow-hidden bg-gradient-to-b from-[#1b1d2a] to-[#0d0e15] ring-1 ring-white/5 flex flex-col items-center justify-center text-center p-4" aria-hidden>

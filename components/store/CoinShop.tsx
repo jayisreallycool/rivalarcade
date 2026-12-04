@@ -3,8 +3,8 @@
 import { track as gaTrack } from '@/lib/client/analytics';
 
 import React, { useEffect, useState } from 'react';
-import { X, Loader2, Zap, Shield, Sparkles, Lock, Plus } from 'lucide-react';
-import { userStore, useUserStore, errorText } from '@/lib/user-store';
+import { X, Loader2, Zap, Shield, Sparkles, Lock, Plus, Bitcoin } from 'lucide-react';
+import { userStore, useUserStore, errorText, ApiError } from '@/lib/user-store';
 import { COIN_PACKS, FIRST_BONUS_PCT, usd, type CoinPack } from '@/lib/coin-packs';
 import { RivalCoin } from '@/components/brand/RivalCoin';
 import ItemImage from '@/components/items/ItemImage';
@@ -59,6 +59,7 @@ export default function CoinShop() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [btcOff, setBtcOff] = useState(false);
   const [done, setDone] = useState<{ coins: number; item: string | null } | 'pending' | null>(null);
   const firstBonus = s.firstPackBonus;
   const [need, setNeed] = useState<number | null>(null);
@@ -73,13 +74,22 @@ export default function CoinShop() {
     return () => window.removeEventListener('ra:open-coins', go);
   }, []);
 
-  // Back from Stripe Checkout: wait for the payment to be confirmed, then celebrate.
+  // Back from Stripe Checkout (or Coinbase for Bitcoin): wait for the payment to be confirmed, then celebrate.
   useEffect(() => {
     if (s.phase !== 'ready') return;
     const q = new URLSearchParams(window.location.search);
     const state = q.get('coins');
     if (!state) return;
-    const session = q.get('session');
+    let session = q.get('session');
+    // Bitcoin returns carry no session id in the URL — the charge id was stashed before redirect.
+    if (!session) {
+      try {
+        session = sessionStorage.getItem('ra_btc_charge');
+        sessionStorage.removeItem('ra_btc_charge');
+      } catch {
+        session = null;
+      }
+    }
     window.history.replaceState(null, '', window.location.pathname);
     if (state !== 'success' || !session) return;
     let tries = 0;
@@ -108,11 +118,45 @@ export default function CoinShop() {
   }, [s.phase]);
 
   const buy = async (p: CoinPack) => {
+    if (busy) return;
     setBusy(p.id);
     setErr(null);
     try {
       const r = await userStore.call<{ url: string }>('buyCoins', { packId: p.id });
       window.location.assign(r.url);
+    } catch (e) {
+      setErr(errorText(e));
+      setBusy(null);
+    }
+  };
+
+  /** Same packs, paid with Bitcoin via Coinbase Commerce. Coins arrive on the same webhook credit. */
+  const buyBtc = async (p: CoinPack) => {
+    if (busy) return;
+    setBusy(`btc:${p.id}`);
+    setErr(null);
+    try {
+      const token = await userStore.authToken();
+      if (!token) throw new ApiError('signed_out', 401);
+      const res = await fetch('/api/btc/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ packId: p.id }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { url?: string; charge?: string; error?: string };
+      // BTC isn't set up on the server yet: hide the option rather than error the whole shop.
+      if (res.status === 503 && body.error === 'not_configured') {
+        setBtcOff(true);
+        setBusy(null);
+        return;
+      }
+      if (!res.ok || !body.url) throw new ApiError(body.error ?? 'server_error', res.status);
+      try {
+        if (body.charge) sessionStorage.setItem('ra_btc_charge', body.charge);
+      } catch {
+        /* the coins still arrive; only the confirmation poll needs the id */
+      }
+      window.location.assign(body.url);
     } catch (e) {
       setErr(errorText(e));
       setBusy(null);
@@ -203,11 +247,10 @@ export default function CoinShop() {
               const bonus = firstBonus ? Math.round((p.coins * FIRST_BONUS_PCT) / 100) : 0;
               const covers = need !== null && need > 0 && COIN_PACKS.find((x) => x.coins + (firstBonus ? Math.round((x.coins * FIRST_BONUS_PCT) / 100) : 0) >= need)?.id === p.id;
               return (
-                <button
+                <div
                   key={p.id}
                   onClick={() => buy(p)}
-                  disabled={!!busy}
-                  className={`relative w-full text-left rounded-2xl p-3 flex items-center gap-3 ring-1 transition active:scale-[0.99] disabled:opacity-60 ${covers ? 'ring-2 ring-emerald-300 bg-emerald-400/10' : i === COIN_PACKS.length - 1 ? 'ring-fuchsia-400/50 bg-gradient-to-r from-fuchsia-500/15 to-amber-400/10' : 'ring-white/10 bg-white/[0.04] hover:ring-amber-300/50'}`}
+                  className={`relative w-full text-left rounded-2xl p-3 flex items-center gap-3 ring-1 transition active:scale-[0.99] cursor-pointer ${busy ? 'opacity-60 pointer-events-none' : ''} ${covers ? 'ring-2 ring-emerald-300 bg-emerald-400/10' : i === COIN_PACKS.length - 1 ? 'ring-fuchsia-400/50 bg-gradient-to-r from-fuchsia-500/15 to-amber-400/10' : 'ring-white/10 bg-white/[0.04] hover:ring-amber-300/50'}`}
                   data-testid={`pack-${p.id}`}
                 >
                   {covers ? (
@@ -225,8 +268,41 @@ export default function CoinShop() {
                     {p.bonusPct > 0 && <div className="text-[10.5px] font-black text-amber-300">+{p.bonusPct}% extra coins</div>}
                     <Extras p={p} />
                   </div>
-                  <span className="shrink-0 h-10 min-w-[4.5rem] px-3 rounded-xl bg-amber-400 text-black font-black flex items-center justify-center">{busy === p.id ? <Loader2 className="w-4 h-4 animate-spin" /> : usd(p.cents)}</span>
-                </button>
+                  <div className="shrink-0 flex flex-col items-stretch gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        buy(p);
+                      }}
+                      aria-label={`Buy ${p.name} with card`}
+                      className="h-10 min-w-[4.5rem] px-3 rounded-xl bg-amber-400 text-black font-black flex items-center justify-center"
+                      data-testid={`pack-${p.id}-card`}
+                    >
+                      {busy === p.id ? <Loader2 className="w-4 h-4 animate-spin" /> : usd(p.cents)}
+                    </button>
+                    {!btcOff && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          buyBtc(p);
+                        }}
+                        aria-label={`Buy ${p.name} with Bitcoin`}
+                        className="h-8 min-w-[4.5rem] px-3 rounded-xl bg-[#f7931a]/15 ring-1 ring-[#f7931a]/40 text-[#f7b955] text-[11px] font-black flex items-center justify-center gap-1"
+                        data-testid={`pack-${p.id}-btc`}
+                      >
+                        {busy === `btc:${p.id}` ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <>
+                            <Bitcoin className="w-3.5 h-3.5" /> BTC
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -237,7 +313,7 @@ export default function CoinShop() {
           </p>
         )}
         <p className="mt-4 text-[10.5px] leading-relaxed text-white/40">
-          Secure checkout by Stripe. Rival Coins are a virtual currency for items in RivalArcade only: they can’t be cashed out, sold or transferred, and purchases are final except where the law requires otherwise. Spending limit: {usd(50_000)} a day. Players under 18 need a parent’s permission and are limited to {usd(5_000)} every 30 days.
+          Secure checkout by Stripe{btcOff ? '' : ', or pay with Bitcoin via Coinbase'}. Rival Coins are a virtual currency for items in RivalArcade only: they can’t be cashed out, sold or transferred, and purchases are final except where the law requires otherwise. Spending limit: {usd(50_000)} a day. Players under 18 need a parent’s permission and are limited to {usd(5_000)} every 30 days.
         </p>
       </div>
     </div>

@@ -25,7 +25,15 @@ export async function middleware(req: NextRequest) {
   const rsc = req.headers.has('rsc') || req.headers.has('next-router-state-tree') || req.nextUrl.searchParams.has('_rsc');
   const passTok = req.cookies.get(PASS_COOKIE)?.value;
   const passed = on && !closed && !rsc && !!passTok && (await passOk(passTok));
-  const pageClosed = closed || (on && !rsc && !passed);
+  // Strikezone exception: it is the only game on its own route — every other game opens as a
+  // modal inside the lobby page, so it never needs a second page load. The game page does
+  // (its own route, an iframe document, and phones reload the heavy WebGL tab), and the
+  // one-time pass is never there for those loads, so even the unlocked owner kept bouncing
+  // to the construction screen and the game looked broken because of the lock screen.
+  // A valid bypass cookie is only ever issued after the password, so it is enough for this
+  // one page: no bypass (never unlocked) still gets the construction screen here, and every
+  // other page still needs the one-time pass on every full load, exactly as before.
+  const pageClosed = closed || (on && !rsc && !passed && path !== '/games/strikezone');
   if (path.startsWith('/api/')) {
     if (closed && PLAYER_API.test(path)) return NextResponse.json({ error: 'maintenance' }, { status: 503, headers: { 'Retry-After': '3600' } });
     return NextResponse.next();

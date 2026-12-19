@@ -33,7 +33,12 @@ export async function middleware(req: NextRequest) {
   // A valid bypass cookie is only ever issued after the password, so it is enough for this
   // one page: no bypass (never unlocked) still gets the construction screen here, and every
   // other page still needs the one-time pass on every full load, exactly as before.
-  const pageClosed = closed || (on && !rsc && !passed && path !== '/games/strikezone');
+  // The lobby root "/" gets the same treatment: Strikezone's close/back control leaves the
+  // game with a full page load of "/", and the lobby itself can be pull-to-refreshed — the
+  // one-time pass is never there for those loads either, so the unlocked owner bounced to
+  // the construction screen on the way back in. Only "/" itself is exempt alongside the
+  // game page; every other page still needs the one-time pass on every full load.
+  const pageClosed = closed || (on && !rsc && !passed && path !== '/games/strikezone' && path !== '/');
   if (path.startsWith('/api/')) {
     if (closed && PLAYER_API.test(path)) return NextResponse.json({ error: 'maintenance' }, { status: 503, headers: { 'Retry-After': '3600' } });
     return NextResponse.next();

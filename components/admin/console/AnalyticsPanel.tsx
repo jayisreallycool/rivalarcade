@@ -7,7 +7,7 @@ import { api, Btn, Card, Empty, Field, inputCls, n, Pill, Spinner, Stat, useCons
 import { countryName, flag } from './LivePanel';
 
 type List = { name: string; users: number }[];
-type Health = { hour: string; loads: number; loaded: number; sent: number; lock: number };
+type Health = { hour: string; loads: number; loaded: number; sent: number };
 interface Dash {
   ga: {
     settings: { measurementId: string; adsId: string; propertyId: string; clientEmail: string; source: { measurementId: string; adsId: string; propertyId: string; key: string } };
@@ -99,7 +99,7 @@ export default function AnalyticsPanel({ owner }: { owner: boolean }) {
             {ga.tag ? (
               <>
                 <CheckCircle2 className="inline w-3.5 h-3.5 text-emerald-400 mr-1" />
-                Every page loads one Google tag ({ga.settings.measurementId}, Google’s gtm.js snippet right after &lt;head&gt;) and sends page views and events (game_start, game_end, purchase, login) — including the under-construction page.
+                Every page loads one Google tag ({ga.settings.measurementId}, Google’s gtm.js snippet right after &lt;head&gt;) and sends page views and events (game_start, game_end, purchase, login).
                 {ga.settings.adsId && (
                   <span className="block mt-1 text-white/45">
                     Google allows one Google tag per page, so Google Ads ({ga.settings.adsId}) isn’t loaded separately. To send Ads data too, add {ga.settings.adsId} as a destination of {ga.settings.measurementId} in Google’s tag settings (Google tag → Admin → Destinations / Combine tags).
@@ -372,7 +372,7 @@ function TagCheck({ h, id }: { h: Dash['health']; id: string }) {
             </div>
           </div>
           <p className="text-[10px] text-white/35">
-            {n(day.lock)} of these were on the under-construction page · {n(day.loads - day.loaded)} blocked (usually ad blockers, which hide visits from Google). Each browser reports once per session.
+            {n(day.loads - day.loaded)} blocked (usually ad blockers, which hide visits from Google). Each browser reports once per session.
           </p>
         </div>
         <div>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21 — Lock screen removed
+
+- **The under-construction password gate is gone — the site is open to everyone.** The middleware no longer rewrites pages to the construction screen or closes the player API, and the whole unlock mechanism was removed: `lib/maintenance.ts` (the `ra_pass` one-time pass and `ra_bypass` 30-day cookies, the built-in password hash, the `LAUNCHED` flag), the `/api/maintenance` unlock route, the `/maintenance` construction page (including its replay-reel backdrop), Admin → "Lock this browser", and the tag-health "lock page" counter. The `MAINTENANCE` / `MAINTENANCE_PASSWORD` env vars no longer do anything. The middleware keeps its other job: the per-request CSP nonce and the admin analytics marker.
+
 ## 2026-11-26 — Street Clash: real announcer voice, TURBO, COMBO MODE, FINISHERS, cinematic camera, full mobile controls
 
 - **Real announcer voice:** 52 recorded clips (`public/sfx/clash/*.mp3`, ~700 KB) replace the robotic browser speech. An energetic, arena-mastered announcer says "ROUND ONE / TWO / THREE…", "FINAL ROUND", "3 · 2 · 1 · FIGHT!", "K.O.!", "PERFECT!", "COMBO MODE!", "FINISH IT!", "OBLITERATED!", the combo ranks and more. Fighters shout their specials ("Dragon… BEAM!", "Energy bomb!"), with player 2's voice pitched lower. The clips are decoded into Web Audio when the fight screen opens, so they play instantly on phones. Big calls cut small ones off, and browser speech is only the fallback.

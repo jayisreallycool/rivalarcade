@@ -21,7 +21,7 @@ export default function TagHealth({ id }: { id: string }) {
       const w = window as unknown as { google_tag_manager?: Record<string, unknown>; google_tag_data?: unknown };
       const loaded = names.some((n) => n.includes('googletagmanager.com/gtm.js') || n.includes('googletagmanager.com/gtag/js')) && !!(w.google_tag_manager || w.google_tag_data);
       const sent = names.some((n) => /google-analytics\.com\/(g\/)?collect|analytics\.google\.com\/g\/collect|googletagmanager\.com\/(td|a)\?|google\.com\/(ccm|g)\/collect/.test(n));
-      const page = document.querySelector('[data-testid=construction]') ? '/maintenance' : location.pathname;
+      const page = location.pathname;
       const body = JSON.stringify({ id, loaded, sent, page });
       try {
         sessionStorage.setItem(KEY, '1');

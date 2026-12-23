@@ -3,7 +3,7 @@ import '@fontsource/lilita-one/400.css';
 import '@fontsource-variable/nunito';
 import './globals.css';
 import { headers } from 'next/headers';
-import { gaTagIds } from '@/lib/server/ga';
+import { gaTagIds, DEFAULT_MEASUREMENT_ID } from '@/lib/server/ga';
 import TagHealth from '@/components/TagHealth';
 import { engine } from '@/lib/server/backend';
 
@@ -17,9 +17,12 @@ async function tagIds(): Promise<string[]> {
       store = null;
     }
     const t = await Promise.race([gaTagIds(store), gaTagIds(null).then((v) => new Promise<typeof v>((r) => setTimeout(() => r(v), 300)))]);
-    return [t.ga, t.ads].filter(Boolean);
+    // GA must always fire with the site's own measurement ID. The stored console settings can
+    // resolve to a blank GA ID (an empty value saved there reads as "off"), which used to leave
+    // every page with no GA tag at all — fall back to the built-in default instead.
+    return [t.ga || DEFAULT_MEASUREMENT_ID, t.ads].filter(Boolean);
   } catch {
-    return [];
+    return [DEFAULT_MEASUREMENT_ID];
   }
 }
 import { SITE_URL } from '@/lib/site';
